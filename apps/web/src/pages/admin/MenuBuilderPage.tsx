@@ -23,6 +23,7 @@ import {
   CreateMenuSchema,
   CustomFieldTypeSchema,
   CustomFormFieldInput,
+  MenuScope,
   MenuType,
   PILLAR_METADATA,
   PillarGroup,
@@ -142,6 +143,17 @@ const SortableMenuCard: React.FC<SortableMenuCardProps> = ({
               }`}
             >
               {menu.menu_type}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                menu.menu_scope === 'PUBLIC'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+                  : menu.menu_scope === 'BOTH'
+                  ? 'bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-200'
+                  : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+              }`}
+            >
+              {menu.menu_scope || 'ADMIN'}
             </span>
           </div>
           {menu.title_en && (
@@ -269,16 +281,19 @@ export const MenuBuilderPage: React.FC<{
       is_system_locked: false,
       allowed_role_codes: ['SUPER_ADMIN', 'EXECUTIVE', 'MODULE_LEAD', 'TEACHER_STAFF'],
       menu_type: 'INTERNAL',
+      menu_scope: 'ADMIN',
       config_json: { fields: [] },
     },
   });
 
   const menuTypeWatch = form.watch('menu_type');
+  const menuScopeWatch = form.watch('menu_scope');
   const allowedRolesWatch = form.watch('allowed_role_codes');
   const iconWatch = form.watch('icon_name');
 
   const invalidateMenus = () => {
     void qc.invalidateQueries({ queryKey: ['menus'] });
+    void qc.invalidateQueries({ queryKey: ['cms-public-bootstrap'] });
   };
 
   const createMutation = useMutation({
@@ -371,6 +386,7 @@ export const MenuBuilderPage: React.FC<{
       is_system_locked: false,
       allowed_role_codes: ['SUPER_ADMIN', 'EXECUTIVE', 'MODULE_LEAD', 'TEACHER_STAFF'],
       menu_type: 'INTERNAL',
+      menu_scope: 'ADMIN',
       config_json: { fields: [] },
     });
   };
@@ -391,6 +407,7 @@ export const MenuBuilderPage: React.FC<{
       is_system_locked: m.is_system_locked,
       allowed_role_codes: m.allowed_role_codes,
       menu_type: m.menu_type,
+      menu_scope: m.menu_scope || 'ADMIN',
       config_json: m.config_json || { fields: [] },
     });
   };
@@ -831,6 +848,37 @@ export const MenuBuilderPage: React.FC<{
                         }`}
                       >
                         {mt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Menu Scope Segmented Control (PUBLIC / ADMIN / BOTH) */}
+                <div>
+                  <label className="block font-bold mb-1">ขอบเขตการแสดงผล (menu_scope)</label>
+                  <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                    {(
+                      [
+                        { code: 'ADMIN', label: 'ADMIN (หลังบ้าน)' },
+                        { code: 'PUBLIC', label: 'PUBLIC (หน้าบ้าน)' },
+                        { code: 'BOTH', label: 'BOTH (ทั้งสองฝั่ง)' },
+                      ] as Array<{ code: MenuScope; label: string }>
+                    ).map((sc) => (
+                      <button
+                        key={sc.code}
+                        type="button"
+                        onClick={() => form.setValue('menu_scope', sc.code)}
+                        className={`py-1.5 rounded-lg text-[10.5px] font-bold cursor-pointer ${
+                          (menuScopeWatch || 'ADMIN') === sc.code
+                            ? sc.code === 'PUBLIC'
+                              ? 'bg-emerald-600 text-white'
+                              : sc.code === 'BOTH'
+                              ? 'bg-violet-600 text-white'
+                              : 'bg-slate-900 text-white dark:bg-indigo-600'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {sc.label}
                       </button>
                     ))}
                   </div>

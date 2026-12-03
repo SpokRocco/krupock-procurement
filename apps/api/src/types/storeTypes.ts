@@ -1,9 +1,15 @@
 import type {
+  CmsContentType,
   DynamicPageConfig,
   EgpWorkflowStep,
+  MenuScope,
   MenuType,
   PillarGroup,
   RoleCode,
+  SiteFooterConfig,
+  SiteHeaderConfig,
+  SiteSeoConfig,
+  SiteThemeConfig,
 } from '@obec/shared';
 
 export type AuditActionType =
@@ -45,8 +51,45 @@ export interface MenuEntity {
   is_system_locked: boolean;
   allowed_role_codes: RoleCode[];
   menu_type: MenuType;
+  menu_scope?: MenuScope;
   config_json: DynamicPageConfig | null;
   updatedAt: string;
+}
+
+export interface SiteSettingsEntity {
+  id: 1;
+  site_name_th: string;
+  site_name_en: string;
+  tagline_th: string;
+  organization_name_th: string;
+  director_name_th: string;
+  logo_light_url: string;
+  logo_dark_url: string;
+  favicon_url: string;
+  og_image_url: string;
+  theme_config: SiteThemeConfig;
+  header_config: SiteHeaderConfig;
+  footer_config: SiteFooterConfig;
+  seo_config: SiteSeoConfig;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface CmsPublicContentEntity {
+  id: string;
+  content_type: CmsContentType;
+  title_th: string;
+  summary_th: string;
+  body_html: string;
+  cover_image_url: string;
+  action_url: string;
+  sort_order: number;
+  is_pinned: boolean;
+  is_published: boolean;
+  published_at: string;
+  author_id: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface StudentEntity {
@@ -337,6 +380,8 @@ export interface PlatformDatabase {
   procurementCodes?: ProcurementCodeEntity[];
   procurementVariables?: ProcurementVariableSlotEntity[];
   poTemplates?: PoTemplateEntity[];
+  siteSettings?: SiteSettingsEntity;
+  cmsPublicContents?: CmsPublicContentEntity[];
   generalTasks: GeneralTaskEntity[];
   auditLogs: AuditLogEntity[];
 }

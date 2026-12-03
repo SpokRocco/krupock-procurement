@@ -8,6 +8,7 @@ import type {
   UserEntity,
 } from '../types/storeTypes.js';
 import { ensureProcurementDefaults } from './procurementDefaults.js';
+import { ensureCmsDefaults } from './cmsDefaults.js';
 import {
   isTursoConfigured,
   loadDbFromTurso,
@@ -818,6 +819,7 @@ export async function hydrateStoreFromTursoIfNeeded(): Promise<void> {
     const remote = await loadDbFromTurso();
     if (remote) {
       ensureProcurementDefaults(remote);
+      ensureCmsDefaults(remote);
       cachedDb = remote;
       lastTursoSyncAt = Date.now();
       return;
@@ -851,12 +853,14 @@ export async function flushPendingTursoWrites(): Promise<void> {
 export function getDb(): PlatformDatabase {
   if (cachedDb) {
     ensureProcurementDefaults(cachedDb);
+    ensureCmsDefaults(cachedDb);
     return cachedDb;
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) {
     cachedDb = createInitialDb();
     ensureProcurementDefaults(cachedDb);
+    ensureCmsDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }
@@ -864,10 +868,12 @@ export function getDb(): PlatformDatabase {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     cachedDb = JSON.parse(raw) as PlatformDatabase;
     ensureProcurementDefaults(cachedDb);
+    ensureCmsDefaults(cachedDb);
     return cachedDb;
   } catch {
     cachedDb = createInitialDb();
     ensureProcurementDefaults(cachedDb);
+    ensureCmsDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }

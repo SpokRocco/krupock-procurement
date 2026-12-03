@@ -39,6 +39,19 @@ enum MenuType {
   EXTERNAL_LINK
 }
 
+enum MenuScope {
+  PUBLIC
+  ADMIN
+  BOTH
+}
+
+enum CmsContentType {
+  HERO_SLIDE
+  NEWS
+  ANNOUNCEMENT
+  QUICK_LINK
+}
+
 enum AuditAction {
   CREATE
   UPDATE
@@ -202,6 +215,8 @@ model User {
   procurementsRequested  ProcurementRequest[]     @relation("ProcurementRequester")
   procurementsApproved   ProcurementRequest[]     @relation("ProcurementApprover")
   generalTasksAssigned   SchoolProjectTask[]      @relation("TaskAssignee")
+  siteSettingsUpdated    SiteSetting[]            @relation("SiteSettingUpdater")
+  cmsPublicContents      CmsPublicContent[]       @relation("CmsContentAuthor")
 
   @@index([role, isActive])
   @@map("users")
@@ -260,6 +275,7 @@ model NavigationMenu {
   is_system_locked   Boolean    @default(false)
   allowed_role_codes RoleCode[]
   menu_type          MenuType   @default(INTERNAL)
+  menu_scope         MenuScope  @default(ADMIN)
   config_json        Json?      @db.JsonB
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
@@ -269,6 +285,7 @@ model NavigationMenu {
   customSubmissions CustomRecordSubmission[]
 
   @@index([pillar_group, parent_id, sort_order])
+  @@index([menu_scope, is_visible, sort_order])
   @@map("navigation_menus")
 }
 
@@ -683,4 +700,57 @@ model ObecReportTemplate {
   updatedAt              DateTime           @updatedAt
 
   @@map("obec_report_templates")
+}
+
+// ---------------------------------------------------------------------------
+// 8. CMS Site Settings, Branding, Header, Footer & Public Contents
+// ---------------------------------------------------------------------------
+
+model SiteSetting {
+  id                 Int      @id @default(1)
+  siteNameTh         String   @default("ระบบบริหารจัดการและนวัตกรรมครูมืออาชีพ") @map("site_name_th") @db.VarChar(200)
+  siteNameEn         String   @default("Smart Teacher & Innovation Hub") @map("site_name_en") @db.VarChar(200)
+  taglineTh          String   @default("นวัตกรรมการเรียนรู้สู่ความเป็นเลิศ") @map("tagline_th") @db.VarChar(255)
+  organizationNameTh String   @default("โรงเรียนบ้านหาดเค็ด สังกัด สพป.น่าน เขต 1") @map("organization_name_th") @db.VarChar(200)
+  directorNameTh     String   @default("") @map("director_name_th") @db.VarChar(150)
+
+  logoLightUrl String? @map("logo_light_url") @db.Text
+  logoDarkUrl  String? @map("logo_dark_url") @db.Text
+  faviconUrl   String? @map("favicon_url") @db.Text
+  ogImageUrl   String? @map("og_image_url") @db.Text
+
+  themeConfig  Json @map("theme_config") @db.JsonB
+  headerConfig Json @map("header_config") @db.JsonB
+  footerConfig Json @map("footer_config") @db.JsonB
+  seoConfig    Json @map("seo_config") @db.JsonB
+
+  updatedById String?  @map("updated_by")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  updatedBy User? @relation("SiteSettingUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("site_settings")
+}
+
+model CmsPublicContent {
+  id            String         @id @default(cuid())
+  contentType   CmsContentType @map("content_type")
+  titleTh       String         @map("title_th") @db.VarChar(255)
+  summaryTh     String?        @map("summary_th") @db.Text
+  bodyHtml      String?        @map("body_html") @db.Text
+  coverImageUrl String?        @map("cover_image_url") @db.Text
+  actionUrl     String?        @map("action_url") @db.VarChar(255)
+  sortOrder     Int            @default(0) @map("sort_order")
+  isPinned      Boolean        @default(false) @map("is_pinned")
+  isPublished   Boolean        @default(true) @map("is_published")
+  publishedAt   DateTime       @default(now()) @map("published_at")
+  authorId      String?        @map("author_id")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  author User? @relation("CmsContentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([contentType, isPublished, sortOrder], map: "idx_cms_public_type_pub")
+  @@index([authorId])
+  @@map("cms_public_contents")
 }

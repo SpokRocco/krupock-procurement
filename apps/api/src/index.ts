@@ -16,6 +16,7 @@ import { dashboardAndMenuRouter } from './routes/menuAndDashboardRoutes.js';
 import { pillarRouter } from './routes/pillarRoutes.js';
 import { procurementEgpRouter } from './routes/procurementEgpRoutes.js';
 import { reportRouter } from './routes/reportRoutes.js';
+import { cmsRouter } from './routes/cmsRoutes.js';
 
 const app = express();
 const port = Number(process.env.API_PORT || 4000);
@@ -72,6 +73,7 @@ app.use('/api', async (req, res, next) => {
 });
 
 app.use('/api/auth', authRouter);
+app.use('/api/cms', cmsRouter);
 app.use('/api/procurement', procurementEgpRouter);
 app.use('/api', dashboardAndMenuRouter);
 app.use('/api', pillarRouter);

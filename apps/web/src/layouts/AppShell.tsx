@@ -31,8 +31,10 @@ import {
   Lightbulb,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import { apiRequest, MenuNodeDto } from '../lib/apiClient';
 import { DynamicLucideIcon } from '../components/DynamicIcon';
+import { SiteFooter } from '../components/SiteFooter';
 import {
   QuickCreatePopupModal,
   TeacherWelcomePopupModal,
@@ -70,8 +72,10 @@ export const AppShell: React.FC<AppShellProps> = ({
     toggleTheme,
     logout,
   } = useAuth();
+  const { siteSettings } = useSiteSettings();
 
   const [collapsed, setCollapsed] = useState(false);
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -390,6 +394,39 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* Right Main Content Column */}
         <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-6">
+          {/* CMS Dynamic Announcement Top Bar */}
+          {siteSettings.header_config.showTopBar &&
+            siteSettings.header_config.announcementText &&
+            !announcementDismissed && (
+              <div
+                className="px-4 py-1.5 text-white text-[11px] font-bold flex items-center justify-between gap-2"
+                style={{
+                  background: `linear-gradient(90deg, ${siteSettings.theme_config.primaryColor || '#4F46E5'}, ${siteSettings.theme_config.accentColor || '#FF5200'})`,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    const lnk = siteSettings.header_config.announcementLink || '/showcase';
+                    if (lnk.startsWith('http')) window.open(lnk, '_blank', 'noopener,noreferrer');
+                    else onNavigate(lnk);
+                  }}
+                  className="flex items-center gap-1.5 truncate hover:underline cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                  <span className="truncate">{siteSettings.header_config.announcementText}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="ปิดแถบประกาศ"
+                  onClick={() => setAnnouncementDismissed(true)}
+                  className="p-0.5 rounded-full hover:bg-white/20 cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
           {/* Sticky Top Header (64px) */}
           <header className="h-16 sticky top-0 z-30 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-3">
             {/* Left: Collapse Toggle + Breadcrumb */}
@@ -555,6 +592,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           {/* Main Workspace Container */}
           <main className="flex-1 max-w-[1600px] w-full mx-auto p-4 sm:p-6">
             {children}
+            <SiteFooter compact />
           </main>
         </div>
       </div>

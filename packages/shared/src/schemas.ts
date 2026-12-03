@@ -17,6 +17,8 @@ export const PillarGroupSchema = z.enum([
 ]);
 
 export const MenuTypeSchema = z.enum(['INTERNAL', 'CUSTOM_PAGE', 'EXTERNAL_LINK']);
+export const MenuScopeSchema = z.enum(['PUBLIC', 'ADMIN', 'BOTH']);
+export const CmsContentTypeSchema = z.enum(['HERO_SLIDE', 'NEWS', 'ANNOUNCEMENT', 'QUICK_LINK']);
 
 export const LoginSchema = z.object({
   username: z.string().min(2, 'กรุณาระบุชื่อผู้ใช้งาน').max(80),
@@ -72,6 +74,7 @@ export const CreateMenuSchema = z.object({
   is_system_locked: z.boolean().default(false),
   allowed_role_codes: z.array(RoleCodeSchema).min(1, 'ต้องเลือกสิทธิ์อย่างน้อย 1 ระดับ'),
   menu_type: MenuTypeSchema.default('INTERNAL'),
+  menu_scope: MenuScopeSchema.default('ADMIN'),
   config_json: DynamicPageConfigSchema.nullable().optional(),
 });
 
@@ -285,6 +288,115 @@ export const SchoolProjectTaskSchema = z.object({
   customFields: z.record(z.string(), z.unknown()).optional(),
 });
 
+export const SiteThemeConfigSchema = z.object({
+  primaryColor: z.string().max(30).default('#4F46E5'),
+  accentColor: z.string().max(30).default('#FF5200'),
+  headerStyle: z.enum(['glass', 'solid', 'gradient']).default('glass'),
+  defaultMode: z.enum(['light', 'dark']).default('light'),
+  fontFamily: z.string().max(120).default('Sukhumvit Set'),
+});
+
+export const SiteHeaderConfigSchema = z.object({
+  showTopBar: z.boolean().default(true),
+  announcementText: z.string().max(300).default(''),
+  announcementLink: z.string().max(300).default('/showcase'),
+  showSearch: z.boolean().default(true),
+  showThemeToggle: z.boolean().default(true),
+  loginButtonLabel: z.string().max(80).default('เข้าสู่ระบบบุคลากร'),
+});
+
+export const SiteFooterSocialLinksSchema = z.object({
+  facebook: z.string().max(300).default(''),
+  line: z.string().max(300).default(''),
+  youtube: z.string().max(300).default(''),
+  tiktok: z.string().max(300).default(''),
+});
+
+export const SiteFooterExternalLinkSchema = z.object({
+  label: z.string().min(1).max(160),
+  url: z.string().min(1).max(300),
+});
+
+export const SiteAuthorCreditSchema = z.object({
+  showCredit: z.boolean().default(true),
+  prefixText: z.string().max(100).default('ออกแบบและพัฒนาโดย'),
+  authorName: z.string().max(150).default('นายปิยะพันธุ์ ขันไร่'),
+  authorRole: z.string().max(200).default('ครูชำนาญการ โรงเรียนบ้านหาดเค็ด'),
+  authorUrl: z.string().max(300).default(''),
+  copyrightText: z.string().max(120).default('สงวนลิขสิทธิ์'),
+  systemVersion: z.string().max(40).default('v3.0.0'),
+});
+
+export const SiteFooterConfigSchema = z.object({
+  aboutText: z.string().max(600).default(''),
+  address: z.string().max(300).default(''),
+  phone: z.string().max(60).default(''),
+  email: z.string().max(120).default(''),
+  googleMapsUrl: z.string().max(400).default(''),
+  socialLinks: SiteFooterSocialLinksSchema.default({
+    facebook: '',
+    line: '',
+    youtube: '',
+    tiktok: '',
+  }),
+  externalLinks: z.array(SiteFooterExternalLinkSchema).default([]),
+  authorCredit: SiteAuthorCreditSchema.default({
+    showCredit: true,
+    prefixText: 'ออกแบบและพัฒนาโดย',
+    authorName: 'นายปิยะพันธุ์ ขันไร่',
+    authorRole: 'ครูชำนาญการ โรงเรียนบ้านหาดเค็ด',
+    authorUrl: '',
+    copyrightText: 'สงวนลิขสิทธิ์',
+    systemVersion: 'v3.0.0',
+  }),
+});
+
+export const SiteSeoConfigSchema = z.object({
+  metaTitle: z.string().max(200).default('ระบบบริหารจัดการและนวัตกรรมครูมืออาชีพ'),
+  metaDescription: z.string().max(500).default(''),
+  keywords: z.array(z.string().max(80)).default([]),
+});
+
+export const UpdateSiteSettingsSchema = z.object({
+  site_name_th: z.string().min(1).max(200).optional(),
+  site_name_en: z.string().max(200).optional(),
+  tagline_th: z.string().max(255).optional(),
+  organization_name_th: z.string().max(200).optional(),
+  director_name_th: z.string().max(150).optional(),
+  logo_light_url: z.string().max(2_000_000).nullable().optional(),
+  logo_dark_url: z.string().max(2_000_000).nullable().optional(),
+  favicon_url: z.string().max(2_000_000).nullable().optional(),
+  og_image_url: z.string().max(2_000_000).nullable().optional(),
+  theme_config: SiteThemeConfigSchema.partial().optional(),
+  header_config: SiteHeaderConfigSchema.partial().optional(),
+  footer_config: SiteFooterConfigSchema.partial().optional(),
+  seo_config: SiteSeoConfigSchema.partial().optional(),
+});
+
+export const CreateCmsContentSchema = z.object({
+  content_type: CmsContentTypeSchema,
+  title_th: z.string().min(1, 'กรุณาระบุหัวข้อภาษาไทย').max(255),
+  summary_th: z.string().max(2000).optional().default(''),
+  body_html: z.string().max(50_000).optional().default(''),
+  cover_image_url: z.string().max(2_000_000).optional().default(''),
+  action_url: z.string().max(255).optional().default(''),
+  sort_order: z.number().int().min(0).default(0),
+  is_pinned: z.boolean().default(false),
+  is_published: z.boolean().default(true),
+  published_at: z.string().optional(),
+});
+
+export const UpdateCmsContentSchema = CreateCmsContentSchema.partial();
+
+export type MenuScope = z.infer<typeof MenuScopeSchema>;
+export type CmsContentType = z.infer<typeof CmsContentTypeSchema>;
+export type SiteThemeConfig = z.infer<typeof SiteThemeConfigSchema>;
+export type SiteHeaderConfig = z.infer<typeof SiteHeaderConfigSchema>;
+export type SiteFooterConfig = z.infer<typeof SiteFooterConfigSchema>;
+export type SiteSeoConfig = z.infer<typeof SiteSeoConfigSchema>;
+export type UpdateSiteSettingsInput = z.infer<typeof UpdateSiteSettingsSchema>;
+export type CreateCmsContentInput = z.infer<typeof CreateCmsContentSchema>;
+export type UpdateCmsContentInput = z.infer<typeof UpdateCmsContentSchema>;
 export type CreateMenuInput = z.infer<typeof CreateMenuSchema>;
 export type UpdateMenuInput = z.infer<typeof UpdateMenuSchema>;
 export type CustomFormFieldInput = z.infer<typeof CustomFormFieldSchema>;

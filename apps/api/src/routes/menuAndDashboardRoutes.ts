@@ -208,12 +208,29 @@ dashboardAndMenuRouter.get('/search', authenticateJwt, (req: AuthenticatedReques
 // ---------------------------------------------------------------------------
 // Dynamic Menus API (GET /tree, GET /manage, POST, PATCH, PUT /reorder, DELETE)
 // ---------------------------------------------------------------------------
+dashboardAndMenuRouter.get('/menus/public', (_req, res) => {
+  const db = getDb();
+  const visiblePublic = db.navigationMenus.filter(
+    (m) => m.is_visible && (m.menu_scope === 'PUBLIC' || m.menu_scope === 'BOTH')
+  );
+  res.json({
+    ok: true,
+    tree: buildMenuTree(visiblePublic),
+    flat: [...visiblePublic].sort((a, b) => a.sort_order - b.sort_order),
+  });
+});
+
 dashboardAndMenuRouter.get('/menus/tree', authenticateJwt, (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const effectiveRole: RoleCode = req.authUser!.effectiveRole;
-  const allowed = db.navigationMenus.filter(
-    (m) => m.is_visible && m.allowed_role_codes.includes(effectiveRole)
-  );
+  const scopeFilter = typeof req.query.scope === 'string' ? req.query.scope.toUpperCase() : 'ADMIN';
+  const allowed = db.navigationMenus.filter((m) => {
+    if (!m.is_visible || !m.allowed_role_codes.includes(effectiveRole)) return false;
+    const scope = m.menu_scope || 'ADMIN';
+    if (scopeFilter === 'ALL') return true;
+    if (scopeFilter === 'PUBLIC') return scope === 'PUBLIC' || scope === 'BOTH';
+    return scope === 'ADMIN' || scope === 'BOTH';
+  });
   res.json({
     ok: true,
     effectiveRole,
@@ -269,6 +286,7 @@ dashboardAndMenuRouter.post(
       is_system_locked: parsed.data.is_system_locked ?? false,
       allowed_role_codes: parsed.data.allowed_role_codes,
       menu_type: parsed.data.menu_type ?? 'INTERNAL',
+      menu_scope: parsed.data.menu_scope ?? 'ADMIN',
       config_json: parsed.data.config_json ?? null,
       updatedAt: new Date().toISOString(),
     };

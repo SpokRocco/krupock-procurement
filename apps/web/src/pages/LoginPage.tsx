@@ -18,7 +18,9 @@ import {
   Sun,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import { FloatingOutlinedInput } from '../components/TeacherPopupHub';
+import { SiteFooter } from '../components/SiteFooter';
 
 const QUICK_ACCOUNTS: Array<{ username: string; role: RoleCode; name: string }> = [
   { username: 'admin', role: 'SUPER_ADMIN', name: 'นายปิยะพันธุ์ ขันไร่ (ครูป๊อก)' },
@@ -30,6 +32,7 @@ const QUICK_ACCOUNTS: Array<{ username: string; role: RoleCode; name: string }> 
 
 export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShowcase }) => {
   const { login, theme, toggleTheme } = useAuth();
+  const { siteSettings } = useSiteSettings();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('1234');
   const [loading, setLoading] = useState(false);
@@ -53,15 +56,23 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
       <div className="bg-gradient-to-br from-[#FF5200] via-amber-500 to-indigo-700 text-white pt-5 pb-14 px-4 sm:px-8 relative overflow-hidden">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-3 relative z-10">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 text-white font-black flex items-center justify-center text-sm shadow-sm">
-              KP
-            </div>
+            {siteSettings.logo_light_url ? (
+              <img
+                src={siteSettings.logo_light_url}
+                alt={siteSettings.site_name_th}
+                className="w-11 h-11 rounded-2xl object-cover bg-white/90 p-1 shadow-sm"
+              />
+            ) : (
+              <div className="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 text-white font-black flex items-center justify-center text-sm shadow-sm">
+                KP
+              </div>
+            )}
             <div>
               <div className="text-base sm:text-lg font-extrabold tracking-tight">
-                {BRAND_CREATOR_INFO.brandName}
+                {BRAND_CREATOR_INFO.brandName} · {siteSettings.site_name_th}
               </div>
               <div className="text-[11px] sm:text-xs text-white/90">
-                {BRAND_CREATOR_INFO.schoolName} · โรงเรียนขยายโอกาส (ป.1–ป.6 &amp; ม.1–ม.3)
+                {siteSettings.organization_name_th} · โรงเรียนขยายโอกาส (ป.1–ป.6 &amp; ม.1–ม.3)
               </div>
             </div>
           </div>
@@ -94,6 +105,12 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-snug">
               ครบทุกงานครูประถมและมัธยมขยายโอกาส ในหน้าจอเดียว
             </h1>
+            {siteSettings.header_config.showTopBar && siteSettings.header_config.announcementText && (
+              <p className="text-xs text-white/90 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                <span>{siteSettings.header_config.announcementText}</span>
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2 text-[11px] font-extrabold">
             <span className="px-3 py-1 rounded-full bg-white text-indigo-700 shadow-xs">ปพ.5 ป.1–ม.3</span>
@@ -203,7 +220,11 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
                 className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#FF5200] via-amber-500 to-orange-600 hover:brightness-105 text-white font-extrabold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-md disabled:opacity-60"
               >
                 <LogIn className="w-4 h-4" />
-                <span>{loading ? 'กำลังตรวจสอบสิทธิ์...' : 'Continue · เข้าสู่ระบบ KRUPOCK.COM'}</span>
+                <span>
+                  {loading
+                    ? 'กำลังตรวจสอบสิทธิ์...'
+                    : `Continue · ${siteSettings.header_config.loginButtonLabel || 'เข้าสู่ระบบ KRUPOCK.COM'}`}
+                </span>
               </button>
             </form>
 
@@ -241,6 +262,10 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="max-w-6xl mx-auto">
+          <SiteFooter compact />
         </div>
       </div>
     </div>

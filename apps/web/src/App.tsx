@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { SiteSettingsProvider } from './context/SiteSettingsContext';
 import { AppShell } from './layouts/AppShell';
 import { MenuNodeDto } from './lib/apiClient';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { MenuBuilderPage } from './pages/admin/MenuBuilderPage';
+import { CmsSettingsPage } from './pages/admin/CmsSettingsPage';
 import { DynamicCustomPage } from './pages/DynamicCustomPage';
 import { ClassroomPage } from './pages/ClassroomPage';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
@@ -71,6 +73,16 @@ function MainRouter() {
       }
       return <MenuBuilderPage onNavigate={navigate} />;
     }
+    if (basePath.startsWith('/system/cms') || basePath.startsWith('/admin/cms')) {
+      if (effectiveRole !== 'SUPER_ADMIN') {
+        return (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:bg-amber-950/40 p-6 text-sm font-bold text-amber-800 dark:text-amber-200">
+            หน้าตั้งค่าเว็บไซต์ CMS &amp; หน้าบ้านสงวนสิทธิ์เฉพาะระดับ SUPER_ADMIN เท่านั้น (ขณะนี้กำลังจำลองเป็น {effectiveRole})
+          </div>
+        );
+      }
+      return <CmsSettingsPage onNavigate={navigate} />;
+    }
     if (basePath.startsWith('/system/audit') || basePath.startsWith('/admin/audit')) {
       return <UsersAuditPage />;
     }
@@ -109,7 +121,9 @@ function MainRouter() {
 export function App() {
   return (
     <AuthProvider>
-      <MainRouter />
+      <SiteSettingsProvider>
+        <MainRouter />
+      </SiteSettingsProvider>
     </AuthProvider>
   );
 }
