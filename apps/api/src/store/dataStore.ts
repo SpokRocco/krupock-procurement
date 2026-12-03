@@ -7,6 +7,7 @@ import type {
   PlatformDatabase,
   UserEntity,
 } from '../types/storeTypes.js';
+import { ensureProcurementDefaults } from './procurementDefaults.js';
 
 const DATA_DIR = process.env.VERCEL
   ? '/tmp/krupock-data'
@@ -803,19 +804,25 @@ function createInitialDb(): PlatformDatabase {
 let cachedDb: PlatformDatabase | null = null;
 
 export function getDb(): PlatformDatabase {
-  if (cachedDb) return cachedDb;
+  if (cachedDb) {
+    ensureProcurementDefaults(cachedDb);
+    return cachedDb;
+  }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) {
     cachedDb = createInitialDb();
+    ensureProcurementDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     cachedDb = JSON.parse(raw) as PlatformDatabase;
+    ensureProcurementDefaults(cachedDb);
     return cachedDb;
   } catch {
     cachedDb = createInitialDb();
+    ensureProcurementDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }

@@ -8,6 +8,7 @@ import { getDb } from './store/dataStore.js';
 import { authRouter } from './routes/authRoutes.js';
 import { dashboardAndMenuRouter } from './routes/menuAndDashboardRoutes.js';
 import { pillarRouter } from './routes/pillarRoutes.js';
+import { procurementEgpRouter } from './routes/procurementEgpRoutes.js';
 import { reportRouter } from './routes/reportRoutes.js';
 
 const app = express();
@@ -37,6 +38,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/auth', authRouter);
+app.use('/api/procurement', procurementEgpRouter);
 app.use('/api', dashboardAndMenuRouter);
 app.use('/api', pillarRouter);
 app.use('/api/reports', reportRouter);

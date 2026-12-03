@@ -1,23 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { hasPermission } from '@obec/shared';
-import { CheckCircle2, FileSpreadsheet, PackageCheck, QrCode, X } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import {
+  BookOpen,
+  FileSpreadsheet,
+  FolderKanban,
+  QrCode,
+  ScanLine,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { apiRequest } from '../lib/apiClient';
-
-interface ProcurementDto {
-  id: string;
-  poNumber: string;
-  memoSeries: string;
-  orderSeries: string;
-  bookVolume: string;
-  pageRange: string;
-  egpProjectNo: string;
-  title: string;
-  vendorName: string;
-  totalAmount: number;
-  workflowStatus: string;
-}
+import { A4DocumentPreviewModal } from '../components/procurement/A4DocumentPreviewModal';
+import { BookCodeScannerPanel } from '../components/procurement/BookCodeScannerPanel';
+import { DeliveryNoteScannerPanel } from '../components/procurement/DeliveryNoteScannerPanel';
+import { PoWebAdapterPanel } from '../components/procurement/PoWebAdapterPanel';
+import { ProjectArchiveAndEditorPanel } from '../components/procurement/ProjectArchiveAndEditorPanel';
+import type {
+  PoTemplateDto,
+  ProcurementCodeDto,
+  ProcurementProjectDto,
+  VariableSlotDto,
+} from '../components/procurement/procurementTypes';
 
 interface AssetDto {
   id: string;
@@ -31,74 +34,53 @@ interface AssetDto {
   conditionStatus: string;
 }
 
+type ProcurementTab = 'projects' | 'part1_codes' | 'part2_items' | 'part3_po' | 'assets';
+
 export const ProcurementAssetPage: React.FC<{ initialRoute: string }> = ({ initialRoute }) => {
-  const { effectiveRole } = useAuth();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<'requests' | 'assets'>(() =>
-    initialRoute.includes('assets') ? 'assets' : 'requests'
+  const [tab, setTab] = useState<ProcurementTab>(() =>
+    initialRoute.includes('assets') ? 'assets' : 'projects'
   );
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [qrModalAsset, setQrModalAsset] = useState<AssetDto | null>(null);
-  const [poNumber, setPoNumber] = useState('4/2570');
-  const [title, setTitle] = useState('');
-  const [vendorName, setVendorName] = useState('หจก. เทพฐานะกิจ กรุ๊ป');
-  const [amount, setAmount] = useState('4500');
+  const [previewState, setPreviewState] = useState<{
+    open: boolean;
+    projectId: string | null;
+    title: string;
+    mode: 'FULL_EGP_BUNDLE' | 'SPEC_AND_ITEMS_DOC' | 'PO_OBEC_TEMPLATE' | 'USED_CODES_REPORT';
+    itemsPerPage: number;
+  }>({
+    open: false,
+    projectId: null,
+    title: '',
+    mode: 'FULL_EGP_BUNDLE',
+    itemsPerPage: 8,
+  });
 
   useEffect(() => {
     if (initialRoute.includes('assets')) setTab('assets');
-    else if (initialRoute.includes('requests')) setTab('requests');
+    else if (initialRoute.includes('requests')) setTab('projects');
   }, [initialRoute]);
 
-  const { data, isLoading } = useQuery({
+  const { data: egpData, isLoading: loadingProjects } = useQuery({
+    queryKey: ['procurement-projects'],
+    queryFn: () =>
+      apiRequest<{
+        ok: boolean;
+        projects: ProcurementProjectDto[];
+        codes: ProcurementCodeDto[];
+        variables: VariableSlotDto[];
+        poTemplates: PoTemplateDto[];
+      }>('/procurement/projects'),
+  });
+
+  const { data: assetData, isLoading: loadingAssets } = useQuery({
     queryKey: ['procurement-overview'],
     queryFn: () =>
       apiRequest<{
         ok: boolean;
-        procurements: ProcurementDto[];
         assets: AssetDto[];
       }>('/procurement/overview'),
-  });
-
-  const approveMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiRequest(`/procurement/requests/${id}/approve`, {
-        method: 'POST',
-        body: JSON.stringify({ decision: 'APPROVED' }),
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['procurement-overview'] });
-      void qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
-    },
-  });
-
-  const createReqMutation = useMutation({
-    mutationFn: () =>
-      apiRequest('/procurement/requests', {
-        method: 'POST',
-        body: JSON.stringify({
-          poNumber,
-          title,
-          vendorName,
-          budgetSource: 'เงินอุดหนุนรายหัว',
-          itemsJson: [
-            {
-              itemName: title,
-              specification: `ตามคำขอ ${poNumber}`,
-              qty: 1,
-              unit: 'ชุด',
-              unitPrice: Number(amount) || 0,
-            },
-          ],
-          committeeJson: {
-            specMaker: 'นางสาวเสาวนีย์ เทพคำ',
-            inspectorChair: 'นางสาวอนุสรา อนันต์',
-            inspectors: ['นางสาวอนุสรา อนันต์'],
-          },
-        }),
-      }),
-    onSuccess: () => {
-      setTitle('');
-      void qc.invalidateQueries({ queryKey: ['procurement-overview'] });
-    },
   });
 
   const auditAssetMutation = useMutation({
@@ -113,110 +95,193 @@ export const ProcurementAssetPage: React.FC<{ initialRoute: string }> = ({ initi
     },
   });
 
-  if (isLoading || !data) {
+  useEffect(() => {
+    if (!selectedProjectId && egpData?.projects?.length) {
+      setSelectedProjectId(egpData.projects[0].id);
+    }
+  }, [egpData?.projects, selectedProjectId]);
+
+  if (loadingProjects || loadingAssets || !egpData || !assetData) {
     return <div className="h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800 animate-pulse" />;
   }
 
-  const canApprove = hasPermission(effectiveRole, 'PROCUREMENT', 'approve');
+  const projects = egpData.projects || [];
+  const activeProjId = selectedProjectId || projects[0]?.id || '';
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 text-[11px] font-bold">
-            เสาหลักที่ 3 · งานพัสดุและครุภัณฑ์ (โรงเรียนบ้านหาดเค็ด v3.0)
-          </span>
-          <h1 className="text-lg sm:text-xl font-extrabold mt-1">
-            ระบบจัดซื้อจัดจ้าง พ.ร.บ. 2560 &amp; ครุภัณฑ์รหัส "หค."
-          </h1>
+      {/* Header + 5 Workbench Tabs */}
+      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 text-[11px] font-bold">
+              เสาหลักที่ 3 · งานพัสดุ e-GP 3 ส่วน &amp; ครุภัณฑ์ หค. (KRUPOCK.COM)
+            </span>
+            <h1 className="text-lg sm:text-xl font-extrabold mt-1">
+              ระบบจัดซื้อจัดจ้าง e-GP ครบวงจร · AI สแกนสมุดเลข / ใบส่งของ / ใบสั่งซื้อ สพฐ.
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              เก็บประวัติโครงการ เพิ่ม/ลบ/แก้ไข ติดตาม 8 ขั้นตอน พร้อมออกไฟล์ .DOCX (Word/Docs) และ PDF A4 ฟอนต์ TH Sarabun เลขไทยแท้
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <span className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200">
+              {projects.length} โครงการ
+            </span>
+            <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200">
+              {egpData.codes.length} รหัสในทะเบียน
+            </span>
+          </div>
         </div>
-        <div className="flex gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-bold">
+
+        <div className="flex flex-wrap gap-1.5 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-xl text-xs font-bold">
           <button
             type="button"
-            onClick={() => setTab('requests')}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer ${
-              tab === 'requests' ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700' : 'text-slate-500'
+            onClick={() => setTab('projects')}
+            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
+              tab === 'projects'
+                ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700 dark:text-amber-300'
+                : 'text-slate-600 dark:text-slate-300'
             }`}
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" /> จัดซื้อ &amp; e-GP ({data.procurements.length})
+            <FolderKanban className="w-3.5 h-3.5" /> ทะเบียนโครงการ &amp; สถานะ e-GP
           </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('part1_codes')}
+            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
+              tab === 'part1_codes'
+                ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700 dark:text-amber-300'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" /> ส่วนที่ 1 · สแกนสมุดเลข &amp; รายงานรหัส
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('part2_items')}
+            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
+              tab === 'part2_items'
+                ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700 dark:text-amber-300'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <ScanLine className="w-3.5 h-3.5" /> ส่วนที่ 2 · สแกนใบส่งของ &amp; แบ่ง 2 หน้า
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('part3_po')}
+            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
+              tab === 'part3_po'
+                ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700 dark:text-amber-300'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <Wand2 className="w-3.5 h-3.5" /> ส่วนที่ 3 · ใบสั่งซื้อ (PO สพฐ.)
+          </button>
+
           <button
             type="button"
             onClick={() => setTab('assets')}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer ${
-              tab === 'assets' ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700' : 'text-slate-500'
+            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
+              tab === 'assets'
+                ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700 dark:text-amber-300'
+                : 'text-slate-600 dark:text-slate-300'
             }`}
           >
-            <QrCode className="w-3.5 h-3.5" /> ครุภัณฑ์ หค. &amp; QR ({data.assets.length})
+            <QrCode className="w-3.5 h-3.5" /> ครุภัณฑ์ หค. ({assetData.assets.length})
           </button>
         </div>
       </div>
 
-      {tab === 'requests' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (title.trim()) createReqMutation.mutate();
-            }}
-            className="lg:col-span-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 text-xs h-fit"
-          >
-            <h2 className="text-sm font-extrabold flex items-center gap-1.5">
-              <PackageCheck className="w-4 h-4 text-amber-600" /> ขอจัดซื้อจัดจ้างใหม่
-            </h2>
-            <input value={poNumber} onChange={(e) => setPoNumber(e.target.value)} placeholder="เลขใบสั่งซื้อ เช่น 4/2570" className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="ชื่อรายการ / โครงการ" required className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            <input value={vendorName} onChange={(e) => setVendorName(e.target.value)} placeholder="ผู้ขาย/ร้านค้า" className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="วงเงิน (บาท)" className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer">
-              ส่งคำขอจัดซื้อเข้าสู่คิว
-            </button>
-          </form>
+      {tab === 'projects' && (
+        <ProjectArchiveAndEditorPanel
+          projects={projects}
+          variables={egpData.variables || []}
+          onOpenDocPreview={(proj, mode = 'FULL_EGP_BUNDLE') =>
+            setPreviewState({
+              open: true,
+              projectId: proj.id,
+              title: `${proj.poNumber} — ${proj.title}`,
+              mode,
+              itemsPerPage: 8,
+            })
+          }
+          onSelectForPart2={(id) => {
+            setSelectedProjectId(id);
+            setTab('part2_items');
+          }}
+          onSelectForPart3={(id) => {
+            setSelectedProjectId(id);
+            setTab('part3_po');
+          }}
+        />
+      )}
 
-          <div className="lg:col-span-8 space-y-3">
-            {data.procurements.map((p) => (
-              <div
-                key={p.id}
-                className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono font-bold">PO {p.poNumber}</span>
-                    <span className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 font-bold">
-                      e-GP: {p.egpProjectNo || '-'}
-                    </span>
-                    <span className="text-slate-400">เล่ม {p.bookVolume} น.{p.pageRange}</span>
-                  </div>
-                  <div className="text-sm font-extrabold">{p.title}</div>
-                  <div className="text-xs text-slate-500">{p.vendorName}</div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="text-right tabular-nums">
-                    <div className="text-base font-extrabold">{p.totalAmount.toLocaleString()} ฿</div>
-                    <div className="text-[11px] font-bold text-indigo-600">{p.workflowStatus}</div>
-                  </div>
-                  {canApprove && p.workflowStatus === 'PENDING_APPROVAL' && (
-                    <button
-                      type="button"
-                      onClick={() => approveMutation.mutate(p.id)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> อนุมัติ
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+      {tab === 'part1_codes' && (
+        <BookCodeScannerPanel
+          codes={egpData.codes || []}
+          onOpenCodeReportPreview={() =>
+            setPreviewState({
+              open: true,
+              projectId: activeProjId || null,
+              title: 'รายงานเลขรหัสที่ใช้ไปแล้ว (สมุดคุมเลข e-GP)',
+              mode: 'USED_CODES_REPORT',
+              itemsPerPage: 16,
+            })
+          }
+        />
+      )}
+
+      {tab === 'part2_items' && (
+        <DeliveryNoteScannerPanel
+          projects={projects}
+          selectedProjectId={activeProjId}
+          onSelectProjectId={setSelectedProjectId}
+          onOpenSpecPreview={(proj, itemsPerPage) =>
+            setPreviewState({
+              open: true,
+              projectId: proj.id,
+              title: `ตารางรายการพัสดุ — ${proj.title}`,
+              mode: 'SPEC_AND_ITEMS_DOC',
+              itemsPerPage,
+            })
+          }
+        />
+      )}
+
+      {tab === 'part3_po' && (
+        <PoWebAdapterPanel
+          projects={projects}
+          poTemplates={egpData.poTemplates || []}
+          selectedProjectId={activeProjId}
+          onSelectProjectId={setSelectedProjectId}
+          onOpenPoPreview={(proj) =>
+            setPreviewState({
+              open: true,
+              projectId: proj.id,
+              title: `ใบสั่งซื้อ (แบบ สพฐ.) ${proj.poNumber}`,
+              mode: 'PO_OBEC_TEMPLATE',
+              itemsPerPage: 8,
+            })
+          }
+        />
       )}
 
       {tab === 'assets' && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {data.assets.map((a) => (
-            <div key={a.id} className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+          {assetData.assets.map((a) => (
+            <div
+              key={a.id}
+              className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
+            >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-mono font-bold text-amber-700 dark:text-amber-300">{a.assetCode}</span>
+                <span className="text-xs font-mono font-bold text-amber-700 dark:text-amber-300">
+                  {a.assetCode}
+                </span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-bold">
                   {a.conditionStatus}
                 </span>
@@ -226,7 +291,9 @@ export const ProcurementAssetPage: React.FC<{ initialRoute: string }> = ({ initi
                 ที่ตั้ง: {a.location} · ผู้ดูแล: {a.custodianName}
               </div>
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <span className="text-sm font-extrabold tabular-nums">{a.totalValue.toLocaleString()} ฿</span>
+                <span className="text-sm font-extrabold tabular-nums">
+                  {a.totalValue.toLocaleString()} ฿
+                </span>
                 <button
                   type="button"
                   onClick={() => setQrModalAsset(a)}
@@ -238,6 +305,17 @@ export const ProcurementAssetPage: React.FC<{ initialRoute: string }> = ({ initi
             </div>
           ))}
         </div>
+      )}
+
+      {/* Unified A4 Paginated Preview & .DOCX / PDF Modal */}
+      {previewState.open && (
+        <A4DocumentPreviewModal
+          projectId={previewState.projectId}
+          projectTitle={previewState.title}
+          mode={previewState.mode}
+          initialItemsPerPage={previewState.itemsPerPage}
+          onClose={() => setPreviewState((s) => ({ ...s, open: false }))}
+        />
       )}
 
       {/* QR Code Label Modal */}

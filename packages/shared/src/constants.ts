@@ -235,7 +235,7 @@ const PERMISSION_MATRIX: Record<
     DASHBOARD: ['read'],
     CLASSROOM: ['read', 'create', 'update', 'export'],
     INNOVATION: ['read', 'create', 'update', 'export'],
-    PROCUREMENT: ['read', 'create'],
+    PROCUREMENT: ['read', 'create', 'update', 'export'],
     GENERAL: ['read', 'create', 'update'],
     OBEC_REPORTS: ['read', 'export'],
   },

@@ -151,15 +151,30 @@ export const InnovationProjectSchema = z.object({
   status: z.enum(['DRAFT', 'ACTIVE', 'PUBLISHED', 'ARCHIVED']).default('ACTIVE'),
 });
 
+export const EgpWorkflowStepSchema = z.enum([
+  'DRAFT',
+  'SPEC_APPOINTED',
+  'PURCHASE_REPORT',
+  'INSPECTOR_APPOINTED',
+  'EGP_RECORDED',
+  'PO_ISSUED',
+  'INSPECTED',
+  'CONFIRMED_DONE',
+]);
+
 export const ProcurementItemLineSchema = z.object({
   itemName: z.string().min(1),
   specification: z.string().default(''),
+  brandModel: z.string().default(''),
   qty: z.number().positive(),
   unit: z.string().min(1),
   unitPrice: z.number().nonnegative(),
+  note: z.string().default(''),
 });
 
 export const ProcurementRequestSchema = z.object({
+  sequenceNo: z.number().int().min(1).optional(),
+  fiscalYear: z.string().max(10).default('2570'),
   poNumber: z.string().min(1).max(60),
   memoSeries: z.string().max(120).default(''),
   orderSeries: z.string().max(120).default(''),
@@ -173,12 +188,70 @@ export const ProcurementRequestSchema = z.object({
   budgetSource: z.string().min(1).max(200),
   vendorName: z.string().min(1).max(240),
   vendorTaxId: z.string().max(30).default(''),
+  vendorAddress: z.string().max(400).default(''),
+  vendorPhone: z.string().max(60).default(''),
+  deliveryDays: z.number().int().min(1).max(365).default(5),
+  docDateTh: z.string().max(80).default(''),
+  specDateTh: z.string().max(80).default(''),
+  orderDateTh: z.string().max(80).default(''),
+  poDateTh: z.string().max(80).default(''),
+  inspectDateTh: z.string().max(80).default(''),
+  egpStep: EgpWorkflowStepSchema.default('DRAFT'),
+  isConfirmedSaved: z.boolean().default(false),
+  poCustomBody: z.string().default(''),
+  poWebSourceText: z.string().default(''),
+  variableMapJson: z.record(z.string(), z.string()).default({}),
   itemsJson: z.array(ProcurementItemLineSchema).min(1),
   committeeJson: z.object({
     specMaker: z.string().default(''),
     inspectorChair: z.string().default(''),
     inspectors: z.array(z.string()).default([]),
   }),
+});
+
+export const ProcurementCodeRecordSchema = z.object({
+  sequenceNo: z.number().int().min(1).default(1),
+  fiscalYear: z.string().max(10).default('2570'),
+  bookVolume: z.string().max(40).default('01/2570'),
+  pageRange: z.string().max(40).default('1-10'),
+  memoSeries: z.string().max(120).default(''),
+  orderSeries: z.string().max(120).default(''),
+  poNumber: z.string().max(60).default(''),
+  egpProjectNo: z.string().max(60).default(''),
+  egpContractControlNo: z.string().max(60).default(''),
+  egpInspectControlNo: z.string().max(60).default(''),
+  projectTitle: z.string().max(300).default(''),
+  docDateTh: z.string().max(80).default(''),
+  amount: z.number().nonnegative().default(0),
+  status: z.enum(['USED', 'RESERVED', 'VOID']).default('USED'),
+  sourceType: z.enum(['MANUAL', 'AI_BOOK_SCAN', 'PROJECT_SYNC']).default('MANUAL'),
+  linkedProcurementId: z.string().optional(),
+  note: z.string().max(400).default(''),
+});
+
+export const ProcurementVariableSlotSchema = z.object({
+  variableKey: z
+    .string()
+    .min(2)
+    .max(80)
+    .regex(/^[a-zA-Z0-9_]+$/, 'ใช้ตัวอักษรอังกฤษ ตัวเลข หรือ _ เท่านั้น'),
+  labelTh: z.string().min(1).max(160),
+  sectionName: z.string().min(1).max(160),
+  pageAnchor: z.string().max(80).default('หน้า 1'),
+  highlightColor: z.string().max(20).default('#EF4444'),
+  dataType: z.enum(['TEXT', 'THAI_NUMBER', 'DATE_TH', 'CURRENCY', 'TABLE']).default('TEXT'),
+  sampleValue: z.string().max(300).default(''),
+  dbColumnPath: z.string().max(120).default(''),
+  isRequired: z.boolean().default(true),
+});
+
+export const PoTemplatePresetSchema = z.object({
+  name: z.string().min(2).max(200),
+  sourceType: z.enum(['OBEC_SPECIFIC', 'CUSTOM_DOC', 'CUSTOM_PDF']).default('OBEC_SPECIFIC'),
+  headerLine: z.string().max(300).default('ใบสั่งซื้อ (วิธีเฉพาะเจาะจง - แบบ สพฐ.)'),
+  templateBody: z.string().min(10),
+  footerTerms: z.string().default(''),
+  keywordsJson: z.array(z.string()).default([]),
 });
 
 export const AssetItemSchema = z.object({

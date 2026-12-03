@@ -163,3 +163,50 @@ export function buildReportDownloadUrl(
   });
   return `${API_BASE}/reports/export?${qs.toString()}`;
 }
+
+export async function downloadAuthorizedFile(path: string, fallbackFilename: string): Promise<void> {
+  const session = getStoredSession();
+  const headers = new Headers();
+  if (session.accessToken) headers.set('Authorization', `Bearer ${session.accessToken}`);
+  if (session.previewRole) headers.set('X-Preview-Role', session.previewRole);
+
+  const res = await fetch(`${API_BASE}${path}`, { headers });
+  if (!res.ok) {
+    throw new Error(`ดาวน์โหลดไม่สำเร็จ (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  const disp = res.headers.get('content-disposition') || '';
+  const match = disp.match(/filename="([^"]+)"/);
+  const filename = match?.[1] || fallbackFilename;
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export async function openAuthorizedPrintWindow(path: string): Promise<void> {
+  const session = getStoredSession();
+  const headers = new Headers();
+  if (session.accessToken) headers.set('Authorization', `Bearer ${session.accessToken}`);
+  if (session.previewRole) headers.set('X-Preview-Role', session.previewRole);
+
+  const res = await fetch(`${API_BASE}${path}`, { headers });
+  if (!res.ok) {
+    throw new Error(`เปิดหน้าพิมพ์ PDF ไม่สำเร็จ (HTTP ${res.status})`);
+  }
+  const html = await res.text();
+  const win = window.open('', '_blank', 'width=980,height=880');
+  if (!win) {
+    throw new Error('เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาต Pop-up เพื่อพิมพ์ PDF');
+  }
+  win.document.write(html);
+  win.document.close();
+  win.addEventListener('load', () => {
+    setTimeout(() => win.print(), 350);
+  });
+}

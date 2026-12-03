@@ -1,4 +1,10 @@
-import type { DynamicPageConfig, MenuType, PillarGroup, RoleCode } from '@obec/shared';
+import type {
+  DynamicPageConfig,
+  EgpWorkflowStep,
+  MenuType,
+  PillarGroup,
+  RoleCode,
+} from '@obec/shared';
 
 export type AuditActionType =
   | 'CREATE'
@@ -148,6 +154,8 @@ export interface AssetTxEntity {
 
 export interface ProcurementEntity {
   id: string;
+  sequenceNo?: number;
+  fiscalYear?: string;
   poNumber: string;
   memoSeries: string;
   orderSeries: string;
@@ -161,19 +169,35 @@ export interface ProcurementEntity {
   budgetSource: string;
   vendorName: string;
   vendorTaxId: string;
+  vendorAddress?: string;
+  vendorPhone?: string;
+  deliveryDays?: number;
+  docDateTh?: string;
+  specDateTh?: string;
+  orderDateTh?: string;
+  poDateTh?: string;
+  inspectDateTh?: string;
   totalAmount: number;
   itemsJson: Array<{
     itemName: string;
     specification: string;
+    brandModel?: string;
     qty: number;
     unit: string;
     unitPrice: number;
+    note?: string;
   }>;
   committeeJson: {
     specMaker: string;
     inspectorChair: string;
     inspectors: string[];
   };
+  egpStep?: EgpWorkflowStep;
+  isConfirmedSaved?: boolean;
+  confirmedAt?: string;
+  poCustomBody?: string;
+  poWebSourceText?: string;
+  variableMapJson?: Record<string, string>;
   workflowStatus:
     | 'DRAFT'
     | 'PENDING_APPROVAL'
@@ -186,6 +210,52 @@ export interface ProcurementEntity {
   approvedAt?: string;
   executiveComment: string;
   createdAt: string;
+}
+
+export interface ProcurementCodeEntity {
+  id: string;
+  sequenceNo: number;
+  fiscalYear: string;
+  bookVolume: string;
+  pageRange: string;
+  memoSeries: string;
+  orderSeries: string;
+  poNumber: string;
+  egpProjectNo: string;
+  egpContractControlNo: string;
+  egpInspectControlNo: string;
+  projectTitle: string;
+  docDateTh: string;
+  amount: number;
+  status: 'USED' | 'RESERVED' | 'VOID';
+  sourceType: 'MANUAL' | 'AI_BOOK_SCAN' | 'PROJECT_SYNC';
+  linkedProcurementId?: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface ProcurementVariableSlotEntity {
+  id: string;
+  variableKey: string;
+  labelTh: string;
+  sectionName: string;
+  pageAnchor: string;
+  highlightColor: string;
+  dataType: 'TEXT' | 'THAI_NUMBER' | 'DATE_TH' | 'CURRENCY' | 'TABLE';
+  sampleValue: string;
+  dbColumnPath: string;
+  isRequired: boolean;
+}
+
+export interface PoTemplateEntity {
+  id: string;
+  name: string;
+  sourceType: 'OBEC_SPECIFIC' | 'CUSTOM_DOC' | 'CUSTOM_PDF';
+  headerLine: string;
+  templateBody: string;
+  footerTerms: string;
+  keywordsJson: string[];
+  updatedAt: string;
 }
 
 export interface GeneralTaskEntity {
@@ -264,6 +334,9 @@ export interface PlatformDatabase {
   assets: AssetEntity[];
   assetTransactions: AssetTxEntity[];
   procurements: ProcurementEntity[];
+  procurementCodes?: ProcurementCodeEntity[];
+  procurementVariables?: ProcurementVariableSlotEntity[];
+  poTemplates?: PoTemplateEntity[];
   generalTasks: GeneralTaskEntity[];
   auditLogs: AuditLogEntity[];
 }

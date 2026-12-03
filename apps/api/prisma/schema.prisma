@@ -528,6 +528,8 @@ model AssetTransaction {
 
 model ProcurementRequest {
   id                   String            @id @default(cuid())
+  sequenceNo           Int               @default(1)
+  fiscalYear           String            @default("2570")
   poNumber             String
   memoSeries           String            @default("")
   orderSeries          String            @default("")
@@ -541,9 +543,23 @@ model ProcurementRequest {
   budgetSource         String
   vendorName           String
   vendorTaxId          String            @default("")
+  vendorAddress        String            @default("")
+  vendorPhone          String            @default("")
+  deliveryDays         Int               @default(5)
+  docDateTh            String            @default("")
+  specDateTh           String            @default("")
+  orderDateTh          String            @default("")
+  poDateTh             String            @default("")
+  inspectDateTh        String            @default("")
   totalAmount          Float             @default(0)
   itemsJson            Json              @db.JsonB
   committeeJson        Json              @db.JsonB
+  egpStep              String            @default("DRAFT")
+  isConfirmedSaved     Boolean           @default(false)
+  confirmedAt          DateTime?
+  poCustomBody         String            @default("")
+  poWebSourceText      String            @default("")
+  variableMapJson      Json?             @db.JsonB
   workflowStatus       ProcurementStatus @default(DRAFT)
   requestedById        String?
   approvedById         String?
@@ -556,8 +572,65 @@ model ProcurementRequest {
   requestedBy User? @relation("ProcurementRequester", fields: [requestedById], references: [id], onDelete: SetNull)
   approvedBy  User? @relation("ProcurementApprover", fields: [approvedById], references: [id], onDelete: SetNull)
 
-  @@index([workflowStatus, createdAt])
+  @@index([workflowStatus, sequenceNo, createdAt])
   @@map("procurement_requests")
+}
+
+model ProcurementCodeRegistry {
+  id                   String   @id @default(cuid())
+  sequenceNo           Int      @default(1)
+  fiscalYear           String   @default("2570")
+  bookVolume           String   @default("01/2570")
+  pageRange            String   @default("")
+  memoSeries           String   @default("")
+  orderSeries          String   @default("")
+  poNumber             String   @default("")
+  egpProjectNo         String   @default("")
+  egpContractControlNo String   @default("")
+  egpInspectControlNo  String   @default("")
+  projectTitle         String   @default("")
+  docDateTh            String   @default("")
+  amount               Float    @default(0)
+  status               String   @default("USED")
+  sourceType           String   @default("MANUAL")
+  linkedProcurementId  String?
+  note                 String   @default("")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@index([fiscalYear, sequenceNo, status])
+  @@map("procurement_code_registries")
+}
+
+model ProcurementVariableSlot {
+  id             String   @id @default(cuid())
+  variableKey    String   @unique
+  labelTh        String
+  sectionName    String
+  pageAnchor     String   @default("หน้า 1")
+  highlightColor String   @default("#EF4444")
+  dataType       String   @default("TEXT")
+  sampleValue    String   @default("")
+  dbColumnPath   String   @default("")
+  isRequired     Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("procurement_variable_slots")
+}
+
+model PoTemplatePreset {
+  id           String   @id @default(cuid())
+  name         String
+  sourceType   String   @default("OBEC_SPECIFIC")
+  headerLine   String   @default("")
+  templateBody String   @db.Text
+  footerTerms  String   @default("")
+  keywordsJson Json     @db.JsonB
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("po_template_presets")
 }
 
 // ---------------------------------------------------------------------------
