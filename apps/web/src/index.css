@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  button,
+  input,
+  select,
+  textarea {
+    font-family: 'Sukhumvit Set', 'SF Pro Display', 'Noto Sans Thai', 'IBM Plex Sans Thai', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+}
+
+.obec-report-paper {
+  font-family: 'Sarabun', 'TH Sarabun New', 'TH SarabunPSK', serif;
+}

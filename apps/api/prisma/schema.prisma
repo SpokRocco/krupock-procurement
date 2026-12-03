@@ -1,0 +1,612 @@
+// Enterprise PostgreSQL Schema for Smart Teacher & School Innovation Management Platform (OBEC / สพฐ.)
+// Integrates 4 Pillars: Classroom Admin + Academic (Pp.5), Innovation (Nong Lychee + Showcase),
+// Procurement & Assets (Hat Khet v3.0 / หค.), and General Duties & Management (Sony TFP).
+// Excludes: School Website & Dormitory System.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum RoleCode {
+  SUPER_ADMIN
+  EXECUTIVE
+  MODULE_LEAD
+  TEACHER_STAFF
+  VIEWER_STUDENT
+}
+
+enum PillarCode {
+  CLASSROOM_ADMIN
+  INNOVATION
+  PROCUREMENT
+  GENERAL_DUTIES
+  SYSTEM
+}
+
+enum MenuType {
+  STANDARD
+  CUSTOM_PAGE
+  EXTERNAL_LINK
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  APPROVE
+  EXPORT_REPORT
+  MENU_CHANGE
+  LOGIN
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  SICK
+  PERSONAL
+  ABSENT
+}
+
+enum SdqRiskLevel {
+  NORMAL
+  RISK
+  PROBLEM
+}
+
+enum InnovationCategory {
+  STEM
+  AI
+  TEACHING_MEDIA
+  LOCAL_WISDOM
+  NONG_LYCHEE
+}
+
+enum InnovationStatus {
+  DRAFT
+  ACTIVE
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AssetKind {
+  DURABLE_ASSET
+  CONSUMABLE_SUPPLY
+}
+
+enum AssetCondition {
+  NORMAL
+  DAMAGED
+  REPAIRING
+  DISPOSED
+}
+
+enum AssetTxType {
+  BORROW
+  RETURN
+  AUDIT
+  REPAIR
+}
+
+enum ProcurementMethod {
+  SPECIFIC
+  EBIDDING
+  SELECTION
+}
+
+enum ProcurementStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  INSPECTED
+  COMPLETED
+  REJECTED
+}
+
+enum GeneralDutyTag {
+  GENERAL_DUTY
+  SCHOOL_PROJECT
+  SONY_TFP
+  OFFICIAL_ORDER
+}
+
+enum ObecStandardCode {
+  STD_1_LEARNER
+  STD_2_MANAGEMENT
+  STD_3_TEACHING
+  OTHER
+}
+
+enum KanbanStatus {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+}
+
+enum PriorityLevel {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ReportTemplateCode {
+  OBEC_MEMO
+  PP5_SUMMARY
+  ASSET_REGISTER
+  PROJECT_EVAL_3STD
+}
+
+// ---------------------------------------------------------------------------
+// 1. Core System Settings, RBAC Users, Sessions & Audit Trail
+// ---------------------------------------------------------------------------
+
+model SchoolSetting {
+  id                     Int      @id @default(1)
+  schoolName             String   @default("โรงเรียนบ้านหาดเค็ด")
+  schoolCode             String   @default("1055010042")
+  affiliation            String   @default("สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1 (สพฐ.)")
+  address                String   @default("207 หมู่ที่ 1 ตำบลเมืองจัง อำเภอภูเพียง จังหวัดน่าน 55000")
+  phone                  String   @default("084-949-3448")
+  academicYear           String   @default("2569")
+  semester               String   @default("2")
+  fiscalYear             String   @default("2570")
+  adminDisplayName       String   @default("นายปิยะพันธุ์ ขันไร่")
+  directorName           String   @default("") // Intentionally blank until admin enters later
+  directorTitle          String   @default("ผู้อำนวยการโรงเรียนบ้านหาดเค็ด")
+  procurementHeadName    String   @default("นายปิยะพันธุ์ ขันไร่")
+  logoUrl                String   @default("")
+  garudaEnabledByDefault Boolean  @default(true)
+  updatedAt              DateTime @updatedAt
+
+  @@map("school_settings")
+}
+
+model User {
+  id               String   @id @default(cuid())
+  username         String   @unique
+  email            String   @unique
+  passwordHash     String
+  fullName         String
+  position         String   @default("ครู")
+  academicStanding String   @default("")
+  role             RoleCode @default(TEACHER_STAFF)
+  assignedPillars  String[] @default([])
+  signatureUrl     String?
+  avatarUrl        String?
+  isActive         Boolean  @default(true)
+  lastLoginAt      DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  refreshTokens          RefreshToken[]
+  auditLogs              AuditLog[]
+  customSubmissions      CustomRecordSubmission[]
+  homeroomClassrooms     AcademicClassroom[]      @relation("HomeroomTeacher")
+  attendanceRecorded     AttendanceRecord[]       @relation("AttendanceRecorder")
+  coursesTaught          SubjectCourse[]          @relation("CourseTeacher")
+  homeVisitsRecorded     HomeVisitAndSdqLog[]     @relation("HomeVisitRecorder")
+  innovationsLed         InnovationProject[]      @relation("InnovationLead")
+  innovationLinks        InnovationParticipant[]
+  assetTxsRecorded       AssetTransaction[]       @relation("AssetTxRecorder")
+  procurementsRequested  ProcurementRequest[]     @relation("ProcurementRequester")
+  procurementsApproved   ProcurementRequest[]     @relation("ProcurementApprover")
+  generalTasksAssigned   SchoolProjectTask[]      @relation("TaskAssignee")
+
+  @@index([role, isActive])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("refresh_tokens")
+}
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  userId     String?
+  userName   String
+  userRole   RoleCode
+  action     AuditAction
+  module     String
+  entityType String
+  entityId   String?
+  summary    String
+  metadata   Json?       @db.JsonB
+  ipAddress  String?
+  createdAt  DateTime    @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([module, action, createdAt])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// 2. Dynamic Menu Builder & Extensible No-Code Forms (PostgreSQL JSONB)
+// ---------------------------------------------------------------------------
+
+model NavigationMenu {
+  id           String     @id @default(cuid())
+  parentId     String?
+  pillar       PillarCode
+  title        String
+  slug         String     @unique
+  routePath    String
+  iconName     String     @default("Folder")
+  sortOrder    Int        @default(0)
+  isVisible    Boolean    @default(true)
+  isSystem     Boolean    @default(false)
+  allowedRoles RoleCode[]
+  menuType     MenuType   @default(STANDARD)
+  configJson   Json?      @db.JsonB
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  parent            NavigationMenu?          @relation("MenuHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children          NavigationMenu[]         @relation("MenuHierarchy")
+  customSubmissions CustomRecordSubmission[]
+
+  @@index([pillar, parentId, sortOrder])
+  @@map("navigation_menus")
+}
+
+model CustomRecordSubmission {
+  id            String   @id @default(cuid())
+  menuId        String
+  submittedById String?
+  title         String
+  dataJson      Json     @db.JsonB
+  status        String   @default("ACTIVE")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  menu        NavigationMenu @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  submittedBy User?          @relation(fields: [submittedById], references: [id], onDelete: SetNull)
+
+  @@index([menuId, createdAt])
+  @@map("custom_record_submissions")
+}
+
+// ---------------------------------------------------------------------------
+// 3. Pillar 1: Classroom Administration & Academic Gradebook (ปพ.5)
+// ---------------------------------------------------------------------------
+
+model AcademicClassroom {
+  id                String   @id @default(cuid())
+  academicYear      String   @default("2569")
+  semester          String   @default("2")
+  gradeLevel        String
+  roomNumber        String   @default("1")
+  homeroomTeacherId String?
+  studentCountGoal  Int      @default(25)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  homeroomTeacher User?              @relation("HomeroomTeacher", fields: [homeroomTeacherId], references: [id], onDelete: SetNull)
+  students        Student[]
+  attendanceLogs  AttendanceRecord[]
+  courses         SubjectCourse[]
+
+  @@unique([academicYear, semester, gradeLevel, roomNumber])
+  @@map("academic_classrooms")
+}
+
+model Student {
+  id            String   @id @default(cuid())
+  studentCode   String   @unique
+  prefix        String
+  firstName     String
+  lastName      String
+  gender        String   @default("")
+  classroomId   String
+  studentNumber Int      @default(1)
+  guardianName  String   @default("")
+  guardianPhone String   @default("")
+  status        String   @default("ACTIVE")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  classroom       AcademicClassroom    @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  attendanceLogs  AttendanceRecord[]
+  gradebookScores GradebookScore[]
+  homeVisits      HomeVisitAndSdqLog[]
+  innovationLinks InnovationParticipant[]
+
+  @@index([classroomId, studentNumber])
+  @@map("students")
+}
+
+model AttendanceRecord {
+  id             String           @id @default(cuid())
+  studentId      String
+  classroomId    String
+  attendanceDate DateTime         @db.Date
+  periodNumber   Int              @default(1)
+  status         AttendanceStatus @default(PRESENT)
+  remark         String           @default("")
+  recordedById   String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  student    Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classroom  AcademicClassroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  recordedBy User?             @relation("AttendanceRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@unique([studentId, attendanceDate, periodNumber])
+  @@index([classroomId, attendanceDate])
+  @@map("attendance_records")
+}
+
+model SubjectCourse {
+  id              String   @id @default(cuid())
+  subjectCode     String
+  subjectName     String
+  learningArea    String
+  subjectType     String   @default("พื้นฐาน")
+  credits         Float    @default(1.0)
+  hoursPerYear    Int      @default(40)
+  classroomId     String
+  teacherId       String
+  scoreConfigJson Json     @db.JsonB
+  status          String   @default("IN_PROGRESS")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  classroom AcademicClassroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  teacher   User              @relation("CourseTeacher", fields: [teacherId], references: [id], onDelete: Cascade)
+  scores    GradebookScore[]
+
+  @@unique([subjectCode, classroomId])
+  @@index([teacherId])
+  @@map("subject_courses")
+}
+
+model GradebookScore {
+  id                  String   @id @default(cuid())
+  courseId            String
+  studentId           String
+  indicatorScoresJson Json     @db.JsonB
+  formativeTotal      Float    @default(0)
+  midtermScore        Float    @default(0)
+  finalScore          Float    @default(0)
+  totalScore          Float    @default(0)
+  grade               String   @default("0")
+  traitsJson          Json?    @db.JsonB
+  traitsLevel         Int      @default(3)
+  rtwJson             Json?    @db.JsonB
+  rtwLevel            Int      @default(3)
+  specialStatus       String   @default("NONE")
+  updatedAt           DateTime @updatedAt
+
+  course  SubjectCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, studentId])
+  @@map("gradebook_scores")
+}
+
+model HomeVisitAndSdqLog {
+  id            String       @id @default(cuid())
+  studentId     String
+  visitDate     DateTime     @db.Date
+  latitude      Float?
+  longitude     Float?
+  addressText   String       @default("")
+  summaryNote   String
+  photoUrlsJson Json         @db.JsonB
+  sdqScoresJson Json         @db.JsonB
+  sdqRiskLevel  SdqRiskLevel @default(NORMAL)
+  recordedById  String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  recordedBy User?   @relation("HomeVisitRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, visitDate])
+  @@map("home_visit_sdq_logs")
+}
+
+// ---------------------------------------------------------------------------
+// 4. Pillar 2: School Innovation, Student Projects & "น้องลิ้นจี่" Showcase
+// ---------------------------------------------------------------------------
+
+model InnovationProject {
+  id                String             @id @default(cuid())
+  code              String             @unique
+  title             String
+  category          InnovationCategory
+  projectGroup      String             @default("นวัตกรรมสถานศึกษา")
+  summary           String
+  pdcaJson          Json               @db.JsonB
+  obecStandardsTags String[]           @default([])
+  vpaIndicator      String             @default("")
+  academicYear      String             @default("2569")
+  isPublicShowcase  Boolean            @default(false)
+  coverImageUrl     String?
+  mediaGalleryJson  Json               @db.JsonB
+  awardsJson        Json               @db.JsonB
+  leadTeacherId     String?
+  status            InnovationStatus   @default(ACTIVE)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  leadTeacher  User?                   @relation("InnovationLead", fields: [leadTeacherId], references: [id], onDelete: SetNull)
+  participants InnovationParticipant[]
+
+  @@index([category, isPublicShowcase, status])
+  @@map("innovation_projects")
+}
+
+model InnovationParticipant {
+  id            String  @id @default(cuid())
+  innovationId  String
+  roleInProject String  @default("ผู้ร่วมพัฒนา")
+  userId        String?
+  studentId     String?
+  externalName  String?
+
+  innovation InnovationProject @relation(fields: [innovationId], references: [id], onDelete: Cascade)
+  user       User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  student    Student?          @relation(fields: [studentId], references: [id], onDelete: SetNull)
+
+  @@index([innovationId])
+  @@map("innovation_participants")
+}
+
+// ---------------------------------------------------------------------------
+// 5. Pillar 3: Procurement & Asset Management (พัสดุ v3.0 & ครุภัณฑ์ หค.)
+// ---------------------------------------------------------------------------
+
+model AssetItem {
+  id              String         @id @default(cuid())
+  assetCode       String         @unique
+  name            String
+  brandModel      String         @default("")
+  category        String
+  assetKind       AssetKind      @default(DURABLE_ASSET)
+  qty             Int            @default(1)
+  unit            String         @default("เครื่อง")
+  unitPrice       Float          @default(0)
+  totalValue      Float          @default(0)
+  location        String
+  custodianName   String
+  budgetSource    String         @default("เงินงบประมาณ")
+  acquiredDate    DateTime       @db.Date
+  qrPayload       String         @unique
+  conditionStatus AssetCondition @default(NORMAL)
+  metadataJson    Json?          @db.JsonB
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  transactions AssetTransaction[]
+
+  @@index([assetKind, conditionStatus, location])
+  @@map("asset_items")
+}
+
+model AssetTransaction {
+  id           String      @id @default(cuid())
+  assetId      String
+  txType       AssetTxType
+  borrowerName String      @default("")
+  txDate       DateTime    @default(now())
+  dueDate      DateTime?
+  returnedAt   DateTime?
+  auditMatch   Boolean?
+  note         String      @default("")
+  recordedById String?
+
+  asset      AssetItem @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  recordedBy User?     @relation("AssetTxRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([assetId, txType, txDate])
+  @@map("asset_transactions")
+}
+
+model ProcurementRequest {
+  id                   String            @id @default(cuid())
+  poNumber             String
+  memoSeries           String            @default("")
+  orderSeries          String            @default("")
+  bookVolume           String            @default("01/2570")
+  pageRange            String            @default("1-10")
+  egpProjectNo         String            @default("")
+  egpContractControlNo String            @default("")
+  egpInspectControlNo  String            @default("")
+  title                String
+  method               ProcurementMethod @default(SPECIFIC)
+  budgetSource         String
+  vendorName           String
+  vendorTaxId          String            @default("")
+  totalAmount          Float             @default(0)
+  itemsJson            Json              @db.JsonB
+  committeeJson        Json              @db.JsonB
+  workflowStatus       ProcurementStatus @default(DRAFT)
+  requestedById        String?
+  approvedById         String?
+  approvedAt           DateTime?
+  executiveComment     String            @default("")
+  customFieldsJson     Json?             @db.JsonB
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  requestedBy User? @relation("ProcurementRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  approvedBy  User? @relation("ProcurementApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([workflowStatus, createdAt])
+  @@map("procurement_requests")
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pillar 4: General Duties, School Projects & "Sony TFP"
+// ---------------------------------------------------------------------------
+
+model SchoolProjectTask {
+  id           String           @id @default(cuid())
+  code         String           @unique
+  pillarTag    GeneralDutyTag   @default(GENERAL_DUTY)
+  title        String
+  description  String           @default("")
+  obecStandard ObecStandardCode @default(STD_2_MANAGEMENT)
+  budgetAmount Float            @default(0)
+  spentAmount  Float            @default(0)
+  kanbanStatus KanbanStatus     @default(TODO)
+  priority     PriorityLevel    @default(MEDIUM)
+  dueDate      DateTime?
+  assignedToId String?
+  orderNumber  String?
+  documentUrl  String?
+  customFields Json?            @db.JsonB
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  assignedTo User? @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  @@index([pillarTag, kanbanStatus, obecStandard])
+  @@map("school_project_tasks")
+}
+
+// ---------------------------------------------------------------------------
+// 7. Official OBEC Reporting Templates
+// ---------------------------------------------------------------------------
+
+model ObecReportTemplate {
+  id                     String             @id @default(cuid())
+  code                   ReportTemplateCode @unique
+  name                   String
+  description            String             @default("")
+  showGaruda             Boolean            @default(true)
+  paperSize              String             @default("A4")
+  marginsConfigJson      Json               @db.JsonB
+  useThaiNumeralsDefault Boolean            @default(false)
+  htmlLayoutTemplate     String             @db.Text
+  headerTemplate         String             @default("")
+  footerTemplate         String             @default("")
+  isSystem               Boolean            @default(true)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  @@map("obec_report_templates")
+}

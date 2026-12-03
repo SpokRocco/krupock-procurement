@@ -1,0 +1,26 @@
+{
+  "name": "hadket-smart-teacher-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Smart Teacher & School Innovation Management Platform (OBEC Thailand) — Monorepo",
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c blue,magenta \"npm --workspace=@obec/api run dev\" \"npm --workspace=@obec/web run dev\"",
+    "dev:api": "npm --workspace=@obec/api run dev",
+    "dev:web": "npm --workspace=@obec/web run dev",
+    "build": "npm --workspace=@obec/shared run build && npm --workspace=@obec/api run build && npm --workspace=@obec/web run build",
+    "typecheck": "npm --workspace=@obec/shared run typecheck && npm --workspace=@obec/api run typecheck && npm --workspace=@obec/web run typecheck",
+    "db:generate": "npm --workspace=@obec/api run db:generate",
+    "db:push": "npm --workspace=@obec/api run db:push",
+    "db:migrate": "npm --workspace=@obec/api run db:migrate",
+    "db:seed": "npm --workspace=@obec/api run db:seed"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  }
+}
