@@ -4,7 +4,13 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import { PILLAR_METADATA } from '@obec/shared';
-import { getDb } from './store/dataStore.js';
+import {
+  flushPendingTursoWrites,
+  getDb,
+  hasPendingTursoWrite,
+  hydrateStoreFromTursoIfNeeded,
+} from './store/dataStore.js';
+import { checkTursoHealth } from './store/tursoAdapter.js';
 import { authRouter } from './routes/authRoutes.js';
 import { dashboardAndMenuRouter } from './routes/menuAndDashboardRoutes.js';
 import { pillarRouter } from './routes/pillarRoutes.js';
@@ -27,14 +33,42 @@ app.use(morgan('dev'));
 // Ensure store initializes on boot
 getDb();
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', async (_req, res) => {
+  const turso = await checkTursoHealth();
   res.json({
     ok: true,
     brand: 'KRUPOCK.COM',
     creator: 'นายปิยะพันธุ์ ขันไร่',
     pillars: Object.keys(PILLAR_METADATA),
+    storage: {
+      mode: turso.connected
+        ? 'turso-libsql'
+        : process.env.VERCEL
+        ? 'vercel-tmp-json'
+        : 'local-json',
+      turso,
+    },
     timestamp: new Date().toISOString(),
   });
+});
+
+app.use('/api', async (req, res, next) => {
+  if (req.path === '/health') {
+    next();
+    return;
+  }
+  await hydrateStoreFromTursoIfNeeded();
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    const origJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      if (hasPendingTursoWrite()) {
+        void flushPendingTursoWrites().finally(() => origJson(body));
+        return res;
+      }
+      return origJson(body);
+    }) as typeof res.json;
+  }
+  next();
 });
 
 app.use('/api/auth', authRouter);

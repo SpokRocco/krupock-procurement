@@ -8,6 +8,11 @@ import type {
   UserEntity,
 } from '../types/storeTypes.js';
 import { ensureProcurementDefaults } from './procurementDefaults.js';
+import {
+  isTursoConfigured,
+  loadDbFromTurso,
+  saveDbToTurso,
+} from './tursoAdapter.js';
 
 const DATA_DIR = process.env.VERCEL
   ? '/tmp/krupock-data'
@@ -802,6 +807,46 @@ function createInitialDb(): PlatformDatabase {
 }
 
 let cachedDb: PlatformDatabase | null = null;
+let pendingTursoPromise: Promise<void> | null = null;
+let lastTursoSyncAt = 0;
+
+export async function hydrateStoreFromTursoIfNeeded(): Promise<void> {
+  if (!isTursoConfigured()) return;
+  if (cachedDb && Date.now() - lastTursoSyncAt < 3000) return;
+
+  try {
+    const remote = await loadDbFromTurso();
+    if (remote) {
+      ensureProcurementDefaults(remote);
+      cachedDb = remote;
+      lastTursoSyncAt = Date.now();
+      return;
+    }
+    const seed = getDb();
+    await saveDbToTurso(seed);
+    lastTursoSyncAt = Date.now();
+  } catch (err) {
+    console.warn('Turso hydrate skipped, falling back to local store:', err);
+  }
+}
+
+export function hasPendingTursoWrite(): boolean {
+  return pendingTursoPromise !== null;
+}
+
+export async function flushPendingTursoWrites(): Promise<void> {
+  if (!pendingTursoPromise) return;
+  const active = pendingTursoPromise;
+  try {
+    await active;
+  } catch (err) {
+    console.error('Turso write error:', err);
+  } finally {
+    if (pendingTursoPromise === active) {
+      pendingTursoPromise = null;
+    }
+  }
+}
 
 export function getDb(): PlatformDatabase {
   if (cachedDb) {
@@ -832,6 +877,14 @@ export function saveDb(db: PlatformDatabase): void {
   cachedDb = db;
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf8');
+
+  if (isTursoConfigured()) {
+    lastTursoSyncAt = Date.now();
+    const prev = pendingTursoPromise || Promise.resolve();
+    pendingTursoPromise = prev
+      .catch(() => {})
+      .then(() => saveDbToTurso(db));
+  }
 }
 
 export function logAudit(
