@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ACADEMIC_DOC_CATALOG,
@@ -13,8 +13,10 @@ import {
   ArrowLeft,
   Award,
   CalendarCheck,
+  CalendarDays,
   CheckCircle2,
   Copy,
+  Database,
   Edit3,
   Eraser,
   FileDown,
@@ -37,6 +39,7 @@ import {
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { AcademicDocumentDto, apiRequest } from '../lib/apiClient';
 import { generateA4PdfFromHtmlString, triggerBlobDownload } from '../lib/pdfGenerator';
+import { DailyRetroactiveAttendanceModal } from '../components/classroom/DailyRetroactiveAttendanceModal';
 import { WeeklyPenAttendanceModal } from '../components/classroom/WeeklyPenAttendanceModal';
 import {
   downloadAuthenticatedAcademicFile,
@@ -45,7 +48,15 @@ import {
   Pp5PrintSpoolModal,
 } from '../components/classroom/Pp5PrintSpoolModal';
 
-export const Pp5DocumentsHubPage: React.FC = () => {
+interface Pp5DocumentsHubPageProps {
+  initialDocId?: string;
+  onNavigate?: (route: string) => void;
+}
+
+export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
+  initialDocId,
+  onNavigate,
+}) => {
   const qc = useQueryClient();
   const { siteSettings } = useSiteSettings();
 
@@ -57,6 +68,7 @@ export const Pp5DocumentsHubPage: React.FC = () => {
   // Active editor state
   const [editingDoc, setEditingDoc] = useState<AcademicDocumentDto | null>(null);
   const [bulkPasteText, setBulkPasteText] = useState('');
+  const [dailyModalOpen, setDailyModalOpen] = useState(false);
   const [weeklyModalOpen, setWeeklyModalOpen] = useState(false);
   const [printModal, setPrintModal] = useState<{
     open: boolean;
@@ -102,6 +114,12 @@ export const Pp5DocumentsHubPage: React.FC = () => {
     queryKey: ['academic-docs-list'],
     queryFn: () => apiRequest<{ ok: boolean; items: AcademicDocumentDto[] }>('/academic-docs'),
   });
+
+  useEffect(() => {
+    if (!initialDocId || !docsQuery.data?.items) return;
+    const found = docsQuery.data.items.find((d) => d.id === initialDocId);
+    if (found) setEditingDoc(found);
+  }, [initialDocId, docsQuery.data]);
 
   const invalidateDocs = async () => {
     await qc.invalidateQueries({ queryKey: ['academic-docs-list'] });
@@ -169,6 +187,8 @@ export const Pp5DocumentsHubPage: React.FC = () => {
           total_hours: Number(doc.total_hours) || 20,
           teacher_name: doc.teacher_name,
           head_dept_name: doc.head_dept_name,
+          registrar_name: doc.registrar_name || '',
+          academic_head_name: doc.academic_head_name || '',
           director_name: doc.director_name,
           eval_period_mode: doc.eval_period_mode,
           rounding_policy: doc.rounding_policy,
@@ -210,6 +230,67 @@ export const Pp5DocumentsHubPage: React.FC = () => {
       setEditingDoc(res.item);
       await invalidateDocs();
     },
+  });
+
+  const saveDayAttMutation = useMutation({
+    mutationFn: (payload: {
+      docId: string;
+      date: string;
+      hours: number;
+      marks: Record<string, AttendancePenCode>;
+    }) =>
+      apiRequest<{ ok: boolean; item: AcademicDocumentDto }>(
+        `/academic-docs/${payload.docId}/attendance-day`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            date: payload.date,
+            hours: payload.hours,
+            marks: payload.marks,
+          }),
+        }
+      ),
+    onSuccess: async (res) => {
+      setEditingDoc(res.item);
+      await invalidateDocs();
+      showToast('บันทึก/แก้ไขเช็คชื่อเรียบร้อยแล้ว!');
+    },
+  });
+
+  const deleteDayAttMutation = useMutation({
+    mutationFn: (payload: { docId: string; date: string }) =>
+      apiRequest<{ ok: boolean; item: AcademicDocumentDto }>(
+        `/academic-docs/${payload.docId}/attendance-day/${payload.date}`,
+        { method: 'DELETE' }
+      ),
+    onSuccess: async (res) => {
+      setEditingDoc(res.item);
+      await invalidateDocs();
+      showToast('ลบวันที่เช็คชื่อเรียบร้อย');
+    },
+  });
+
+  const syncMasterRosterMutation = useMutation({
+    mutationFn: (payload: { docId: string; grade: string; room: string; mode: 'merge' | 'replace' }) =>
+      apiRequest<{ ok: boolean; item: AcademicDocumentDto; addedCount: number; totalStudents: number }>(
+        `/academic-docs/${payload.docId}/sync-roster`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            grade_level: payload.grade,
+            room_number: payload.room,
+            mode: payload.mode,
+          }),
+        }
+      ),
+    onSuccess: async (res) => {
+      setEditingDoc(res.item);
+      await invalidateDocs();
+      showToast(
+        `ดึงรายชื่อจากฐานข้อมูลโรงเรียนสำเร็จ! เพิ่มใหม่ ${res.addedCount} คน (รวม ${res.totalStudents} คน)`
+      );
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'ไม่พบรายชื่อนักเรียนชั้นนี้ในฐานข้อมูลโรงเรียน'),
   });
 
   const genPp6Mutation = useMutation({
@@ -353,10 +434,18 @@ export const Pp5DocumentsHubPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setWeeklyModalOpen(true)}
+                onClick={() => setDailyModalOpen(true)}
                 className="px-4 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-500 text-white font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer hover:brightness-105"
               >
-                <CalendarCheck className="w-4 h-4" /> เช็คชื่อรายสัปดาห์ (ปากกาจิ้มช่อง)
+                <CalendarCheck className="w-4 h-4" /> เช็คชื่อรายวัน / ย้อนหลัง
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setWeeklyModalOpen(true)}
+                className="px-3.5 py-2 rounded-full border-2 border-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 font-extrabold inline-flex items-center gap-1.5 cursor-pointer hover:bg-emerald-100"
+              >
+                <CalendarDays className="w-4 h-4" /> ปากการายสัปดาห์
               </button>
 
               <button
@@ -452,6 +541,26 @@ export const Pp5DocumentsHubPage: React.FC = () => {
                 value={editingDoc.teacher_name}
                 onChange={(e) => setEditingDoc({ ...editingDoc, teacher_name: e.target.value })}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-semibold"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">นายทะเบียน</span>
+              <input
+                value={editingDoc.registrar_name || ''}
+                onChange={(e) => setEditingDoc({ ...editingDoc, registrar_name: e.target.value })}
+                placeholder="ตั้งค่าจากหลังบ้านหรือกรอกเอง"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">หัวหน้าฝ่ายวิชาการ</span>
+              <input
+                value={editingDoc.academic_head_name || ''}
+                onChange={(e) =>
+                  setEditingDoc({ ...editingDoc, academic_head_name: e.target.value })
+                }
+                placeholder="ตั้งค่าจากหลังบ้านหรือกรอกเอง"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
               />
             </label>
             <label className="space-y-1">
@@ -914,10 +1023,28 @@ export const Pp5DocumentsHubPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={handleCopyStudentsFromLatestDoc}
-                className="py-2.5 px-4 rounded-full border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-50"
+                disabled={syncMasterRosterMutation.isPending}
+                onClick={() =>
+                  syncMasterRosterMutation.mutate({
+                    docId: editingDoc.id,
+                    grade: editingDoc.grade_level,
+                    room: editingDoc.room_number,
+                    mode: 'merge',
+                  })
+                }
+                className="py-2.5 px-4 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105 text-white font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
               >
-                <Copy className="w-4 h-4 text-indigo-600" /> ดึงรายชื่อจากเอกสารเดิม
+                <Database className="w-4 h-4" />
+                <span>
+                  ดึงจากฐานข้อมูลโรงเรียน ({editingDoc.grade_level}/{editingDoc.room_number})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyStudentsFromLatestDoc}
+                className="py-2 px-4 rounded-full border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-50"
+              >
+                <Copy className="w-3.5 h-3.5 text-indigo-600" /> ดึงรายชื่อจากเอกสารเดิม
               </button>
             </div>
           </div>
@@ -1400,6 +1527,21 @@ export const Pp5DocumentsHubPage: React.FC = () => {
         </div>
 
         {/* Modals */}
+        <DailyRetroactiveAttendanceModal
+          open={dailyModalOpen}
+          doc={editingDoc}
+          isSaving={saveDayAttMutation.isPending}
+          onClose={() => setDailyModalOpen(false)}
+          onSaveDay={(date, hours, marks) =>
+            saveDayAttMutation.mutate({ docId: editingDoc.id, date, hours, marks })
+          }
+          onDeleteDay={(date) => deleteDayAttMutation.mutate({ docId: editingDoc.id, date })}
+          onOpenWeeklyPen={() => {
+            setDailyModalOpen(false);
+            setWeeklyModalOpen(true);
+          }}
+        />
+
         <WeeklyPenAttendanceModal
           open={weeklyModalOpen}
           doc={editingDoc}
@@ -1452,13 +1594,24 @@ export const Pp5DocumentsHubPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => createDocMutation.mutate('PP5_SUBJECT')}
-          className="px-5 py-2.5 rounded-full bg-white text-indigo-800 hover:bg-amber-50 text-xs font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" /> สร้างเล่ม ปพ.5 ใหม่ทันที
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('/classroom/timetable')}
+              className="px-4 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <CalendarDays className="w-4 h-4" /> ตารางสอนสีสัน &amp; ฐานข้อมูลนักเรียน
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => createDocMutation.mutate('PP5_SUBJECT')}
+            className="px-5 py-2.5 rounded-full bg-white text-indigo-800 hover:bg-amber-50 text-xs font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> สร้างเล่ม ปพ.5 ใหม่ทันที
+          </button>
+        </div>
       </div>
 
       {/* My Documents Archive (Screenshot 6) */}

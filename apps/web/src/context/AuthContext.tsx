@@ -20,6 +20,15 @@ interface AuthContextValue {
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   login: (username: string, password: string) => Promise<void>;
+  registerTeacher: (payload: {
+    username: string;
+    password: string;
+    fullName: string;
+    email?: string;
+    position?: string;
+    academicStanding?: string;
+    inviteCode: string;
+  }) => Promise<void>;
   logout: () => void;
   setPreviewRole: (role: RoleCode | null) => void;
   refreshMe: () => Promise<void>;
@@ -84,6 +93,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await refreshMe();
   };
 
+  const registerTeacher = async (payload: {
+    username: string;
+    password: string;
+    fullName: string;
+    email?: string;
+    position?: string;
+    academicStanding?: string;
+    inviteCode: string;
+  }) => {
+    const res = await apiRequest<{
+      ok: boolean;
+      accessToken: string;
+      refreshToken: string;
+      user: AuthUser;
+    }>('/auth/register-teacher', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    saveStoredSession(res.accessToken, res.refreshToken, res.user);
+    setStoredPreviewRole(null);
+    setPreviewRoleState(null);
+    setUser(res.user);
+    await refreshMe();
+  };
+
   const logout = () => {
     const rt = getStoredSession().refreshToken;
     if (rt) {
@@ -122,6 +156,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         theme,
         toggleTheme,
         login,
+        registerTeacher,
         logout,
         setPreviewRole,
         refreshMe,

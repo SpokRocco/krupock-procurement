@@ -81,11 +81,11 @@ export async function generateA4PdfFromIframe(
       windowWidth: el.scrollWidth,
       windowHeight: el.scrollHeight,
       onclone: (clonedDoc) => {
-        // Compensate for html2canvas baseline offset on Thai Sarabun table cells
+        // Preserve TH Sarabun 16pt proportion while compensating for html2canvas baseline offset
         const fixStyle = clonedDoc.createElement('style');
         fixStyle.textContent = `
           body {
-            font-family: "Sarabun", "Noto Sans Thai", -apple-system, sans-serif !important;
+            font-family: "Sarabun", "TH Sarabun New", "Noto Sans Thai", -apple-system, sans-serif !important;
           }
           th, td {
             padding-top: 2px !important;

@@ -888,6 +888,8 @@ model AcademicDocument {
   totalHours             Int             @default(20) @map("total_hours")
   teacherName            String          @default("นายปิยะพันธุ์ ขันไร่") @map("teacher_name") @db.VarChar(160)
   headDeptName           String          @default("") @map("head_dept_name") @db.VarChar(160)
+  registrarName          String          @default("") @map("registrar_name") @db.VarChar(160)
+  academicHeadName       String          @default("") @map("academic_head_name") @db.VarChar(160)
   directorName           String          @default("") @map("director_name") @db.VarChar(160)
   evalPeriodMode         String          @default("SEMESTER") @map("eval_period_mode") @db.VarChar(30)
   roundingPolicy         String          @default("NO_ROUND") @map("rounding_policy") @db.VarChar(30)
@@ -913,4 +915,75 @@ model AcademicDocument {
   @@index([gradeLevel, roomNumber, subjectCode], map: "idx_academic_docs_grade_subject")
   @@index([shareToken, shareEnabled], map: "idx_academic_docs_share_token")
   @@map("academic_documents")
+}
+
+// ---------------------------------------------------------------------------
+// 12. School-Wide Master Student Roster, Teacher Timetable & Back-Office Config
+// ---------------------------------------------------------------------------
+
+model SchoolMasterStudent {
+  id            String   @id @default(cuid())
+  studentCode   String   @default("") @map("student_code") @db.VarChar(40)
+  prefix        String   @default("เด็กชาย") @db.VarChar(30)
+  firstName     String   @map("first_name") @db.VarChar(120)
+  lastName      String   @default("") @map("last_name") @db.VarChar(120)
+  fullName      String   @map("full_name") @db.VarChar(240)
+  gender        String   @default("M") @db.VarChar(10)
+  gradeLevel    String   @default("ม.1") @map("grade_level") @db.VarChar(20)
+  roomNumber    String   @default("1") @map("room_number") @db.VarChar(20)
+  studentNumber Int      @default(1) @map("student_number")
+  academicYear  String   @default("2569") @map("academic_year") @db.VarChar(10)
+  status        String   @default("ACTIVE") @db.VarChar(20)
+  guardianName  String   @default("") @map("guardian_name") @db.VarChar(160)
+  guardianPhone String   @default("") @map("guardian_phone") @db.VarChar(40)
+  note          String   @default("") @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([gradeLevel, roomNumber, studentNumber], map: "idx_master_students_grade_room")
+  @@index([studentCode], map: "idx_master_students_code")
+  @@map("school_master_students")
+}
+
+model TeacherTimetableSlot {
+  id                  String   @id @default(cuid())
+  teacherUserId       String   @map("teacher_user_id") @db.VarChar(64)
+  academicYear        String   @default("2569") @map("academic_year") @db.VarChar(10)
+  semester            String   @default("1") @db.VarChar(10)
+  dayOfWeek           Int      @map("day_of_week") @db.SmallInt
+  periodNo            Int      @map("period_no") @db.SmallInt
+  startTime           String   @default("08:30") @map("start_time") @db.VarChar(16)
+  endTime             String   @default("09:30") @map("end_time") @db.VarChar(16)
+  subjectCode         String   @default("") @map("subject_code") @db.VarChar(40)
+  subjectName         String   @map("subject_name") @db.VarChar(180)
+  learningArea        String   @default("วิทยาศาสตร์และเทคโนโลยี") @map("learning_area") @db.VarChar(160)
+  gradeLevel          String   @default("ม.1") @map("grade_level") @db.VarChar(20)
+  roomNumber          String   @default("1") @map("room_number") @db.VarChar(20)
+  classroomLocation   String   @default("") @map("classroom_location") @db.VarChar(120)
+  colorKey            String   @default("emerald") @map("color_key") @db.VarChar(30)
+  linkedAcademicDocId String?  @map("linked_academic_doc_id") @db.VarChar(64)
+  note                String   @default("") @db.Text
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@index([teacherUserId, academicYear, semester, dayOfWeek, periodNo], map: "idx_timetable_teacher_term")
+  @@map("teacher_timetable_slots")
+}
+
+model AcademicSchoolConfig {
+  id                      Int      @id @default(1)
+  schoolName              String   @default("โรงเรียนบ้านหาดเค็ด") @map("school_name") @db.VarChar(200)
+  affiliation             String   @default("สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1") @db.VarChar(220)
+  academicYear            String   @default("2569") @map("academic_year") @db.VarChar(10)
+  semester                String   @default("1") @db.VarChar(10)
+  registrarName           String   @default("") @map("registrar_name") @db.VarChar(160)
+  academicHeadName        String   @default("") @map("academic_head_name") @db.VarChar(160)
+  directorName            String   @default("") @map("director_name") @db.VarChar(160)
+  allowTeacherSelfSignup  Boolean  @default(true) @map("allow_teacher_self_signup")
+  signupInviteCode        String   @default("HADKET2569") @map("signup_invite_code") @db.VarChar(40)
+  defaultReportFont       String   @default("TH SarabunPSK") @map("default_report_font") @db.VarChar(80)
+  defaultReportFontSizePt Int      @default(16) @map("default_report_font_size_pt")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  @@map("academic_school_configs")
 }

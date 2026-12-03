@@ -239,7 +239,17 @@ function groupSessionsByMonth(doc: AcademicDocumentEntity) {
 export function buildPp5A4HtmlDocument(
   doc: AcademicDocumentEntity,
   mode: Pp5ExportMode = 'FULL_PP5',
-  options?: { forWord?: boolean; logoUrl?: string }
+  options?: {
+    forWord?: boolean;
+    logoUrl?: string;
+    schoolConfig?: {
+      registrar_name?: string;
+      academic_head_name?: string;
+      director_name?: string;
+      default_report_font?: string;
+      default_report_font_size_pt?: number;
+    };
+  }
 ): string {
   const isLandscape = mode === 'FULL_PP5' || mode === 'TRAITS_SUMMARY';
   const orientation = isLandscape ? 'landscape' : 'portrait';
@@ -249,6 +259,16 @@ export function buildPp5A4HtmlDocument(
   const indTotalMax =
     doc.indicators.reduce((s, i) => s + (i.maxScore || 0), 0) || doc.score_ratio.formative;
   const passHours = Math.ceil((doc.total_hours || 20) * 0.8);
+
+  const registrarName = doc.registrar_name || options?.schoolConfig?.registrar_name || '';
+  const academicHeadName =
+    doc.academic_head_name ||
+    options?.schoolConfig?.academic_head_name ||
+    doc.head_dept_name ||
+    '';
+  const directorName = doc.director_name || options?.schoolConfig?.director_name || '';
+  const baseFontPt = options?.schoolConfig?.default_report_font_size_pt || 16;
+  const primaryFont = options?.schoolConfig?.default_report_font || 'TH SarabunPSK';
 
   const gradeCounts: Record<string, number> = Object.fromEntries(GRADE_BUCKETS.map((g) => [g, 0]));
   for (const r of rows) {
@@ -282,9 +302,10 @@ export function buildPp5A4HtmlDocument(
       div.WordSection1 { page: WordSection1; }
       * { box-sizing: border-box; }
       body {
-        font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
-        font-size: 13.5pt;
-        line-height: 1.38;
+        font-family: "${primaryFont}", "TH Sarabun New", "Sarabun", sans-serif;
+        font-size: ${baseFontPt}pt;
+        font-weight: 400;
+        line-height: 1.36;
         color: #111;
         margin: 0;
         padding: ${options?.forWord ? '0' : '14px'};
@@ -295,7 +316,7 @@ export function buildPp5A4HtmlDocument(
         ${
           options?.forWord
             ? 'width: 100%;'
-            : `${sheetDims} margin: 0 auto 16px auto; padding: 11mm 12mm; box-shadow: 0 6px 22px rgba(15,23,42,0.16); border-radius: 2px;`
+            : `${sheetDims} margin: 0 auto 16px auto; padding: 10mm 11mm; box-shadow: 0 6px 22px rgba(15,23,42,0.16); border-radius: 2px;`
         }
         page-break-after: always;
         break-after: page;
@@ -306,46 +327,50 @@ export function buildPp5A4HtmlDocument(
         break-after: auto;
       }
       .pagebreak { page-break-before: always; break-before: page; }
-      p { margin: 0 0 3.5pt; }
-      h2 { font-size: 14.5pt; font-weight: bold; margin: 5pt 0 5pt; }
+      p { margin: 0 0 3pt; font-weight: 400; }
+      h1, .doc-title { font-size: ${baseFontPt + 4}pt; font-weight: 700; margin: 0 0 3pt; }
+      h2 { font-size: ${baseFontPt}pt; font-weight: 700; margin: 5pt 0 4pt; }
       .c { text-align: center; }
       .r { text-align: right; }
-      .b { font-weight: bold; }
-      .small { font-size: 12pt; }
-      .tiny { font-size: 10.5pt; }
+      .b { font-weight: 700; }
+      .small { font-size: ${Math.max(12, baseFontPt - 2)}pt; font-weight: 400; }
+      .tiny { font-size: ${Math.max(11, baseFontPt - 4)}pt; font-weight: 400; }
       table { border-collapse: collapse; width: 100%; table-layout: auto; }
-      th, td { border: 0.85pt solid #333; padding: 2.2pt 4pt; font-size: 11.5pt; vertical-align: middle; }
-      th { background: #efefef; text-align: center; font-weight: bold; }
-      .c5s th, .c5s td { font-size: 10.5pt; padding: 1.8pt 2.6pt; }
-      .c5t th, .c5t td { font-size: 9.5pt; padding: 1.4pt 2pt; }
+      th, td { border: 0.85pt solid #333; padding: 2pt 4pt; font-size: ${Math.max(13, baseFontPt - 1.5)}pt; vertical-align: middle; }
+      th { background: #efefef; text-align: center; font-weight: 700; }
+      td { font-weight: 400; }
+      .c5s th { font-size: ${Math.max(12, baseFontPt - 3)}pt; padding: 1.8pt 2.6pt; font-weight: 700; }
+      .c5s td { font-size: ${Math.max(12, baseFontPt - 3)}pt; padding: 1.8pt 2.6pt; font-weight: 400; }
+      .c5t th { font-size: ${Math.max(10.5, baseFontPt - 4.5)}pt; padding: 1.3pt 2pt; font-weight: 700; }
+      .c5t td { font-size: ${Math.max(10.5, baseFontPt - 4.5)}pt; padding: 1.3pt 2pt; font-weight: 400; }
       tr { page-break-inside: avoid; break-inside: avoid; }
-      .noline, .noline td { border: none !important; padding: 2pt 4pt; }
+      .noline, .noline td { border: none !important; padding: 2pt 4pt; font-size: ${Math.max(14, baseFontPt - 1)}pt; font-weight: 400; }
       .cover-box {
         border: 2.4pt double #222;
-        padding: 18pt 26pt;
+        padding: 16pt 24pt;
         text-align: center;
         ${options?.forWord ? '' : 'min-height: 184mm; display: flex; flex-direction: column; justify-content: space-between;'}
       }
       .logo-box {
         border: 1.1pt dashed #888;
-        width: 82pt;
-        height: 82pt;
+        width: 80pt;
+        height: 80pt;
         margin: 4pt auto 8pt;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 10pt;
+        font-size: 12pt;
         color: #666;
       }
       .slip-card {
         border: 1.2pt dashed #555;
-        padding: 8pt 12pt;
-        margin-bottom: 10pt;
+        padding: 7pt 11pt;
+        margin-bottom: 9pt;
         page-break-inside: avoid;
         break-inside: avoid;
       }
-      .diff-up { color: #047857; font-weight: 600; }
-      .diff-down { color: #b91c1c; font-weight: 600; }
+      .diff-up { color: #047857; font-weight: 400; }
+      .diff-down { color: #b91c1c; font-weight: 400; }
       @media print {
         body { background: #fff !important; padding: 0 !important; margin: 0 !important; }
         .a4-page {
@@ -389,8 +414,8 @@ export function buildPp5A4HtmlDocument(
         ${
           isFirst
             ? `
-          <p class="c b" style="font-size:17pt;">แบบสรุปคะแนนรายชั้น</p>
-          <p class="c" style="font-size:13pt;">(เอกสารประกอบ ปพ.5)</p>
+          <p class="c b doc-title">แบบสรุปคะแนนรายชั้น</p>
+          <p class="c" style="font-size:${baseFontPt}pt;">(เอกสารประกอบ ปพ.5)</p>
           <p class="c">${esc(doc.school_name)} สำนักงานเขตพื้นที่การศึกษา/สังกัด ${esc(doc.affiliation)}</p>
           <p class="c">รายวิชา ${esc(doc.subject_name)} (${esc(doc.subject_code)}) ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)} ภาคเรียนที่ ${esc(doc.semester)} ปีการศึกษา ${esc(doc.academic_year)} · ครูผู้สอน ${esc(doc.teacher_name)}</p>
           <h2>ตารางสรุปคะแนนเรียงตามอันดับ (${classStats.count} คน · คะแนนเฉลี่ยห้อง ${classStats.meanText} · สูงสุด ${classStats.max} · ต่ำสุด ${classStats.min})</h2>
@@ -414,12 +439,12 @@ export function buildPp5A4HtmlDocument(
               .map(
                 (r) => `
               <tr>
-                <td class="c b">${r.rank}</td>
+                <td class="c">${r.rank}</td>
                 <td class="c">${r.no}</td>
                 <td class="c">${esc(r.studentCode || '-')}</td>
                 <td>${esc(r.fullName)}</td>
-                <td class="c b">${r.totalScore}</td>
-                <td class="c b">${esc(r.grade)}</td>
+                <td class="c">${r.totalScore}</td>
+                <td class="c">${esc(r.grade)}</td>
                 <td class="c small ${r.diff > 0 ? 'diff-up' : r.diff < 0 ? 'diff-down' : ''}">${formatDiffBadgeRanking(r.diff)}</td>
               </tr>
             `
@@ -432,21 +457,21 @@ export function buildPp5A4HtmlDocument(
             ? `
           <p class="tiny" style="margin-top:6pt;">อันดับจัดจากคะแนนรวมที่กรอกจริง · คะแนนเท่ากันได้อันดับเดียวกัน · ใช้ประกอบการพัฒนาผู้เรียน ไม่ควรใช้เปรียบเทียบเชิงตัดสิน · ส่วนเบี่ยงเบนมาตรฐาน (S.D.) = ${classStats.sdText}</p>
           <p class="tiny" style="color:#444;">${formatRoundingPolicyNote(doc.rounding_policy)}</p>
-          <table class="noline" style="margin-top:18pt;">
+          <table class="noline" style="margin-top:16pt;">
             <tr style="page-break-inside:avoid;">
-              <td style="width:33%;text-align:center;font-size:12.5pt;vertical-align:top;">
+              <td style="width:33%;text-align:center;vertical-align:top;">
                 ลงชื่อ ...................................<br/>
                 (${esc(doc.teacher_name || '...................................')})<br/>
                 ครูประจำวิชา
               </td>
-              <td style="width:33%;text-align:center;font-size:12.5pt;vertical-align:top;">
+              <td style="width:33%;text-align:center;vertical-align:top;">
                 ลงชื่อ ...................................<br/>
-                (${esc(doc.head_dept_name || '...................................')})<br/>
+                (${esc(academicHeadName || '...................................')})<br/>
                 หัวหน้าฝ่ายวิชาการ
               </td>
-              <td style="width:33%;text-align:center;font-size:12.5pt;vertical-align:top;">
+              <td style="width:33%;text-align:center;vertical-align:top;">
                 ลงชื่อ ...................................<br/>
-                (${esc(doc.director_name || '...................................')})<br/>
+                (${esc(directorName || '...................................')})<br/>
                 ผู้อำนวยการโรงเรียน
               </td>
             </tr>
@@ -474,10 +499,10 @@ export function buildPp5A4HtmlDocument(
         .map(
           (r) => `
           <div class="slip-card">
-            <p class="c b" style="font-size:14pt;">ใบแจ้งผลการเรียน — ${esc(doc.subject_name)} ภาคเรียนที่ ${esc(doc.semester)}/${esc(doc.academic_year)}</p>
+            <p class="c b" style="font-size:${baseFontPt}pt;">ใบแจ้งผลการเรียน — ${esc(doc.subject_name)} ภาคเรียนที่ ${esc(doc.semester)}/${esc(doc.academic_year)}</p>
             <p class="small c">${esc(doc.school_name)}</p>
-            <p style="margin-top:4pt;">นักเรียน <b>${esc(r.fullName)}</b> เลขที่ ${r.no} ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)}${r.studentCode ? ` · เลขประจำตัว ${esc(r.studentCode)}` : ''}</p>
-            <table class="small" style="margin:4pt 0 5pt;">
+            <p style="margin-top:3pt;font-size:${baseFontPt - 1}pt;">นักเรียน ${esc(r.fullName)} เลขที่ ${r.no} ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)}${r.studentCode ? ` · เลขประจำตัว ${esc(r.studentCode)}` : ''}</p>
+            <table class="small" style="margin:4pt 0 4pt;">
               <thead>
                 <tr>
                   <th>เวลาเรียน</th>
@@ -494,13 +519,13 @@ export function buildPp5A4HtmlDocument(
                   <td class="c">${r.formativeScore}</td>
                   <td class="c">${r.midtermScore}</td>
                   <td class="c">${r.finalScore}</td>
-                  <td class="c b" style="font-size:14pt;">${r.totalScore}</td>
-                  <td class="c b" style="font-size:14pt;">${esc(r.grade)}</td>
+                  <td class="c" style="font-size:${baseFontPt}pt;">${r.totalScore}</td>
+                  <td class="c" style="font-size:${baseFontPt}pt;">${esc(r.grade)}</td>
                 </tr>
               </tbody>
             </table>
             <p class="small">${formatDiffLineIndividual(r.totalScore, classStats.meanText)}</p>
-            <p class="small" style="margin-top:6pt;">ลงชื่อครูประจำวิชา ...................................... &nbsp;&nbsp; ลงชื่อผู้ปกครอง (รับทราบ) ......................................</p>
+            <p class="small" style="margin-top:4pt;">ลงชื่อครูประจำวิชา ...................................... &nbsp;&nbsp; ลงชื่อผู้ปกครอง (รับทราบ) ......................................</p>
           </div>
         `
         )
@@ -510,9 +535,9 @@ export function buildPp5A4HtmlDocument(
         ${
           isFirst
             ? `
-          <p class="c b" style="font-size:17pt;">ใบแจ้งผลการเรียนรายบุคคล</p>
-          <p class="c" style="font-size:13pt;">(เอกสารประกอบ ปพ.5)</p>
-          <p class="c small" style="margin-bottom:8pt;">${esc(doc.school_name)} สำนักงานเขตพื้นที่การศึกษา/สังกัด ${esc(doc.affiliation)}</p>
+          <p class="c b doc-title">ใบแจ้งผลการเรียนรายบุคคล</p>
+          <p class="c" style="font-size:${baseFontPt}pt;">(เอกสารประกอบ ปพ.5)</p>
+          <p class="c small" style="margin-bottom:6pt;">${esc(doc.school_name)} สำนักงานเขตพื้นที่การศึกษา/สังกัด ${esc(doc.affiliation)}</p>
         `
             : ''
         }
@@ -636,11 +661,12 @@ export function buildPp5A4HtmlDocument(
         </tbody>
       </table>
 
-      <table class="noline" style="margin-top:16pt;">
+      <table class="noline" style="margin-top:14pt;">
         <tr>
-          <td class="c" style="width:33%;">ลงชื่อ ...................................<br/>(${esc(doc.teacher_name || '...................................')})<br/>ครูประจำวิชา</td>
-          <td class="c" style="width:33%;">ลงชื่อ ...................................<br/>(${esc(doc.head_dept_name || '...................................')})<br/>หัวหน้าฝ่ายวิชาการ</td>
-          <td class="c" style="width:33%;">ลงชื่อ ...................................<br/>(${esc(doc.director_name || '...................................')})<br/>ผู้อำนวยการโรงเรียน</td>
+          <td class="c" style="width:25%;">ลงชื่อ ............................<br/>(${esc(doc.teacher_name || '............................')})<br/>ครูประจำวิชา</td>
+          <td class="c" style="width:25%;">ลงชื่อ ............................<br/>(${esc(registrarName || '............................')})<br/>นายทะเบียน</td>
+          <td class="c" style="width:25%;">ลงชื่อ ............................<br/>(${esc(academicHeadName || '............................')})<br/>หัวหน้าฝ่ายวิชาการ</td>
+          <td class="c" style="width:25%;">ลงชื่อ ............................<br/>(${esc(directorName || '............................')})<br/>ผู้อำนวยการโรงเรียน</td>
         </tr>
       </table>
       ${legalFooterHtml}
@@ -1054,38 +1080,38 @@ export function buildPp5A4HtmlDocument(
       <p class="tiny">${formatRoundingPolicyNote(doc.rounding_policy)}</p>
 
       <h2 style="margin-top:12pt;">๖. การเสนอและอนุมัติผลการเรียน</h2>
-      <table class="noline" style="margin-top:14pt;">
+      <table class="noline" style="margin-top:12pt;">
         <tr>
           <td class="c" style="width:33%;vertical-align:top;">
-            ลงชื่อ ....................................................<br/>
-            (${esc(doc.teacher_name || '....................................................')})<br/>
+            ลงชื่อ ................................................<br/>
+            (${esc(doc.teacher_name || '................................................')})<br/>
             ครูประจำวิชา (ผู้เสนอผล)<br/>
-            วันที่ ........ / .................... / ............
+            วันที่ ........ / .................. / ..........
           </td>
           <td class="c" style="width:33%;vertical-align:top;">
-            ลงชื่อ ....................................................<br/>
-            (${esc(doc.head_dept_name || '....................................................')})<br/>
-            หัวหน้ากลุ่มสาระการเรียนรู้<br/>
-            วันที่ ........ / .................... / ............
+            ลงชื่อ ................................................<br/>
+            (${esc(registrarName || '................................................')})<br/>
+            นายทะเบียน / หัวหน้างานวัดผล<br/>
+            วันที่ ........ / .................. / ..........
           </td>
           <td class="c" style="width:34%;vertical-align:top;">
-            ลงชื่อ ....................................................<br/>
-            (....................................................)<br/>
-            หัวหน้างานวัดผลและประเมินผล / วิชาการ<br/>
-            วันที่ ........ / .................... / ............
+            ลงชื่อ ................................................<br/>
+            (${esc(academicHeadName || '................................................')})<br/>
+            หัวหน้าฝ่ายวิชาการ<br/>
+            วันที่ ........ / .................. / ..........
           </td>
         </tr>
       </table>
 
-      <table class="noline" style="margin-top:20pt;">
+      <table class="noline" style="margin-top:16pt;">
         <tr>
           <td class="c">
-            <b>การอนุมัติผลการเรียน</b><br/>
+            <span class="b">การอนุมัติผลการเรียน</span><br/>
             ☐ อนุมัติ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ☐ ไม่อนุมัติ<br/><br/>
             ลงชื่อ ..................................................................<br/>
-            (${esc(doc.director_name || '..................................................................')})<br/>
+            (${esc(directorName || '..................................................................')})<br/>
             ผู้อำนวยการ${esc(doc.school_name)}<br/>
-            วันที่ ........ / .................... / ............
+            วันที่ ........ / .................. / ..........
           </td>
         </tr>
       </table>

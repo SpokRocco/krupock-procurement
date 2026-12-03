@@ -99,6 +99,7 @@ academicDocRouter.get('/shared/:token', (req, res) => {
   const html = buildPp5A4HtmlDocument(doc, mode, {
     forWord: false,
     logoUrl: db.siteSettings?.logo_light_url || '',
+    schoolConfig: db.academicSchoolConfig,
   });
 
   res.json({
@@ -137,6 +138,7 @@ academicDocRouter.get('/shared/:token/word', (req, res) => {
   const html = buildPp5A4HtmlDocument(doc, mode, {
     forWord: true,
     logoUrl: db.siteSettings?.logo_light_url || '',
+    schoolConfig: db.academicSchoolConfig,
   });
   const baseName = buildModeFileTitle(doc, mode);
   const safeName = encodeURIComponent(`${baseName}.doc`);
@@ -232,10 +234,14 @@ academicDocRouter.post(
     }
 
     const db = getDb();
+    const cfg = db.academicSchoolConfig;
     const nowIso = new Date().toISOString();
     const draft: AcademicDocumentEntity = {
       id: `adoc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ...parsed.data,
+      registrar_name: parsed.data.registrar_name || cfg?.registrar_name || '',
+      academic_head_name: parsed.data.academic_head_name || cfg?.academic_head_name || '',
+      director_name: parsed.data.director_name || cfg?.director_name || '',
       completion_pct: 0,
       status: parsed.data.status || 'DRAFT',
       share_token: null,
@@ -371,6 +377,184 @@ academicDocRouter.patch(
     saveDb(db);
 
     res.json({ ok: true, item: doc, completion: comp });
+  }
+);
+
+/**
+ * Full Daily / Retroactive Attendance Save for ANY Date (YYYY-MM-DD)
+ * Body: { date: 'YYYY-MM-DD', hours?: number, marks: Record<studentId, AttendancePenCode> }
+ */
+academicDocRouter.put(
+  '/:id/attendance-day',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'update'),
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const list = db.academicDocuments || [];
+    const idx = list.findIndex((d) => d.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ ok: false, error: 'ไม่พบเอกสารที่ระบุ' });
+      return;
+    }
+
+    const date = String(req.body?.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      res.status(400).json({ ok: false, error: 'รูปแบบวันที่ไม่ถูกต้อง (YYYY-MM-DD)' });
+      return;
+    }
+
+    const hours = Number(req.body?.hours) > 0 ? Number(req.body.hours) : 1;
+    const rawMarks = (req.body?.marks || {}) as Record<string, unknown>;
+    const doc = list[idx];
+    const cleanMarks: Record<string, 'PRESENT' | 'LATE' | 'SICK' | 'PERSONAL' | 'ABSENT'> = {};
+
+    for (const s of doc.students) {
+      const m = AttendancePenCodeSchema.safeParse(rawMarks[s.id]);
+      cleanMarks[s.id] = m.success ? m.data : 'PRESENT';
+    }
+
+    const sessIdx = doc.attendance_sessions.findIndex((s) => s.date === date);
+    if (sessIdx >= 0) {
+      doc.attendance_sessions[sessIdx] = { date, hours, marks: cleanMarks };
+    } else {
+      doc.attendance_sessions.push({ date, hours, marks: cleanMarks });
+      doc.attendance_sessions.sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    recalculateStudentAttendanceFromSessions(doc);
+    const comp = computeAcademicDocCompletion(doc);
+    doc.completion_pct = comp.pct;
+    doc.updated_at = new Date().toISOString();
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'ACADEMIC_ATTENDANCE',
+      'AcademicDocument',
+      `บันทึก/แก้ไขเช็คชื่อวันที่ ${date} (${hours} ชม.) · ${doc.title_th}`,
+      doc.id
+    );
+
+    res.json({ ok: true, item: doc, completion: comp });
+  }
+);
+
+academicDocRouter.delete(
+  '/:id/attendance-day/:date',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'update'),
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const doc = (db.academicDocuments || []).find((d) => d.id === req.params.id);
+    if (!doc) {
+      res.status(404).json({ ok: false, error: 'ไม่พบเอกสารที่ระบุ' });
+      return;
+    }
+    const targetDate = String(req.params.date || '');
+    doc.attendance_sessions = doc.attendance_sessions.filter((s) => s.date !== targetDate);
+    recalculateStudentAttendanceFromSessions(doc);
+    const comp = computeAcademicDocCompletion(doc);
+    doc.completion_pct = comp.pct;
+    doc.updated_at = new Date().toISOString();
+    saveDb(db);
+    res.json({ ok: true, item: doc, completion: comp });
+  }
+);
+
+/**
+ * Sync students from School-Wide Master Student Roster into this ปพ.5 document!
+ * Body: { grade_level?: string, room_number?: string, mode?: 'merge' | 'replace' }
+ */
+academicDocRouter.post(
+  '/:id/sync-roster',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'update'),
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const doc = (db.academicDocuments || []).find((d) => d.id === req.params.id);
+    if (!doc) {
+      res.status(404).json({ ok: false, error: 'ไม่พบเอกสารที่ระบุ' });
+      return;
+    }
+
+    const grade = String(req.body?.grade_level || doc.grade_level).trim();
+    const room = String(req.body?.room_number || doc.room_number).trim();
+    const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
+
+    const roster = (db.schoolMasterStudents || [])
+      .filter((s) => s.status === 'ACTIVE' && s.grade_level === grade && s.room_number === room)
+      .sort((a, b) => a.student_number - b.student_number);
+
+    if (roster.length === 0) {
+      res.status(404).json({
+        ok: false,
+        error: `ไม่พบรายชื่อนักเรียนชั้น ${grade}/${room} ในฐานข้อมูลโรงเรียน`,
+      });
+      return;
+    }
+
+    let added = 0;
+    if (mode === 'replace') {
+      doc.students = roster.map((ms, idx) => ({
+        id: `stu-${ms.id}`,
+        no: ms.student_number || idx + 1,
+        studentCode: ms.student_code,
+        fullName: ms.full_name,
+        attendedHours: doc.total_hours || 20,
+        indicatorScores: Object.fromEntries(doc.indicators.map((i) => [i.id, 0])),
+        formativeScore: 0,
+        midtermScore: 0,
+        finalScore: 0,
+        specialStatus: '',
+        retest1: '',
+        retest2: '',
+        finalAfterRetest: '',
+        traitsScores: [3, 3, 3, 3, 3, 3, 3, 3],
+        rtwLevel: 3,
+        note: '',
+      }));
+      added = doc.students.length;
+    } else {
+      for (const ms of roster) {
+        const exists = doc.students.some(
+          (s) =>
+            (ms.student_code && s.studentCode === ms.student_code) ||
+            s.fullName.trim() === ms.full_name.trim()
+        );
+        if (!exists) {
+          doc.students.push({
+            id: `stu-${ms.id}`,
+            no: doc.students.length + 1,
+            studentCode: ms.student_code,
+            fullName: ms.full_name,
+            attendedHours: doc.total_hours || 20,
+            indicatorScores: Object.fromEntries(doc.indicators.map((i) => [i.id, 0])),
+            formativeScore: 0,
+            midtermScore: 0,
+            finalScore: 0,
+            specialStatus: '',
+            retest1: '',
+            retest2: '',
+            finalAfterRetest: '',
+            traitsScores: [3, 3, 3, 3, 3, 3, 3, 3],
+            rtwLevel: 3,
+            note: '',
+          });
+          added += 1;
+        }
+      }
+      doc.students.forEach((s, i) => {
+        s.no = i + 1;
+      });
+    }
+
+    const comp = computeAcademicDocCompletion(doc);
+    doc.completion_pct = comp.pct;
+    doc.updated_at = new Date().toISOString();
+    saveDb(db);
+
+    res.json({ ok: true, item: doc, addedCount: added, totalStudents: doc.students.length });
   }
 );
 
@@ -566,6 +750,7 @@ academicDocRouter.get('/:id/export/word', authenticateJwt, (req, res) => {
   const html = buildPp5A4HtmlDocument(doc, mode, {
     forWord: true,
     logoUrl: db.siteSettings?.logo_light_url || '',
+    schoolConfig: db.academicSchoolConfig,
   });
 
   const safeName = encodeURIComponent(`${buildModeFileTitle(doc, mode)}.doc`);
@@ -614,6 +799,7 @@ academicDocRouter.get('/:id/export/html', authenticateJwt, (req, res) => {
   const html = buildPp5A4HtmlDocument(doc, mode, {
     forWord: false,
     logoUrl: db.siteSettings?.logo_light_url || '',
+    schoolConfig: db.academicSchoolConfig,
   });
   res.json({
     ok: true,

@@ -481,13 +481,13 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="hidden lg:flex items-center justify-between w-80 px-4 py-2 rounded-full border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-500 shadow-2xs hover:border-amber-400 transition cursor-pointer"
+              className="hidden xl:flex items-center justify-between w-72 min-w-0 px-3.5 py-2 rounded-full border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-500 shadow-2xs hover:border-amber-400 transition cursor-pointer shrink-0"
             >
-              <span className="flex items-center gap-2">
-                <Search className="w-3.5 h-3.5 text-amber-500" />
-                <span>ค้นหาเมนู นักเรียน ป.1–ม.3 พัสดุ...</span>
+              <span className="flex items-center gap-2 min-w-0">
+                <Search className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="truncate whitespace-nowrap">ค้นหาเมนู นักเรียน พัสดุ...</span>
               </span>
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5 shrink-0 ml-2">
                 <Mic className="w-3.5 h-3.5 text-[#FF5200]" />
                 <kbd className="px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-mono flex items-center gap-0.5">
                   <Command className="w-2.5 h-2.5" />K

@@ -542,6 +542,8 @@ export const UpsertAcademicDocSchema = z.object({
   total_hours: z.number().int().min(1).max(400).default(20),
   teacher_name: z.string().max(160).default('นายปิยะพันธุ์ ขันไร่'),
   head_dept_name: z.string().max(160).default(''),
+  registrar_name: z.string().max(160).default(''),
+  academic_head_name: z.string().max(160).default(''),
   director_name: z.string().max(160).default(''),
   eval_period_mode: z.enum(['SEMESTER', 'YEARLY']).default('SEMESTER'),
   rounding_policy: z.enum(['NO_ROUND', 'ROUND_HALF_UP']).default('NO_ROUND'),
@@ -558,6 +560,67 @@ export const UpsertAcademicDocSchema = z.object({
   attendance_sessions: z.array(Pp5AttendanceSessionSchema).default([]),
   extra_config: z.record(z.string(), z.unknown()).default({}),
   status: z.enum(['DRAFT', 'COMPLETED', 'APPROVED']).optional(),
+});
+
+export const TimetableColorKeySchema = z.enum([
+  'emerald',
+  'sky',
+  'rose',
+  'amber',
+  'violet',
+  'orange',
+  'teal',
+  'indigo',
+]);
+
+export const UpsertMasterStudentSchema = z.object({
+  student_code: z.string().max(40).default(''),
+  prefix: z.string().max(30).default('เด็กชาย'),
+  first_name: z.string().min(1).max(120),
+  last_name: z.string().max(120).default(''),
+  full_name: z.string().max(240).optional(),
+  gender: z.enum(['M', 'F']).default('M'),
+  grade_level: z.string().min(1).max(20).default('ม.1'),
+  room_number: z.string().min(1).max(20).default('1'),
+  student_number: z.number().int().min(1).max(999).default(1),
+  academic_year: z.string().max(10).default('2569'),
+  status: z.enum(['ACTIVE', 'TRANSFERRED', 'GRADUATED']).default('ACTIVE'),
+  guardian_name: z.string().max(160).default(''),
+  guardian_phone: z.string().max(40).default(''),
+  note: z.string().max(300).default(''),
+});
+
+export const UpsertTimetableSlotSchema = z.object({
+  academic_year: z.string().max(10).default('2569'),
+  semester: z.string().max(10).default('1'),
+  day_of_week: z.number().int().min(1).max(5),
+  period_no: z.number().int().min(1).max(7),
+  start_time: z.string().max(16).optional(),
+  end_time: z.string().max(16).optional(),
+  subject_code: z.string().max(40).default(''),
+  subject_name: z.string().min(1).max(180),
+  learning_area: z.string().max(160).default('วิทยาศาสตร์และเทคโนโลยี'),
+  grade_level: z.string().min(1).max(20).default('ม.1'),
+  room_number: z.string().min(1).max(20).default('1'),
+  classroom_location: z.string().max(120).default(''),
+  color_key: TimetableColorKeySchema.default('emerald'),
+  linked_academic_doc_id: z.string().max(64).nullable().optional(),
+  note: z.string().max(300).default(''),
+  autoCreatePp5: z.boolean().optional(),
+});
+
+export const RegisterTeacherSchema = z.object({
+  username: z
+    .string()
+    .min(3, 'ชื่อผู้ใช้ต้องมีอย่างน้อย 3 ตัวอักษร')
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/, 'ชื่อผู้ใช้ใช้ได้เฉพาะตัวอักษรภาษาอังกฤษ ตัวเลข และ . _ -'),
+  password: z.string().min(4, 'รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร').max(80),
+  fullName: z.string().min(2, 'กรุณากรอกชื่อ-นามสกุลครูผู้สอน').max(150),
+  email: z.string().email('รูปแบบอีเมลไม่ถูกต้อง').optional().or(z.literal('')),
+  position: z.string().max(150).default('ครูผู้สอน'),
+  academicStanding: z.string().max(80).default('ครู'),
+  inviteCode: z.string().max(40).default(''),
 });
 
 export type Pp5IndicatorInput = z.infer<typeof Pp5IndicatorSchema>;

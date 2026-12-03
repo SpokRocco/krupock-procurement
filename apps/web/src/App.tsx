@@ -10,6 +10,7 @@ import { CmsSettingsPage } from './pages/admin/CmsSettingsPage';
 import { DynamicCustomPage } from './pages/DynamicCustomPage';
 import { ClassroomPage } from './pages/ClassroomPage';
 import { Pp5DocumentsHubPage } from './pages/Pp5DocumentsHubPage';
+import { TeacherTimetableAndRosterPage } from './pages/TeacherTimetableAndRosterPage';
 import { PublicSharedPp5Page } from './pages/PublicSharedPp5Page';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
 import { LycheeStudioPage } from './pages/LycheeStudioPage';
@@ -119,8 +120,25 @@ function MainRouter() {
       const slug = basePath.replace('/custom/', '').replace(/\/$/, '');
       return <DynamicCustomPage slug={slug} />;
     }
+    if (basePath.startsWith('/classroom/timetable') || basePath.startsWith('/classroom/roster')) {
+      return (
+        <TeacherTimetableAndRosterPage
+          onNavigate={navigate}
+          initialTab={
+            basePath.startsWith('/classroom/roster')
+              ? 'roster'
+              : (searchParams.get('tab') as 'timetable' | 'roster' | 'backoffice') || 'timetable'
+          }
+        />
+      );
+    }
     if (basePath.startsWith('/classroom/pp5-hub') || basePath.startsWith('/classroom/gradebook')) {
-      return <Pp5DocumentsHubPage />;
+      return (
+        <Pp5DocumentsHubPage
+          initialDocId={searchParams.get('docId') || undefined}
+          onNavigate={navigate}
+        />
+      );
     }
     if (basePath.startsWith('/classroom')) {
       return <ClassroomPage initialRoute={basePath} />;

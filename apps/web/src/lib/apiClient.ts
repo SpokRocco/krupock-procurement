@@ -212,6 +212,8 @@ export interface AcademicDocumentDto {
   total_hours: number;
   teacher_name: string;
   head_dept_name: string;
+  registrar_name?: string;
+  academic_head_name?: string;
   director_name: string;
   eval_period_mode: 'SEMESTER' | 'YEARLY';
   rounding_policy: RoundingPolicy;
@@ -233,6 +235,79 @@ export interface AcademicDocumentDto {
   share_views?: number;
   share_logs?: AcademicDocShareLogDto[];
   created_at: string;
+  updated_at: string;
+}
+
+export type TimetableColorKey =
+  | 'emerald'
+  | 'sky'
+  | 'rose'
+  | 'amber'
+  | 'violet'
+  | 'orange'
+  | 'teal'
+  | 'indigo';
+
+export interface SchoolMasterStudentDto {
+  id: string;
+  student_code: string;
+  prefix: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  gender: 'M' | 'F';
+  grade_level: string;
+  room_number: string;
+  student_number: number;
+  academic_year: string;
+  status: 'ACTIVE' | 'TRANSFERRED' | 'GRADUATED';
+  guardian_name: string;
+  guardian_phone: string;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeacherTimetableSlotDto {
+  id: string;
+  teacher_user_id: string;
+  academic_year: string;
+  semester: string;
+  day_of_week: 1 | 2 | 3 | 4 | 5;
+  period_no: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  start_time: string;
+  end_time: string;
+  subject_code: string;
+  subject_name: string;
+  learning_area: string;
+  grade_level: string;
+  room_number: string;
+  classroom_location: string;
+  color_key: TimetableColorKey;
+  linked_academic_doc_id: string | null;
+  note: string;
+  roster_student_count?: number;
+  linked_doc_summary?: {
+    id: string;
+    title_th: string;
+    student_count: number;
+    attendance_sessions_count: number;
+    completion_pct: number;
+  } | null;
+}
+
+export interface AcademicSchoolConfigDto {
+  school_name: string;
+  affiliation: string;
+  academic_year: string;
+  semester: string;
+  registrar_name: string;
+  academic_head_name: string;
+  director_name: string;
+  allow_teacher_self_signup: boolean;
+  signup_invite_code: string;
+  default_report_font: string;
+  default_report_font_size_pt: number;
   updated_at: string;
 }
 

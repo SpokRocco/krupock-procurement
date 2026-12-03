@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BRAND_CREATOR_INFO,
   PILLAR_METADATA,
@@ -16,9 +16,11 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
+import { apiRequest } from '../lib/apiClient';
 import { FloatingOutlinedInput } from '../components/TeacherPopupHub';
 import { SiteFooter } from '../components/SiteFooter';
 
@@ -31,12 +33,35 @@ const QUICK_ACCOUNTS: Array<{ username: string; role: RoleCode; name: string }> 
 ];
 
 export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShowcase }) => {
-  const { login, theme, toggleTheme } = useAuth();
+  const { login, registerTeacher, theme, toggleTheme } = useAuth();
   const { siteSettings } = useSiteSettings();
+  const [authTab, setAuthTab] = useState<'login' | 'signup'>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('mode') === 'signup' ? 'signup' : 'login';
+  });
+  const [allowSignup, setAllowSignup] = useState(true);
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('1234');
+  const [regUsername, setRegUsername] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regFullName, setRegFullName] = useState('');
+  const [regPosition, setRegPosition] = useState('ครูผู้สอน');
+  const [regInviteCode, setRegInviteCode] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('invite') || '';
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    apiRequest<{ ok: boolean; allowTeacherSelfSignup: boolean }>('/auth/signup-config')
+      .then((res) => {
+        if (typeof res.allowTeacherSelfSignup === 'boolean') {
+          setAllowSignup(res.allowTeacherSelfSignup);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleLogin = async (u = username, p = password) => {
     setError('');
@@ -45,6 +70,24 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
       await login(u, p);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'เข้าสู่ระบบไม่สำเร็จ');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegister = async () => {
+    setError('');
+    setLoading(true);
+    try {
+      await registerTeacher({
+        username: regUsername,
+        password: regPassword,
+        fullName: regFullName,
+        position: regPosition,
+        inviteCode: regInviteCode,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'สมัครสมาชิกครูไม่สำเร็จ');
     } finally {
       setLoading(false);
     }
@@ -172,8 +215,111 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
             </div>
           </div>
 
-          {/* Right: Swiggy Floating-Label Login Sheet */}
+          {/* Right: Swiggy Floating-Label Login / Teacher Signup Sheet */}
           <div className="lg:col-span-5 rounded-[28px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7 shadow-sm flex flex-col justify-between space-y-5">
+            {allowSignup && (
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-slate-950">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('login');
+                    setError('');
+                  }}
+                  className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer transition ${
+                    authTab === 'login'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  เข้าสู่ระบบครู
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('signup');
+                    setError('');
+                  }}
+                  className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer transition inline-flex items-center justify-center gap-1 ${
+                    authTab === 'signup'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  <UserPlus className="w-3.5 h-3.5" /> สมัครใช้งานสำหรับครู
+                </button>
+              </div>
+            )}
+
+            {authTab === 'signup' && allowSignup ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleRegister();
+                }}
+                className="space-y-3"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-xs">
+                    <UserPlus className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-extrabold">สมัครใช้งานระบบต้นแบบสำหรับครู</h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      สร้างตารางสอน เช็คชื่อ และออกเอกสาร ปพ.5 ด้วยบัญชีครูของท่านเอง
+                    </p>
+                  </div>
+                </div>
+
+                <FloatingOutlinedInput
+                  label="ชื่อ - นามสกุลครูผู้สอน *"
+                  value={regFullName}
+                  onChange={setRegFullName}
+                  placeholder="เช่น นางสาวสมใจ รักการสอน"
+                />
+                <FloatingOutlinedInput
+                  label="ตำแหน่ง / กลุ่มสาระที่สอน"
+                  value={regPosition}
+                  onChange={setRegPosition}
+                  placeholder="เช่น ครูกลุ่มสาระภาษาไทย"
+                />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <FloatingOutlinedInput
+                    label="ชื่อผู้ใช้ (Username) *"
+                    value={regUsername}
+                    onChange={setRegUsername}
+                    placeholder="เช่น kru.somjai"
+                  />
+                  <FloatingOutlinedInput
+                    label="รหัสผ่าน *"
+                    type="password"
+                    value={regPassword}
+                    onChange={setRegPassword}
+                    placeholder="อย่างน้อย 4 ตัว"
+                  />
+                </div>
+                <FloatingOutlinedInput
+                  label="รหัสเชิญครูประจำโรงเรียน (Invite Code)"
+                  value={regInviteCode}
+                  onChange={setRegInviteCode}
+                  placeholder="เช่น HADKET2569"
+                />
+
+                {error && (
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-105 text-white font-extrabold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-md disabled:opacity-60"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>{loading ? 'กำลังสร้างบัญชีครู...' : 'ยืนยันสมัครและเข้าใช้งานทันที'}</span>
+                </button>
+              </form>
+            ) : (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -227,6 +373,7 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
                 </span>
               </button>
             </form>
+            )}
 
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
               <div className="text-[11px] font-extrabold text-slate-500 dark:text-slate-400 flex items-center gap-1">

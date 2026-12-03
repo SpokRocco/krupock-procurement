@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import { LoginSchema, RefreshTokenSchema } from '@obec/shared';
+import { LoginSchema, RefreshTokenSchema, RegisterTeacherSchema } from '@obec/shared';
 import { getDb, logAudit, saveDb } from '../store/dataStore.js';
 import {
   AuthenticatedRequest,
@@ -61,6 +61,105 @@ authRouter.post('/login', async (req, res) => {
       academicStanding: user.academicStanding,
       role: user.role,
       assignedPillars: user.assignedPillars,
+    },
+  });
+});
+
+authRouter.get('/signup-config', (_req, res) => {
+  const db = getDb();
+  const cfg = db.academicSchoolConfig;
+  res.json({
+    ok: true,
+    allowTeacherSelfSignup: cfg?.allow_teacher_self_signup ?? true,
+    requireInviteCode: Boolean(cfg?.signup_invite_code?.trim()),
+    schoolName: cfg?.school_name || db.settings.schoolName,
+    affiliation: cfg?.affiliation || db.settings.affiliation,
+  });
+});
+
+authRouter.post('/register-teacher', async (req, res) => {
+  const db = getDb();
+  const cfg = db.academicSchoolConfig;
+  if (cfg && !cfg.allow_teacher_self_signup) {
+    res.status(403).json({
+      ok: false,
+      error: 'ขณะนี้ผู้ดูแลระบบปิดรับการสมัครสมาชิกครูชั่วคราว กรุณาติดต่อผู้ดูแลระบบโรงเรียน',
+    });
+    return;
+  }
+
+  const parsed = RegisterTeacherSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      ok: false,
+      error: parsed.error.issues[0]?.message || 'ข้อมูลการสมัครไม่ถูกต้อง',
+    });
+    return;
+  }
+
+  const expectedCode = (cfg?.signup_invite_code || '').trim();
+  if (expectedCode && parsed.data.inviteCode.trim().toUpperCase() !== expectedCode.toUpperCase()) {
+    res.status(403).json({
+      ok: false,
+      error: 'รหัสเชิญครูประจำโรงเรียน (Invite Code) ไม่ถูกต้อง กรุณาสอบถามผู้ดูแลระบบ',
+    });
+    return;
+  }
+
+  const usernameClean = parsed.data.username.trim().toLowerCase();
+  if (db.users.some((u) => u.username.toLowerCase() === usernameClean)) {
+    res.status(409).json({
+      ok: false,
+      error: `ชื่อผู้ใช้ "${usernameClean}" มีอยู่ในระบบแล้ว กรุณาใช้ชื่อผู้ใช้อื่น`,
+    });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+  const nowIso = new Date().toISOString();
+  const newUser = {
+    id: `usr-teacher-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    username: usernameClean,
+    email: parsed.data.email?.trim() || `${usernameClean}@hadket.ac.th`,
+    passwordHash,
+    fullName: parsed.data.fullName.trim(),
+    position: parsed.data.position.trim() || 'ครูผู้สอน',
+    academicStanding: parsed.data.academicStanding.trim() || 'ครู',
+    role: 'TEACHER_STAFF' as const,
+    assignedPillars: ['CLASSROOM', 'INNOVATION'] as Array<'CLASSROOM' | 'INNOVATION' | 'PROCUREMENT' | 'GENERAL'>,
+    isActive: true,
+    lastLoginAt: nowIso,
+  };
+
+  db.users.push(newUser);
+  saveDb(db);
+
+  const payload = { sub: newUser.id, username: newUser.username, role: newUser.role };
+  const accessToken = signAccessToken(payload);
+  const refreshToken = signRefreshToken(payload);
+
+  logAudit(
+    newUser,
+    'CREATE',
+    'AUTH',
+    'UserAccount',
+    `ครูผู้สอนสมัครใช้งานระบบต้นแบบ KRUPOCK.COM: ${newUser.fullName} (@${newUser.username})`,
+    newUser.id
+  );
+
+  res.status(201).json({
+    ok: true,
+    accessToken,
+    refreshToken,
+    user: {
+      id: newUser.id,
+      username: newUser.username,
+      email: newUser.email,
+      fullName: newUser.fullName,
+      position: newUser.position,
+      academicStanding: newUser.academicStanding,
+      role: newUser.role,
+      assignedPillars: newUser.assignedPillars,
     },
   });
 });
