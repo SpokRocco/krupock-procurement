@@ -49,10 +49,11 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   });
 });
 
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   app.listen(port, () => {
     console.log(`KRUPOCK.COM @obec/api running at http://localhost:${port}`);
   });
 }
 
 export { app };
+export default app;
