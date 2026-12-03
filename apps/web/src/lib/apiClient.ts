@@ -1,0 +1,165 @@
+import type { DynamicPageConfig, MenuType, PillarGroup, RoleCode } from '@obec/shared';
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  email: string;
+  fullName: string;
+  position: string;
+  academicStanding: string;
+  role: RoleCode;
+  assignedPillars: string[];
+}
+
+export interface SchoolSettingsDto {
+  brandName: string;
+  schoolName: string;
+  schoolCode: string;
+  affiliation: string;
+  address: string;
+  academicYear: string;
+  semester: string;
+  fiscalYear: string;
+  creatorName: string;
+  directorName: string;
+  directorTitle: string;
+  procurementHeadName: string;
+}
+
+export interface MenuNodeDto {
+  id: string;
+  parent_id: string | null;
+  pillar_group: PillarGroup;
+  title_th: string;
+  title_en: string;
+  slug: string;
+  route_path: string;
+  icon_name: string;
+  sort_order: number;
+  is_visible: boolean;
+  is_system_locked: boolean;
+  allowed_role_codes: RoleCode[];
+  menu_type: MenuType;
+  config_json: DynamicPageConfig | null;
+  updatedAt: string;
+  children?: MenuNodeDto[];
+}
+
+const API_BASE = import.meta.env.VITE_API_URL || '/api';
+
+const KEYS = {
+  accessToken: 'krupock_access_token',
+  refreshToken: 'krupock_refresh_token',
+  user: 'krupock_user',
+  previewRole: 'krupock_preview_role',
+};
+
+export function getStoredSession(): {
+  accessToken: string | null;
+  refreshToken: string | null;
+  user: AuthUser | null;
+  previewRole: RoleCode | null;
+} {
+  try {
+    const rawUser = localStorage.getItem(KEYS.user);
+    return {
+      accessToken: localStorage.getItem(KEYS.accessToken),
+      refreshToken: localStorage.getItem(KEYS.refreshToken),
+      user: rawUser ? (JSON.parse(rawUser) as AuthUser) : null,
+      previewRole: (localStorage.getItem(KEYS.previewRole) as RoleCode | null) || null,
+    };
+  } catch {
+    return { accessToken: null, refreshToken: null, user: null, previewRole: null };
+  }
+}
+
+export function saveStoredSession(
+  accessToken: string,
+  refreshToken: string,
+  user: AuthUser
+): void {
+  localStorage.setItem(KEYS.accessToken, accessToken);
+  localStorage.setItem(KEYS.refreshToken, refreshToken);
+  localStorage.setItem(KEYS.user, JSON.stringify(user));
+}
+
+export function clearStoredSession(): void {
+  localStorage.removeItem(KEYS.accessToken);
+  localStorage.removeItem(KEYS.refreshToken);
+  localStorage.removeItem(KEYS.user);
+  localStorage.removeItem(KEYS.previewRole);
+}
+
+export function setStoredPreviewRole(role: RoleCode | null): void {
+  if (role) localStorage.setItem(KEYS.previewRole, role);
+  else localStorage.removeItem(KEYS.previewRole);
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit & { previewRole?: RoleCode | null } = {}
+): Promise<T> {
+  const session = getStoredSession();
+  const headers = new Headers(options.headers);
+  if (!headers.has('Content-Type') && options.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (session.accessToken) {
+    headers.set('Authorization', `Bearer ${session.accessToken}`);
+  }
+  const activePreview =
+    options.previewRole !== undefined ? options.previewRole : session.previewRole;
+  if (activePreview) {
+    headers.set('X-Preview-Role', activePreview);
+  }
+
+  let res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+
+  if (res.status === 401 && session.refreshToken) {
+    const refreshRes = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: session.refreshToken }),
+    });
+    if (refreshRes.ok) {
+      const refreshJson = (await refreshRes.json()) as { accessToken?: string };
+      if (refreshJson.accessToken) {
+        localStorage.setItem(KEYS.accessToken, refreshJson.accessToken);
+        headers.set('Authorization', `Bearer ${refreshJson.accessToken}`);
+        res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      }
+    }
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  if (!res.ok) {
+    let errMsg = `HTTP ${res.status}`;
+    if (contentType.includes('application/json')) {
+      const errBody = (await res.json()) as { error?: string };
+      if (errBody.error) errMsg = errBody.error;
+    }
+    throw new Error(errMsg);
+  }
+
+  if (contentType.includes('application/json')) {
+    return (await res.json()) as T;
+  }
+  return (await res.text()) as unknown as T;
+}
+
+export function buildReportDownloadUrl(
+  templateCode: string,
+  format: 'pdf' | 'excel' | 'html',
+  numeralStyle: 'thai' | 'arabic',
+  includeGaruda: boolean
+): string {
+  const token = getStoredSession().accessToken || '';
+  const qs = new URLSearchParams({
+    templateCode,
+    format,
+    numeralStyle,
+    includeGaruda: String(includeGaruda),
+    token,
+  });
+  return `${API_BASE}/reports/export?${qs.toString()}`;
+}

@@ -1,42 +1,117 @@
-import { PILLAR_METADATA, PillarCode } from '@obec/shared';
+import { useState } from 'react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { AppShell } from './layouts/AppShell';
+import { MenuNodeDto } from './lib/apiClient';
+import { LoginPage } from './pages/LoginPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { MenuBuilderPage } from './pages/admin/MenuBuilderPage';
+import { DynamicCustomPage } from './pages/DynamicCustomPage';
+import { ClassroomPage } from './pages/ClassroomPage';
+import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
+import { ProcurementAssetPage } from './pages/ProcurementAssetPage';
+import { GeneralSonyTfpPage } from './pages/GeneralSonyTfpPage';
+import { ReportsCenterPage } from './pages/ReportsCenterPage';
+import { UsersAuditPage } from './pages/UsersAuditPage';
 
-const PILLARS: PillarCode[] = [
-  'CLASSROOM_ADMIN',
-  'INNOVATION',
-  'PROCUREMENT',
-  'GENERAL_DUTIES',
-];
+function MainRouter() {
+  const { user, effectiveRole } = useAuth();
+  const [route, setRoute] = useState<string>(() => {
+    const p = window.location.pathname;
+    return p && p !== '/' ? p : '/dashboard';
+  });
+  const [publicShowcaseOpen, setPublicShowcaseOpen] = useState(
+    () => window.location.pathname === '/showcase'
+  );
+
+  const navigate = (nextRoute: string, _node?: MenuNodeDto) => {
+    setRoute(nextRoute);
+    window.history.pushState({}, '', nextRoute);
+  };
+
+  if (publicShowcaseOpen && !user) {
+    return (
+      <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 p-4 sm:p-8 max-w-6xl mx-auto">
+        <InnovationShowcasePage
+          showcaseMode
+          onExitShowcase={() => {
+            setPublicShowcaseOpen(false);
+            window.history.pushState({}, '', '/');
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LoginPage
+        onOpenShowcase={() => {
+          setPublicShowcaseOpen(true);
+          window.history.pushState({}, '', '/showcase');
+        }}
+      />
+    );
+  }
+
+  const basePath = route.split('?')[0];
+  const queryString = route.split('?')[1] || '';
+  const searchParams = new URLSearchParams(queryString);
+
+  const renderPage = () => {
+    if (basePath === '/dashboard' || basePath === '/') {
+      return <DashboardPage onNavigate={navigate} />;
+    }
+    if (basePath.startsWith('/system/menus') || basePath.startsWith('/admin/menus')) {
+      if (effectiveRole !== 'SUPER_ADMIN') {
+        return (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:bg-amber-950/40 p-6 text-sm font-bold text-amber-800 dark:text-amber-200">
+            หน้าจัดการเมนูไดนามิกสงวนสิทธิ์เฉพาะระดับ SUPER_ADMIN เท่านั้น (ขณะนี้กำลังจำลองเป็น {effectiveRole})
+          </div>
+        );
+      }
+      return <MenuBuilderPage onNavigate={navigate} />;
+    }
+    if (basePath.startsWith('/system/audit') || basePath.startsWith('/admin/audit')) {
+      return <UsersAuditPage />;
+    }
+    if (basePath.startsWith('/custom/')) {
+      const slug = basePath.replace('/custom/', '').replace(/\/$/, '');
+      return <DynamicCustomPage slug={slug} />;
+    }
+    if (basePath.startsWith('/classroom')) {
+      return <ClassroomPage initialRoute={basePath} />;
+    }
+    if (basePath === '/showcase') {
+      return <InnovationShowcasePage showcaseMode />;
+    }
+    if (basePath.startsWith('/innovation')) {
+      return <InnovationShowcasePage />;
+    }
+    if (basePath.startsWith('/procurement')) {
+      return <ProcurementAssetPage initialRoute={basePath} />;
+    }
+    if (basePath.startsWith('/general')) {
+      return <GeneralSonyTfpPage />;
+    }
+    if (basePath.startsWith('/reports')) {
+      return <ReportsCenterPage initialTemplate={searchParams.get('template') || 'OBEC_MEMO'} />;
+    }
+    return <DashboardPage onNavigate={navigate} />;
+  };
+
+  return (
+    <AppShell currentRoute={basePath} onNavigate={navigate}>
+      {renderPage()}
+    </AppShell>
+  );
+}
 
 export function App() {
   return (
-    <div className="min-h-screen p-6 max-w-5xl mx-auto space-y-6">
-      <div className="rounded-3xl bg-white border border-[#ECE8F2] p-6 shadow-sm">
-        <span className="inline-block px-3 py-1 rounded-full bg-[#FFA8CD] text-[#0B051D] text-xs font-extrabold">
-          Phase 1 Foundation Ready
-        </span>
-        <h1 className="text-2xl font-extrabold mt-3">
-          Smart Teacher &amp; School Innovation Platform — โรงเรียนบ้านหาดเค็ด
-        </h1>
-        <p className="text-sm text-slate-600 mt-1">
-          รวม 4 เสาหลักงานที่รับผิดชอบ (ไม่รวมเว็บไซต์โรงเรียนและระบบหอพัก)
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {PILLARS.map((code) => {
-          const meta = PILLAR_METADATA[code];
-          return (
-            <div key={code} className="rounded-3xl bg-white border border-[#ECE8F2] p-5 shadow-xs">
-              <div className="text-xs font-bold text-slate-500">{meta.code}</div>
-              <div className="text-lg font-extrabold mt-1">{meta.titleTh}</div>
-              <div className="text-xs text-slate-600 mt-1">{meta.subtitleTh}</div>
-              <div className="mt-3 text-[11px] font-semibold px-3 py-1 rounded-full bg-[#F5F3F8] inline-block">
-                {meta.integratedLegacyNote}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <AuthProvider>
+      <MainRouter />
+    </AuthProvider>
   );
 }
+
+export default App;

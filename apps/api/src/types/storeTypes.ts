@@ -1,0 +1,269 @@
+import type { DynamicPageConfig, MenuType, PillarGroup, RoleCode } from '@obec/shared';
+
+export type AuditActionType =
+  | 'CREATE'
+  | 'UPDATE'
+  | 'DELETE'
+  | 'APPROVE'
+  | 'EXPORT_REPORT'
+  | 'MENU_CHANGE'
+  | 'LOGIN';
+
+export interface UserEntity {
+  id: string;
+  username: string;
+  email: string;
+  passwordHash: string;
+  fullName: string;
+  position: string;
+  academicStanding: string;
+  role: RoleCode;
+  assignedPillars: string[];
+  signatureUrl?: string;
+  avatarUrl?: string;
+  isActive: boolean;
+  lastLoginAt?: string;
+}
+
+export interface MenuEntity {
+  id: string;
+  parent_id: string | null;
+  pillar_group: PillarGroup;
+  title_th: string;
+  title_en: string;
+  slug: string;
+  route_path: string;
+  icon_name: string;
+  sort_order: number;
+  is_visible: boolean;
+  is_system_locked: boolean;
+  allowed_role_codes: RoleCode[];
+  menu_type: MenuType;
+  config_json: DynamicPageConfig | null;
+  updatedAt: string;
+}
+
+export interface StudentEntity {
+  id: string;
+  studentCode: string;
+  prefix: string;
+  firstName: string;
+  lastName: string;
+  gender: 'M' | 'F';
+  classroomId: string;
+  studentNumber: number;
+  guardianName: string;
+  guardianPhone: string;
+}
+
+export interface AttendanceEntity {
+  id: string;
+  studentId: string;
+  classroomId: string;
+  attendanceDate: string;
+  periodNumber: number;
+  status: 'PRESENT' | 'LATE' | 'SICK' | 'PERSONAL' | 'ABSENT';
+  remark: string;
+  recordedById: string;
+}
+
+export interface GradebookEntity {
+  id: string;
+  courseId: string;
+  studentId: string;
+  indicatorScoresJson: Record<string, number>;
+  formativeTotal: number;
+  midtermScore: number;
+  finalScore: number;
+  totalScore: number;
+  grade: string;
+  traitsLevel: number;
+  rtwLevel: number;
+  specialStatus: 'NONE' | 'ร' | 'มส';
+}
+
+export interface HomeVisitEntity {
+  id: string;
+  studentId: string;
+  visitDate: string;
+  latitude: number | null;
+  longitude: number | null;
+  addressText: string;
+  summaryNote: string;
+  photoUrlsJson: string[];
+  sdqRiskLevel: 'NORMAL' | 'RISK' | 'PROBLEM';
+  recordedById: string;
+}
+
+export interface InnovationEntity {
+  id: string;
+  code: string;
+  title: string;
+  category: 'STEM' | 'AI' | 'TEACHING_MEDIA' | 'LOCAL_WISDOM' | 'NONG_LYCHEE';
+  projectGroup: string;
+  summary: string;
+  pdcaProgress: number;
+  pdcaJson: { plan: string; do: string; check: string; act: string };
+  obecStandardsTags: string[];
+  vpaIndicator: string;
+  academicYear: string;
+  isPublicShowcase: boolean;
+  coverImageUrl?: string;
+  awardsJson: Array<{ level: string; title: string; year: string }>;
+  leadTeacherId: string;
+  status: 'DRAFT' | 'ACTIVE' | 'PUBLISHED' | 'ARCHIVED';
+  createdAt: string;
+}
+
+export interface AssetEntity {
+  id: string;
+  assetCode: string;
+  name: string;
+  brandModel: string;
+  category: string;
+  assetKind: 'DURABLE_ASSET' | 'CONSUMABLE_SUPPLY';
+  qty: number;
+  unit: string;
+  unitPrice: number;
+  totalValue: number;
+  location: string;
+  custodianName: string;
+  budgetSource: string;
+  acquiredDate: string;
+  qrPayload: string;
+  conditionStatus: 'NORMAL' | 'DAMAGED' | 'REPAIRING' | 'DISPOSED';
+}
+
+export interface AssetTxEntity {
+  id: string;
+  assetId: string;
+  txType: 'BORROW' | 'RETURN' | 'AUDIT' | 'REPAIR';
+  borrowerName: string;
+  txDate: string;
+  dueDate?: string;
+  returnedAt?: string;
+  auditMatch?: boolean;
+  note: string;
+}
+
+export interface ProcurementEntity {
+  id: string;
+  poNumber: string;
+  memoSeries: string;
+  orderSeries: string;
+  bookVolume: string;
+  pageRange: string;
+  egpProjectNo: string;
+  egpContractControlNo: string;
+  egpInspectControlNo: string;
+  title: string;
+  method: 'SPECIFIC' | 'EBIDDING' | 'SELECTION';
+  budgetSource: string;
+  vendorName: string;
+  vendorTaxId: string;
+  totalAmount: number;
+  itemsJson: Array<{
+    itemName: string;
+    specification: string;
+    qty: number;
+    unit: string;
+    unitPrice: number;
+  }>;
+  committeeJson: {
+    specMaker: string;
+    inspectorChair: string;
+    inspectors: string[];
+  };
+  workflowStatus:
+    | 'DRAFT'
+    | 'PENDING_APPROVAL'
+    | 'APPROVED'
+    | 'INSPECTED'
+    | 'COMPLETED'
+    | 'REJECTED';
+  requestedById: string;
+  approvedById?: string;
+  approvedAt?: string;
+  executiveComment: string;
+  createdAt: string;
+}
+
+export interface GeneralTaskEntity {
+  id: string;
+  code: string;
+  pillarTag: 'GENERAL_DUTY' | 'SCHOOL_PROJECT' | 'SONY_TFP' | 'OFFICIAL_ORDER' | 'CUSTOM_PAGE';
+  customMenuId?: string;
+  title: string;
+  description: string;
+  obecStandard: 'STD_1_LEARNER' | 'STD_2_MANAGEMENT' | 'STD_3_TEACHING' | 'OTHER';
+  budgetAmount: number;
+  spentAmount: number;
+  kanbanStatus: 'TODO' | 'IN_PROGRESS' | 'REVIEW' | 'DONE';
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+  dueDate?: string;
+  orderNumber?: string;
+  assignedToId?: string;
+  customFields: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface AuditLogEntity {
+  id: string;
+  userId: string | null;
+  userName: string;
+  userRole: RoleCode;
+  action: AuditActionType;
+  module: string;
+  entityType: string;
+  entityId?: string;
+  summary: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface PlatformDatabase {
+  settings: {
+    brandName: string;
+    schoolName: string;
+    schoolCode: string;
+    affiliation: string;
+    address: string;
+    academicYear: string;
+    semester: string;
+    fiscalYear: string;
+    creatorName: string;
+    directorName: string;
+    directorTitle: string;
+    procurementHeadName: string;
+  };
+  users: UserEntity[];
+  revokedRefreshTokens: string[];
+  navigationMenus: MenuEntity[];
+  classrooms: Array<{
+    id: string;
+    academicYear: string;
+    semester: string;
+    gradeLevel: string;
+    roomNumber: string;
+    homeroomTeacherId: string;
+  }>;
+  students: StudentEntity[];
+  attendanceRecords: AttendanceEntity[];
+  courses: Array<{
+    id: string;
+    subjectCode: string;
+    subjectName: string;
+    learningArea: string;
+    classroomId: string;
+    teacherId: string;
+    indicators: Array<{ code: string; title: string; maxScore: number }>;
+  }>;
+  gradebookScores: GradebookEntity[];
+  homeVisits: HomeVisitEntity[];
+  innovations: InnovationEntity[];
+  assets: AssetEntity[];
+  assetTransactions: AssetTxEntity[];
+  procurements: ProcurementEntity[];
+  generalTasks: GeneralTaskEntity[];
+  auditLogs: AuditLogEntity[];
+}

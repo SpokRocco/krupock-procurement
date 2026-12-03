@@ -26,15 +26,15 @@ enum RoleCode {
 }
 
 enum PillarCode {
-  CLASSROOM_ADMIN
+  CLASSROOM
   INNOVATION
   PROCUREMENT
-  GENERAL_DUTIES
+  GENERAL
   SYSTEM
 }
 
 enum MenuType {
-  STANDARD
+  INTERNAL
   CUSTOM_PAGE
   EXTERNAL_LINK
 }
@@ -247,27 +247,28 @@ model AuditLog {
 // ---------------------------------------------------------------------------
 
 model NavigationMenu {
-  id           String     @id @default(cuid())
-  parentId     String?
-  pillar       PillarCode
-  title        String
-  slug         String     @unique
-  routePath    String
-  iconName     String     @default("Folder")
-  sortOrder    Int        @default(0)
-  isVisible    Boolean    @default(true)
-  isSystem     Boolean    @default(false)
-  allowedRoles RoleCode[]
-  menuType     MenuType   @default(STANDARD)
-  configJson   Json?      @db.JsonB
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id                 String     @id @default(cuid())
+  parent_id          String?
+  pillar_group       PillarCode
+  title_th           String
+  title_en           String     @default("")
+  slug               String     @unique
+  route_path         String
+  icon_name          String     @default("Folder")
+  sort_order         Int        @default(0)
+  is_visible         Boolean    @default(true)
+  is_system_locked   Boolean    @default(false)
+  allowed_role_codes RoleCode[]
+  menu_type          MenuType   @default(INTERNAL)
+  config_json        Json?      @db.JsonB
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
-  parent            NavigationMenu?          @relation("MenuHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  parent            NavigationMenu?          @relation("MenuHierarchy", fields: [parent_id], references: [id], onDelete: Cascade)
   children          NavigationMenu[]         @relation("MenuHierarchy")
   customSubmissions CustomRecordSubmission[]
 
-  @@index([pillar, parentId, sortOrder])
+  @@index([pillar_group, parent_id, sort_order])
   @@map("navigation_menus")
 }
 

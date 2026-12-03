@@ -8,13 +8,15 @@ export const RoleCodeSchema = z.enum([
   'VIEWER_STUDENT',
 ]);
 
-export const PillarCodeSchema = z.enum([
-  'CLASSROOM_ADMIN',
+export const PillarGroupSchema = z.enum([
+  'CLASSROOM',
   'INNOVATION',
   'PROCUREMENT',
-  'GENERAL_DUTIES',
+  'GENERAL',
   'SYSTEM',
 ]);
+
+export const MenuTypeSchema = z.enum(['INTERNAL', 'CUSTOM_PAGE', 'EXTERNAL_LINK']);
 
 export const LoginSchema = z.object({
   username: z.string().min(2, 'กรุณาระบุชื่อผู้ใช้งาน').max(80),
@@ -25,10 +27,20 @@ export const RefreshTokenSchema = z.object({
   refreshToken: z.string().min(10),
 });
 
+export const CustomFieldTypeSchema = z.enum([
+  'text',
+  'textarea',
+  'number',
+  'date',
+  'select',
+  'file',
+  'gps',
+]);
+
 export const CustomFormFieldSchema = z.object({
-  key: z.string().regex(/^[a-zA-Z0-9_]+$/),
-  label: z.string().min(1),
-  type: z.enum(['text', 'textarea', 'number', 'date', 'select', 'checkbox']),
+  field_key: z.string().regex(/^[a-zA-Z0-9_]+$/, 'ใช้ตัวอักษรอังกฤษ ตัวเลข หรือ _ เท่านั้น'),
+  label_th: z.string().min(1, 'กรุณาระบุชื่อฟิลด์ภาษาไทย'),
+  type: CustomFieldTypeSchema,
   required: z.boolean().default(false),
   options: z.array(z.string()).optional(),
   placeholder: z.string().optional(),
@@ -38,24 +50,29 @@ export const DynamicPageConfigSchema = z
   .object({
     subtitle: z.string().optional(),
     badgeText: z.string().optional(),
-    allowPublicView: z.boolean().optional(),
-    customFields: z.array(CustomFormFieldSchema).optional(),
-    externalUrl: z.string().url().optional(),
+    externalUrl: z.string().optional(),
+    fields: z.array(CustomFormFieldSchema).default([]),
   })
   .passthrough();
 
 export const CreateMenuSchema = z.object({
-  parentId: z.string().nullable().optional(),
-  pillar: PillarCodeSchema,
-  title: z.string().min(1, 'กรุณาระบุชื่อเมนู').max(120),
-  slug: z.string().min(2).max(100).regex(/^[a-z0-9-]+$/),
-  routePath: z.string().min(1).max(200),
-  iconName: z.string().min(1).max(60).default('Folder'),
-  sortOrder: z.number().int().min(0).default(0),
-  isVisible: z.boolean().default(true),
-  allowedRoles: z.array(RoleCodeSchema).min(1),
-  menuType: z.enum(['STANDARD', 'CUSTOM_PAGE', 'EXTERNAL_LINK']).default('STANDARD'),
-  configJson: DynamicPageConfigSchema.nullable().optional(),
+  parent_id: z.string().nullable().optional(),
+  pillar_group: PillarGroupSchema,
+  title_th: z.string().min(1, 'กรุณาระบุชื่อเมนูภาษาไทย').max(120),
+  title_en: z.string().max(120).optional().default(''),
+  slug: z
+    .string()
+    .min(2, 'Slug อย่างน้อย 2 ตัวอักษร')
+    .max(100)
+    .regex(/^[a-z0-9-]+$/, 'Slug ต้องเป็นตัวพิมพ์เล็ก ตัวเลข หรือขีดกลาง (-)'),
+  route_path: z.string().min(1, 'กรุณาระบุ Route Path').max(200),
+  icon_name: z.string().min(1).max(60).default('Folder'),
+  sort_order: z.number().int().min(0).default(0),
+  is_visible: z.boolean().default(true),
+  is_system_locked: z.boolean().default(false),
+  allowed_role_codes: z.array(RoleCodeSchema).min(1, 'ต้องเลือกสิทธิ์อย่างน้อย 1 ระดับ'),
+  menu_type: MenuTypeSchema.default('INTERNAL'),
+  config_json: DynamicPageConfigSchema.nullable().optional(),
 });
 
 export const UpdateMenuSchema = CreateMenuSchema.partial();
@@ -65,8 +82,8 @@ export const ReorderMenusSchema = z.object({
     .array(
       z.object({
         id: z.string().min(1),
-        parentId: z.string().nullable().optional(),
-        sortOrder: z.number().int().min(0),
+        parent_id: z.string().nullable().optional(),
+        sort_order: z.number().int().min(0),
       })
     )
     .min(1),
@@ -94,8 +111,8 @@ export const UpsertGradebookSchema = z.object({
   formativeTotal: z.number().min(0).max(100),
   midtermScore: z.number().min(0).max(100),
   finalScore: z.number().min(0).max(100),
-  traitsJson: z.record(z.string(), z.number().min(0).max(3)).optional(),
-  rtwJson: z.record(z.string(), z.number().min(0).max(3)).optional(),
+  traitsLevel: z.number().int().min(0).max(3).default(3),
+  rtwLevel: z.number().int().min(0).max(3).default(3),
   specialStatus: z.enum(['NONE', 'ร', 'มส']).default('NONE'),
 });
 
@@ -107,7 +124,6 @@ export const HomeVisitSchema = z.object({
   addressText: z.string().max(500).default(''),
   summaryNote: z.string().min(2).max(2000),
   photoUrlsJson: z.array(z.string()).default([]),
-  sdqScoresJson: z.record(z.string(), z.number()).default({}),
   sdqRiskLevel: z.enum(['NORMAL', 'RISK', 'PROBLEM']).default('NORMAL'),
 });
 
@@ -117,6 +133,7 @@ export const InnovationProjectSchema = z.object({
   category: z.enum(['STEM', 'AI', 'TEACHING_MEDIA', 'LOCAL_WISDOM', 'NONG_LYCHEE']),
   projectGroup: z.string().max(120).default('นวัตกรรมสถานศึกษา'),
   summary: z.string().min(5),
+  pdcaProgress: z.number().int().min(0).max(100).default(75),
   pdcaJson: z.object({
     plan: z.string().default(''),
     do: z.string().default(''),
@@ -128,7 +145,6 @@ export const InnovationProjectSchema = z.object({
   academicYear: z.string().default('2569'),
   isPublicShowcase: z.boolean().default(false),
   coverImageUrl: z.string().optional(),
-  mediaGalleryJson: z.array(z.object({ title: z.string(), url: z.string() })).default([]),
   awardsJson: z
     .array(z.object({ level: z.string(), title: z.string(), year: z.string() }))
     .default([]),
@@ -163,7 +179,6 @@ export const ProcurementRequestSchema = z.object({
     inspectorChair: z.string().default(''),
     inspectors: z.array(z.string()).default([]),
   }),
-  customFieldsJson: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const AssetItemSchema = z.object({
@@ -180,7 +195,6 @@ export const AssetItemSchema = z.object({
   budgetSource: z.string().default('เงินงบประมาณ'),
   acquiredDate: z.string().min(4),
   conditionStatus: z.enum(['NORMAL', 'DAMAGED', 'REPAIRING', 'DISPOSED']).default('NORMAL'),
-  metadataJson: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const SchoolProjectTaskSchema = z.object({
@@ -198,13 +212,7 @@ export const SchoolProjectTaskSchema = z.object({
   customFields: z.record(z.string(), z.unknown()).optional(),
 });
 
-export const ExportReportQuerySchema = z.object({
-  templateCode: z.enum(['OBEC_MEMO', 'PP5_SUMMARY', 'ASSET_REGISTER', 'PROJECT_EVAL_3STD']),
-  format: z.enum(['pdf', 'excel', 'html']).default('pdf'),
-  numeralStyle: z.enum(['thai', 'arabic']).default('arabic'),
-  includeGaruda: z.boolean().default(true),
-  recordId: z.string().optional(),
-  classroomId: z.string().optional(),
-  courseId: z.string().optional(),
-  academicYear: z.string().optional(),
-});
+export type CreateMenuInput = z.infer<typeof CreateMenuSchema>;
+export type UpdateMenuInput = z.infer<typeof UpdateMenuSchema>;
+export type CustomFormFieldInput = z.infer<typeof CustomFormFieldSchema>;
+export type DynamicPageConfig = z.infer<typeof DynamicPageConfigSchema>;
