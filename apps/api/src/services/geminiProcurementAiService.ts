@@ -605,7 +605,9 @@ ${raw}
   const contractMatch = normalized.match(/\b(6\d{11})\b/);
   const phoneMatch = normalized.match(/\b(0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{3,4})\b/);
   const daysMatch = normalized.match(/(?:ภายใน|ส่งมอบภายใน)\s*(\d+)\s*วัน/);
-  const vendorMatch = raw.match(/((?:ห้างหุ้นส่วนจำกัด|หจก\.|บริษัท|ร้าน)\s*[^\n,]+)/);
+  const vendorMatch = raw.match(
+    /((?:ห้างหุ้นส่วนจำกัด|หจก\.|บริษัท|ร้าน)\s*[^\n,]+?)(?=\s*(?:เลข(?:ประจำตัว)?ผู้เสียภาษี|เลขที่|โครงการ|เลขคุม|โทร|ส่งมอบ|ที่อยู่|\(|$|\n|,))/
+  );
 
   const extractedItems: AdaptedWebPoResult['items'] = [];
   for (const line of normalized.split('\n')) {
@@ -636,12 +638,15 @@ ${raw}
   if (egpContractControlNo) replacedKeywords.push({ key: 'egpContractControlNo', labelTh: 'เลขคุมสัญญา', value: egpContractControlNo });
   if (deliveryDays) replacedKeywords.push({ key: 'deliveryDays', labelTh: 'กำหนดส่งมอบ (วัน)', value: String(deliveryDays) });
 
-  const cleanLines = raw
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0)
-    .slice(0, 6)
-    .join(' ');
+  let extraClause = raw
+    .replace(/(?:ห้างหุ้นส่วนจำกัด|หจก\.|บริษัท|ร้าน)\s*[^\n,]+?(?=\s*(?:เลข|โครงการ|โทร|ส่งมอบ|$|\n))/g, '')
+    .replace(/(?:เลข(?:ประจำตัว)?ผู้เสียภาษี|โครงการ|เลขคุมสัญญา|โทร(?:ศัพท์)?|ส่งมอบภายใน)\s*[:\-]?\s*[^\s,]+(?:\s*วัน)?/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (extraClause.length < 4) {
+    extraClause = '';
+  }
 
   return {
     mode: 'smart-parser',
@@ -652,10 +657,9 @@ ${raw}
       egpProjectNo,
       egpContractControlNo,
       deliveryDays,
-      poCustomBody:
-        cleanLines
-          ? `เงื่อนไขเฉพาะเพิ่มเติมจากใบเสนอราคา/ร้านค้า: ${cleanLines}`
-          : 'ผู้ขายตกลงขายและส่งมอบพัสดุตามรายการข้างต้นให้แก่สถานศึกษาถูกต้องครบถ้วนตามมาตรฐาน สพฐ.',
+      poCustomBody: extraClause
+        ? `รายละเอียดเพิ่มเติมตามข้อตกลงกับผู้ขาย: ${extraClause}`
+        : `ผู้ขายตกลงส่งมอบพัสดุครบถ้วนถูกต้องตามแบบ สพฐ. ภายใน ${deliveryDays || 5} วัน นับถัดจากวันลงนามในใบสั่งซื้อ`,
       replacedKeywords,
       items: extractedItems,
     },
