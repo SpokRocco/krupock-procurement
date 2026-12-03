@@ -52,6 +52,27 @@ enum CmsContentType {
   QUICK_LINK
 }
 
+enum LycheeVoiceProvider {
+  AUTO
+  GEMINI_TTS
+  BROWSER_THAI
+}
+
+enum LycheeKnowledgeSource {
+  SCHOOL_CORE
+  CREATOR_INFO
+  ADMIN_UPLOAD
+  GOOGLE_DRIVE
+  CONVERSATION_QA
+}
+
+enum LycheeMatchSource {
+  KNOWLEDGE_BASE
+  GEMINI_RAG
+  SIRI_GENERAL
+  SMART_FALLBACK
+}
+
 enum AuditAction {
   CREATE
   UPDATE
@@ -217,6 +238,8 @@ model User {
   generalTasksAssigned   SchoolProjectTask[]      @relation("TaskAssignee")
   siteSettingsUpdated    SiteSetting[]            @relation("SiteSettingUpdater")
   cmsPublicContents      CmsPublicContent[]       @relation("CmsContentAuthor")
+  lycheeConfigsUpdated   LycheeAgentConfig[]      @relation("LycheeConfigUpdater")
+  lycheeKnowledgeDocs    LycheeKnowledgeDoc[]     @relation("LycheeKbCreator")
 
   @@index([role, isActive])
   @@map("users")
@@ -753,4 +776,74 @@ model CmsPublicContent {
   @@index([contentType, isPublished, sortOrder], map: "idx_cms_public_type_pub")
   @@index([authorId])
   @@map("cms_public_contents")
+}
+
+// ---------------------------------------------------------------------------
+// 9. Nong Lychee AI School Mascot Sub-Agent, Voice & Self-Learning RAG
+// ---------------------------------------------------------------------------
+
+model LycheeAgentConfig {
+  id                   Int                 @id @default(1)
+  mascotNameTh         String              @default("น้องลิ้นจี่") @map("mascot_name_th") @db.VarChar(100)
+  mascotRoleTh         String              @default("AI มาสคอตประจำโรงเรียนบ้านหาดเค็ด (สพป.น่าน เขต 1)") @map("mascot_role_th") @db.VarChar(200)
+  avatarUrl            String              @default("/nong-lychee-avatar.jpg") @map("avatar_url") @db.Text
+  greetingTh           String              @map("greeting_th") @db.Text
+  systemPromptTh       String              @map("system_prompt_th") @db.Text
+  voiceProvider        LycheeVoiceProvider @default(AUTO) @map("voice_provider")
+  geminiVoiceName      String              @default("Leda") @map("gemini_voice_name") @db.VarChar(60)
+  customVoiceId        String              @default("") @map("custom_voice_id") @db.VarChar(120)
+  voiceStylePrompt     String              @map("voice_style_prompt") @db.Text
+  speechPitch          Float               @default(1.32) @map("speech_pitch")
+  speechRate           Float               @default(1.04) @map("speech_rate")
+  autoSpeak            Boolean             @default(true) @map("auto_speak")
+  siriGeneralMode      Boolean             @default(true) @map("siri_general_mode")
+  googleDriveFolderUrl String              @default("") @map("google_drive_folder_url") @db.Text
+  updatedById          String?             @map("updated_by")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  updatedBy User? @relation("LycheeConfigUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("lychee_agent_config")
+}
+
+model LycheeKnowledgeDoc {
+  id          String                @id @default(cuid())
+  sourceType  LycheeKnowledgeSource @map("source_type")
+  category    String                @default("ข้อมูลโรงเรียน") @db.VarChar(80)
+  title       String                @db.VarChar(255)
+  content     String                @db.Text
+  keywords    String[]              @default([])
+  sourceUrl   String                @default("") @map("source_url") @db.Text
+  driveFileId String                @default("") @map("drive_file_id") @db.VarChar(160)
+  isActive    Boolean               @default(true) @map("is_active")
+  priority    Int                   @default(50)
+  hitCount    Int                   @default(0) @map("hit_count")
+  createdById String?               @map("created_by")
+  createdAt   DateTime              @default(now()) @map("created_at")
+  updatedAt   DateTime              @updatedAt @map("updated_at")
+
+  createdBy User? @relation("LycheeKbCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([isActive, sourceType, priority], map: "idx_lychee_kb_active_priority")
+  @@map("lychee_knowledge_docs")
+}
+
+model LycheeChatLog {
+  id             String            @id @default(cuid())
+  sessionId      String            @map("session_id") @db.VarChar(100)
+  speakerName    String            @default("นักเรียน/ผู้เยี่ยมชม") @map("speaker_name") @db.VarChar(120)
+  studentGrade   String            @default("ทั่วไป") @map("student_grade") @db.VarChar(40)
+  questionTh     String            @map("question_th") @db.Text
+  answerTh       String            @map("answer_th") @db.Text
+  matchedDocIds  String[]          @default([]) @map("matched_doc_ids")
+  matchSource    LycheeMatchSource @default(KNOWLEDGE_BASE) @map("match_source")
+  confidence     Float             @default(0.9)
+  helpfulRating  String?           @map("helpful_rating") @db.VarChar(10)
+  promotedToKb   Boolean           @default(false) @map("promoted_to_kb")
+  audioGenerated Boolean           @default(false) @map("audio_generated")
+  createdAt      DateTime          @default(now()) @map("created_at")
+
+  @@index([sessionId, createdAt], map: "idx_lychee_chat_session_created")
+  @@index([promotedToKb, helpfulRating, createdAt], map: "idx_lychee_chat_learning")
+  @@map("lychee_chat_logs")
 }

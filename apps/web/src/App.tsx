@@ -10,10 +10,15 @@ import { CmsSettingsPage } from './pages/admin/CmsSettingsPage';
 import { DynamicCustomPage } from './pages/DynamicCustomPage';
 import { ClassroomPage } from './pages/ClassroomPage';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
+import { LycheeStudioPage } from './pages/LycheeStudioPage';
 import { ProcurementAssetPage } from './pages/ProcurementAssetPage';
 import { GeneralSonyTfpPage } from './pages/GeneralSonyTfpPage';
 import { ReportsCenterPage } from './pages/ReportsCenterPage';
 import { UsersAuditPage } from './pages/UsersAuditPage';
+import {
+  NongLycheeAssistantCard,
+  NongLycheeFloatingLauncher,
+} from './components/NongLycheePopupWindow';
 
 function MainRouter() {
   const { user, effectiveRole } = useAuth();
@@ -30,6 +35,11 @@ function MainRouter() {
     window.history.pushState({}, '', nextRoute);
   };
 
+  // Standalone Pop-out Window for Nong Lychee AI School Mascot (/lychee)
+  if (route.split('?')[0] === '/lychee') {
+    return <NongLycheeAssistantCard standalone />;
+  }
+
   if (publicShowcaseOpen && !user) {
     return (
       <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 p-4 sm:p-8 max-w-6xl mx-auto">
@@ -40,18 +50,22 @@ function MainRouter() {
             window.history.pushState({}, '', '/');
           }}
         />
+        <NongLycheeFloatingLauncher />
       </div>
     );
   }
 
   if (!user) {
     return (
-      <LoginPage
-        onOpenShowcase={() => {
-          setPublicShowcaseOpen(true);
-          window.history.pushState({}, '', '/showcase');
-        }}
-      />
+      <>
+        <LoginPage
+          onOpenShowcase={() => {
+            setPublicShowcaseOpen(true);
+            window.history.pushState({}, '', '/showcase');
+          }}
+        />
+        <NongLycheeFloatingLauncher />
+      </>
     );
   }
 
@@ -96,6 +110,9 @@ function MainRouter() {
     if (basePath === '/showcase') {
       return <InnovationShowcasePage showcaseMode />;
     }
+    if (basePath.startsWith('/innovation/lychee')) {
+      return <LycheeStudioPage />;
+    }
     if (basePath.startsWith('/innovation')) {
       return <InnovationShowcasePage />;
     }
@@ -112,9 +129,12 @@ function MainRouter() {
   };
 
   return (
-    <AppShell currentRoute={basePath} onNavigate={navigate}>
-      {renderPage()}
-    </AppShell>
+    <>
+      <AppShell currentRoute={basePath} onNavigate={navigate}>
+        {renderPage()}
+      </AppShell>
+      <NongLycheeFloatingLauncher />
+    </>
   );
 }
 

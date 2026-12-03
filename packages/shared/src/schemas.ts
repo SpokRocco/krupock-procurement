@@ -388,6 +388,82 @@ export const CreateCmsContentSchema = z.object({
 
 export const UpdateCmsContentSchema = CreateCmsContentSchema.partial();
 
+export const LycheeVoiceProviderSchema = z.enum(['AUTO', 'GEMINI_TTS', 'BROWSER_THAI']);
+export const LycheeKnowledgeSourceSchema = z.enum([
+  'SCHOOL_CORE',
+  'CREATOR_INFO',
+  'ADMIN_UPLOAD',
+  'GOOGLE_DRIVE',
+  'CONVERSATION_QA',
+]);
+export const LycheeMatchSourceSchema = z.enum([
+  'KNOWLEDGE_BASE',
+  'GEMINI_RAG',
+  'SIRI_GENERAL',
+  'SMART_FALLBACK',
+]);
+
+export const UpdateLycheeConfigSchema = z.object({
+  mascot_name_th: z.string().min(1).max(100).optional(),
+  mascot_role_th: z.string().max(200).optional(),
+  avatar_url: z.string().max(2_000_000).optional(),
+  greeting_th: z.string().min(1).max(1000).optional(),
+  system_prompt_th: z.string().min(10).max(4000).optional(),
+  voice_provider: LycheeVoiceProviderSchema.optional(),
+  gemini_voice_name: z.string().min(1).max(60).optional(),
+  custom_voice_id: z.string().max(120).optional(),
+  voice_style_prompt: z.string().max(500).optional(),
+  speech_pitch: z.number().min(0.6).max(2.0).optional(),
+  speech_rate: z.number().min(0.6).max(1.8).optional(),
+  auto_speak: z.boolean().optional(),
+  siri_general_mode: z.boolean().optional(),
+  google_drive_folder_url: z.string().max(500).optional(),
+});
+
+export const CreateLycheeKnowledgeSchema = z.object({
+  source_type: LycheeKnowledgeSourceSchema.default('ADMIN_UPLOAD'),
+  category: z.string().min(1).max(80).default('ข้อมูลโรงเรียน'),
+  title: z.string().min(1, 'กรุณาระบุหัวข้อความรู้').max(255),
+  content: z.string().min(2, 'กรุณาระบุเนื้อหาความรู้').max(50_000),
+  keywords: z.array(z.string().max(80)).default([]),
+  source_url: z.string().max(500).optional().default(''),
+  drive_file_id: z.string().max(160).optional().default(''),
+  is_active: z.boolean().default(true),
+  priority: z.number().int().min(1).max(100).default(70),
+});
+
+export const UpdateLycheeKnowledgeSchema = CreateLycheeKnowledgeSchema.partial();
+
+export const LycheeChatRequestSchema = z.object({
+  sessionId: z.string().min(1).max(100).optional(),
+  message: z.string().min(1, 'กรุณาพิมพ์หรือพูดคำถามภาษาไทย').max(2000),
+  speakerName: z.string().max(120).optional().default('นักเรียน/ผู้เยี่ยมชม'),
+  studentGrade: z.string().max(40).optional().default('ทั่วไป'),
+  includeAudio: z.boolean().optional().default(true),
+  apiKey: z.string().max(200).optional(),
+});
+
+export const LycheeTtsRequestSchema = z.object({
+  text: z.string().min(1).max(1500),
+  voiceName: z.string().max(120).optional(),
+  stylePrompt: z.string().max(400).optional(),
+  apiKey: z.string().max(200).optional(),
+});
+
+export const LycheeDriveImportSchema = z.object({
+  urlOrFileId: z.string().min(5, 'กรุณาระบุลิงก์ Google Drive หรือ File ID').max(500),
+  title: z.string().max(255).optional(),
+  category: z.string().max(80).optional().default('เอกสาร Google Drive'),
+  keywords: z.array(z.string().max(80)).optional().default([]),
+});
+
+export type LycheeVoiceProvider = z.infer<typeof LycheeVoiceProviderSchema>;
+export type LycheeKnowledgeSource = z.infer<typeof LycheeKnowledgeSourceSchema>;
+export type LycheeMatchSource = z.infer<typeof LycheeMatchSourceSchema>;
+export type UpdateLycheeConfigInput = z.infer<typeof UpdateLycheeConfigSchema>;
+export type CreateLycheeKnowledgeInput = z.infer<typeof CreateLycheeKnowledgeSchema>;
+export type UpdateLycheeKnowledgeInput = z.infer<typeof UpdateLycheeKnowledgeSchema>;
+
 export type MenuScope = z.infer<typeof MenuScopeSchema>;
 export type CmsContentType = z.infer<typeof CmsContentTypeSchema>;
 export type SiteThemeConfig = z.infer<typeof SiteThemeConfigSchema>;

@@ -63,6 +63,35 @@
   border-top-right-radius: 18px;
 }
 
+/* Apple Siri-inspired Nong Lychee Voice Orb & Soundwave Bars */
+@keyframes lycheeOrbPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes lycheeVoiceBar {
+  0%, 100% {
+    height: 5px;
+  }
+  50% {
+    height: 14px;
+  }
+}
+
+.lychee-orb-pulse {
+  animation: lycheeOrbPulse 1.8s ease-in-out infinite;
+}
+
+.lychee-voice-bar {
+  animation: lycheeVoiceBar 0.75s ease-in-out infinite;
+}
+
 /* Smooth Apple/iOS Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

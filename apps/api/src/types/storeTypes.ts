@@ -2,6 +2,9 @@ import type {
   CmsContentType,
   DynamicPageConfig,
   EgpWorkflowStep,
+  LycheeKnowledgeSource,
+  LycheeMatchSource,
+  LycheeVoiceProvider,
   MenuScope,
   MenuType,
   PillarGroup,
@@ -90,6 +93,59 @@ export interface CmsPublicContentEntity {
   author_id: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface LycheeAgentConfigEntity {
+  id: 1;
+  mascot_name_th: string;
+  mascot_role_th: string;
+  avatar_url: string;
+  greeting_th: string;
+  system_prompt_th: string;
+  voice_provider: LycheeVoiceProvider;
+  gemini_voice_name: string;
+  custom_voice_id: string;
+  voice_style_prompt: string;
+  speech_pitch: number;
+  speech_rate: number;
+  auto_speak: boolean;
+  siri_general_mode: boolean;
+  google_drive_folder_url: string;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface LycheeKnowledgeDocEntity {
+  id: string;
+  source_type: LycheeKnowledgeSource;
+  category: string;
+  title: string;
+  content: string;
+  keywords: string[];
+  source_url: string;
+  drive_file_id: string;
+  is_active: boolean;
+  priority: number;
+  hit_count: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LycheeChatLogEntity {
+  id: string;
+  session_id: string;
+  speaker_name: string;
+  student_grade: string;
+  question_th: string;
+  answer_th: string;
+  matched_doc_ids: string[];
+  match_source: LycheeMatchSource;
+  confidence: number;
+  helpful_rating: 'UP' | 'DOWN' | null;
+  promoted_to_kb: boolean;
+  audio_generated: boolean;
+  created_at: string;
 }
 
 export interface StudentEntity {
@@ -382,6 +438,9 @@ export interface PlatformDatabase {
   poTemplates?: PoTemplateEntity[];
   siteSettings?: SiteSettingsEntity;
   cmsPublicContents?: CmsPublicContentEntity[];
+  lycheeConfig?: LycheeAgentConfigEntity;
+  lycheeKnowledgeDocs?: LycheeKnowledgeDocEntity[];
+  lycheeChatLogs?: LycheeChatLogEntity[];
   generalTasks: GeneralTaskEntity[];
   auditLogs: AuditLogEntity[];
 }
