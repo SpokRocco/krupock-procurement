@@ -175,6 +175,25 @@ export interface LycheeAudioPayloadDto {
   note?: string;
 }
 
+export type Pp5ExportMode = 'FULL_PP5' | 'RANKING' | 'INDIVIDUAL_PP6' | 'TRAITS_SUMMARY';
+
+export type SocialSharePlatform =
+  | 'LINE'
+  | 'FACEBOOK'
+  | 'X'
+  | 'EMAIL'
+  | 'NATIVE_PDF'
+  | 'COPY_LINK'
+  | 'QR_CODE';
+
+export interface AcademicDocShareLogDto {
+  id: string;
+  platform: SocialSharePlatform;
+  mode: Pp5ExportMode;
+  shared_by: string;
+  created_at: string;
+}
+
 export interface AcademicDocumentDto {
   id: string;
   doc_type: AcademicDocType;
@@ -208,6 +227,11 @@ export interface AcademicDocumentDto {
   extra_config: Record<string, unknown>;
   completion_pct: number;
   status: 'DRAFT' | 'COMPLETED' | 'APPROVED';
+  share_token?: string | null;
+  share_enabled?: boolean;
+  share_default_mode?: Pp5ExportMode;
+  share_views?: number;
+  share_logs?: AcademicDocShareLogDto[];
   created_at: string;
   updated_at: string;
 }

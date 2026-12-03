@@ -898,6 +898,11 @@ model AcademicDocument {
   extraConfigJson        Json            @map("extra_config_json") @db.JsonB
   completionPct          Int             @default(0) @map("completion_pct")
   status                 String          @default("DRAFT") @db.VarChar(20)
+  shareToken             String?         @unique @map("share_token") @db.VarChar(80)
+  shareEnabled           Boolean         @default(false) @map("share_enabled")
+  shareDefaultMode       String          @default("FULL_PP5") @map("share_default_mode") @db.VarChar(30)
+  shareViews             Int             @default(0) @map("share_views")
+  shareLogsJson          Json            @default("[]") @map("share_logs_json") @db.JsonB
   createdById            String?         @map("created_by")
   createdAt              DateTime        @default(now()) @map("created_at")
   updatedAt              DateTime        @updatedAt @map("updated_at")
@@ -906,5 +911,6 @@ model AcademicDocument {
 
   @@index([docType, academicYear, semester], map: "idx_academic_docs_type_year")
   @@index([gradeLevel, roomNumber, subjectCode], map: "idx_academic_docs_grade_subject")
+  @@index([shareToken, shareEnabled], map: "idx_academic_docs_share_token")
   @@map("academic_documents")
 }

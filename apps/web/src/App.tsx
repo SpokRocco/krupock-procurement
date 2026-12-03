@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SiteSettingsProvider } from './context/SiteSettingsContext';
 import { AppShell } from './layouts/AppShell';
-import { MenuNodeDto } from './lib/apiClient';
+import { MenuNodeDto, type Pp5ExportMode } from './lib/apiClient';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { MenuBuilderPage } from './pages/admin/MenuBuilderPage';
@@ -10,6 +10,7 @@ import { CmsSettingsPage } from './pages/admin/CmsSettingsPage';
 import { DynamicCustomPage } from './pages/DynamicCustomPage';
 import { ClassroomPage } from './pages/ClassroomPage';
 import { Pp5DocumentsHubPage } from './pages/Pp5DocumentsHubPage';
+import { PublicSharedPp5Page } from './pages/PublicSharedPp5Page';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
 import { LycheeStudioPage } from './pages/LycheeStudioPage';
 import { ProcurementAssetPage } from './pages/ProcurementAssetPage';
@@ -39,6 +40,19 @@ function MainRouter() {
   // Standalone Pop-out Window for Nong Lychee AI School Mascot (/lychee)
   if (route.split('?')[0] === '/lychee') {
     return <NongLycheeAssistantCard standalone />;
+  }
+
+  // Public Tokenized Read-Only Academic Report Viewer (/share/pp5/:token)
+  const routePathOnly = route.split('?')[0];
+  if (routePathOnly.startsWith('/share/pp5/')) {
+    const shareToken = routePathOnly.replace('/share/pp5/', '').replace(/\/$/, '');
+    const params = new URLSearchParams(window.location.search || route.split('?')[1] || '');
+    const rawMode = (params.get('mode') || 'FULL_PP5').toUpperCase();
+    const validModes: Pp5ExportMode[] = ['FULL_PP5', 'RANKING', 'INDIVIDUAL_PP6', 'TRAITS_SUMMARY'];
+    const initialMode: Pp5ExportMode = (validModes as string[]).includes(rawMode)
+      ? (rawMode as Pp5ExportMode)
+      : 'FULL_PP5';
+    return <PublicSharedPp5Page token={shareToken} initialMode={initialMode} />;
   }
 
   if (publicShowcaseOpen && !user) {

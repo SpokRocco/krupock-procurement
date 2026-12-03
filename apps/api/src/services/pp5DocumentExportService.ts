@@ -5,9 +5,9 @@ import {
   OBEC_5_COMPETENCIES_LABELS,
   OBEC_8_TRAITS_LABELS,
 } from '@obec/shared';
-import type { AcademicDocumentEntity } from '../types/storeTypes.js';
+import type { AcademicDocumentEntity, Pp5ReportExportMode } from '../types/storeTypes.js';
 
-export type Pp5ExportMode = 'FULL_PP5' | 'RANKING' | 'INDIVIDUAL_PP6';
+export type Pp5ExportMode = Pp5ReportExportMode;
 
 const THAI_MONTHS_SHORT = [
   'ม.ค.',
@@ -41,6 +41,11 @@ const THAI_MONTHS_FULL = [
 
 const THAI_DAYS_SHORT = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 
+const OBEC_LEGAL_DISCLAIMER =
+  'เอกสารหลักฐานการศึกษาที่สถานศึกษากำหนด ตามแนวปฏิบัติการวัดและประเมินผลการเรียนรู้ ตามหลักสูตรแกนกลางการศึกษาขั้นพื้นฐาน พุทธศักราช ๒๕๕๑ — สถานศึกษาออกแบบและปรับได้ตามบริบท ไม่ใช่แบบพิมพ์ที่กระทรวงศึกษาธิการควบคุมและบังคับแบบ (ได้แก่ ปพ.๑ ปพ.๒ ปพ.๓)';
+
+const GRADE_BUCKETS = ['4', '3.5', '3', '2.5', '2', '1.5', '1', '0', 'ร', 'มส'] as const;
+
 function esc(val: unknown): string {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -49,13 +54,53 @@ function esc(val: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
+/** Exact symbols matching official OBEC ปพ.5 & uploaded Excel report */
 function markToSymbol(mark: string): string {
-  if (mark === 'PRESENT') return '/';
+  if (mark === 'PRESENT') return '✓';
   if (mark === 'LATE') return 'ส';
   if (mark === 'SICK') return 'ป';
   if (mark === 'PERSONAL') return 'ล';
   if (mark === 'ABSENT') return 'ข';
-  return '/';
+  return '✓';
+}
+
+/**
+ * Exact OBEC 8-traits summarization rule matching uploaded Excel report:
+ *  - 8/0/0/0, 7/1/0/0, 6/2/0/0, 5/3/0/0 => ดีเยี่ยม (3)
+ *  - 4/4/0/0 => ดี (2)
+ */
+function summarize8Traits(scores: number[]) {
+  const arr = Array.from({ length: 8 }, (_, i) => {
+    const v = Number(scores?.[i] ?? 3);
+    return v >= 0 && v <= 3 ? Math.round(v) : 3;
+  });
+  let c3 = 0;
+  let c2 = 0;
+  let c1 = 0;
+  let c0 = 0;
+  for (const v of arr) {
+    if (v === 3) c3 += 1;
+    else if (v === 2) c2 += 1;
+    else if (v === 1) c1 += 1;
+    else c0 += 1;
+  }
+
+  let level = 3;
+  if (c0 > 0) level = 0;
+  else if (c3 >= 5 && c1 === 0) level = 3;
+  else if (c3 + c2 >= 5) level = 2;
+  else level = 1;
+
+  return {
+    scores: arr,
+    c3,
+    c2,
+    c1,
+    c0,
+    ratioText: `${c3}/${c2}/${c1}/${c0}`,
+    level,
+    labelTh: formatQualityLevelTh(level),
+  };
 }
 
 function computeStudentStats(doc: AcademicDocumentEntity) {
@@ -72,20 +117,76 @@ function computeStudentStats(doc: AcademicDocumentEntity) {
       roundingPolicy: doc.rounding_policy,
       specialStatus: stu.specialStatus,
     });
-    const avgTrait =
-      stu.traitsScores.length > 0
-        ? Math.round(stu.traitsScores.reduce((a, b) => a + b, 0) / stu.traitsScores.length)
-        : 3;
+    const traitInfo = summarize8Traits(stu.traitsScores);
     return {
       ...stu,
       attPct,
       totalScore,
       grade,
-      traitSummaryLevel: avgTrait,
-      traitSummaryTh: formatQualityLevelTh(avgTrait),
+      traitScores8: traitInfo.scores,
+      traitRatioText: traitInfo.ratioText,
+      traitSummaryLevel: traitInfo.level,
+      traitSummaryTh: traitInfo.labelTh,
       rtwSummaryTh: formatQualityLevelTh(stu.rtwLevel),
     };
   });
+}
+
+function computeClassStats(rows: ReturnType<typeof computeStudentStats>) {
+  const scores = rows.map((r) => r.totalScore);
+  const count = scores.length;
+  const mean = count ? scores.reduce((a, b) => a + b, 0) / count : 0;
+  const meanRounded1 = Number(mean.toFixed(1));
+  const max = count ? Math.max(...scores) : 0;
+  const min = count ? Math.min(...scores) : 0;
+  const variance = count ? scores.reduce((s, v) => s + Math.pow(v - mean, 2), 0) / count : 0;
+  const sd = Math.sqrt(variance);
+
+  // Standard competition ranking (tied totalScore shares identical rank)
+  const sorted = [...rows].sort((a, b) => b.totalScore - a.totalScore || a.no - b.no);
+  let lastScore: number | null = null;
+  let lastRank = 0;
+  const ranked = sorted.map((r, idx) => {
+    const rank = lastScore !== null && r.totalScore === lastScore ? lastRank : idx + 1;
+    lastScore = r.totalScore;
+    lastRank = rank;
+    const diff = Number((r.totalScore - meanRounded1).toFixed(1));
+    return { ...r, rank, diff };
+  });
+
+  return {
+    count,
+    mean,
+    meanText: meanRounded1.toFixed(1),
+    max,
+    min,
+    sdText: sd.toFixed(2),
+    ranked,
+  };
+}
+
+function formatDiffBadgeRanking(diff: number): string {
+  if (diff > 0) return `สูงกว่า +${diff.toFixed(1)}`;
+  if (diff < 0) return `ต่ำกว่า ${diff.toFixed(1)}`;
+  return 'เท่าค่าเฉลี่ย 0.0';
+}
+
+function formatDiffLineIndividual(score: number, meanText: string): string {
+  const meanVal = Number(meanText);
+  const diff = Number((score - meanVal).toFixed(1));
+  if (diff > 0) {
+    return `คะแนนเฉลี่ยของห้อง ${meanText} — นักเรียนสูงกว่าค่าเฉลี่ย ${Math.abs(diff).toFixed(1)} คะแนน`;
+  }
+  if (diff < 0) {
+    return `คะแนนเฉลี่ยของห้อง ${meanText} — นักเรียนต่ำกว่าค่าเฉลี่ย ${Math.abs(diff).toFixed(1)} คะแนน`;
+  }
+  return `คะแนนเฉลี่ยของห้อง ${meanText} — นักเรียนได้คะแนนเท่าค่าเฉลี่ยของห้อง`;
+}
+
+function formatRoundingPolicyNote(policy: string): string {
+  return policy === 'ROUND_HALF_UP'
+    ? 'ปัดคะแนนรวมครึ่งขึ้นเป็นจำนวนเต็มก่อนเทียบเกณฑ์ (เช่น 79.5 → 80 = ระดับ 4) — ตามที่สถานศึกษากำหนด'
+    : 'ไม่ปัดคะแนนรวมก่อนตัดสินระดับผล (เช่น 79.5 = ระดับ 3.5) — ตามที่สถานศึกษากำหนด';
 }
 
 function groupSessionsByMonth(doc: AcademicDocumentEntity) {
@@ -129,39 +230,50 @@ function groupSessionsByMonth(doc: AcademicDocumentEntity) {
 }
 
 /**
- * Generates exact A4 page-locked HTML matching Ban Hat Khet School's official ปพ.5 report.
- * Works seamlessly for:
- *  - Microsoft Word & Google Docs (.doc with Word XML headers)
- *  - Browser OS Print Spooler & Save-as-PDF (exact @page A4 size, zero page shift!)
+ * Generates exact A4 page-locked HTML matching Ban Hat Khet School's official ปพ.5 reports:
+ *  - FULL_PP5: เล่ม ปพ.5 เต็มรูปแบบ (A4 แนวนอน — ปก, คำชี้แจง, ๑.๑ มีค่าเฉลี่ยห้อง, ๒. เวลาเรียน ✓/ป/ล/ข/ส + สรุปรายเดือน 4 ช่อง, ๓. คะแนน, ๔. คุณลักษณะฯ มีจำนวนข้อ 3/2/1/0, ๕-๖ สรุปและอนุมัติ)
+ *  - RANKING: แบบสรุปคะแนนรายชั้น เอกสารประกอบ ปพ.5 (A4 แนวตั้ง — ตรงตามไฟล์แนบ 7 คอลัมน์ + เทียบค่าเฉลี่ยห้อง + 3 ช่องลงนาม)
+ *  - INDIVIDUAL_PP6: ใบแจ้งผลการเรียนรายบุคคล เอกสารประกอบ ปพ.5 (A4 แนวตั้ง — การ์ดขอบประตัดแจกผู้ปกครอง 3 ใบ/หน้า + เทียบค่าเฉลี่ยห้อง)
+ *  - TRAITS_SUMMARY: แบบสรุปคุณลักษณะฯ 8 ข้อ (จำนวนข้อ 3/2/1/0) อ่านคิดเขียน สมรรถนะ 5 ด้าน & สถิติผลการเรียน (A4 แนวนอน)
  */
 export function buildPp5A4HtmlDocument(
   doc: AcademicDocumentEntity,
   mode: Pp5ExportMode = 'FULL_PP5',
   options?: { forWord?: boolean; logoUrl?: string }
 ): string {
-  const isLandscape = mode === 'FULL_PP5';
+  const isLandscape = mode === 'FULL_PP5' || mode === 'TRAITS_SUMMARY';
+  const orientation = isLandscape ? 'landscape' : 'portrait';
   const rows = computeStudentStats(doc);
+  const classStats = computeClassStats(rows);
   const monthlyGroups = groupSessionsByMonth(doc);
-  const indTotalMax = doc.indicators.reduce((s, i) => s + (i.maxScore || 0), 0) || doc.score_ratio.formative;
+  const indTotalMax =
+    doc.indicators.reduce((s, i) => s + (i.maxScore || 0), 0) || doc.score_ratio.formative;
   const passHours = Math.ceil((doc.total_hours || 20) * 0.8);
 
-  const gradeBuckets = ['4', '3.5', '3', '2.5', '2', '1.5', '1', '0', 'ร', 'มส', 'มผ'];
-  const gradeCounts: Record<string, number> = Object.fromEntries(gradeBuckets.map((g) => [g, 0]));
+  const gradeCounts: Record<string, number> = Object.fromEntries(GRADE_BUCKETS.map((g) => [g, 0]));
   for (const r of rows) {
     if (gradeCounts[r.grade] !== undefined) gradeCounts[r.grade] += 1;
   }
+
+  // Per-indicator class average (1 decimal place, exact match to uploaded .xls)
+  const indicatorAverages = doc.indicators.map((ind) => {
+    if (rows.length === 0) return '0.0';
+    const sum = rows.reduce((acc, r) => acc + Number(r.indicatorScores?.[ind.id] || 0), 0);
+    return (sum / rows.length).toFixed(1);
+  });
 
   const wordNs = options?.forWord
     ? 'xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"'
     : '';
 
   const pageSizeCss = isLandscape
-    ? '@page { size: A4 landscape; margin: 12mm 12mm; } @page WordSection1 { size: 841.9pt 595.3pt; mso-page-orientation: landscape; margin: 1.2cm 1.2cm; }'
-    : '@page { size: A4 portrait; margin: 12mm 14mm; } @page WordSection1 { size: 595.3pt 841.9pt; mso-page-orientation: portrait; margin: 1.2cm 1.4cm; }';
+    ? '@page { size: A4 landscape; margin: 12mm 12mm; } @page WordSection1 { size: 841.9pt 595.3pt; mso-page-orientation: landscape; margin: 1.4cm 1.2cm; }'
+    : '@page { size: A4 portrait; margin: 12mm 13mm; } @page WordSection1 { size: 595.3pt 841.9pt; mso-page-orientation: portrait; margin: 1.2cm 1.3cm; }';
 
+  // Exact A4 dimensions so html2canvas -> jsPDF produces 1:1 zero-distortion A4 PDF pages
   const sheetDims = isLandscape
-    ? 'width: 273mm; min-height: 185mm;'
-    : 'width: 182mm; min-height: 271mm;';
+    ? 'width: 297mm; min-height: 210mm;'
+    : 'width: 210mm; min-height: 297mm;';
 
   const styles = `
     <style>
@@ -175,12 +287,16 @@ export function buildPp5A4HtmlDocument(
         line-height: 1.38;
         color: #111;
         margin: 0;
-        padding: ${options?.forWord ? '0' : '12px'};
+        padding: ${options?.forWord ? '0' : '14px'};
         background: ${options?.forWord ? '#fff' : '#e2e8f0'};
       }
       .a4-page {
         background: #fff;
-        ${options?.forWord ? 'width: 100%;' : `${sheetDims} margin: 0 auto 14px auto; padding: 10mm 11mm; box-shadow: 0 4px 18px rgba(15,23,42,0.14);`}
+        ${
+          options?.forWord
+            ? 'width: 100%;'
+            : `${sheetDims} margin: 0 auto 16px auto; padding: 11mm 12mm; box-shadow: 0 6px 22px rgba(15,23,42,0.16); border-radius: 2px;`
+        }
         page-break-after: always;
         break-after: page;
         position: relative;
@@ -191,27 +307,29 @@ export function buildPp5A4HtmlDocument(
       }
       .pagebreak { page-break-before: always; break-before: page; }
       p { margin: 0 0 3.5pt; }
-      h2 { font-size: 14.5pt; font-weight: bold; margin: 4pt 0 5pt; }
+      h2 { font-size: 14.5pt; font-weight: bold; margin: 5pt 0 5pt; }
       .c { text-align: center; }
       .r { text-align: right; }
       .b { font-weight: bold; }
       .small { font-size: 12pt; }
       .tiny { font-size: 10.5pt; }
       table { border-collapse: collapse; width: 100%; table-layout: auto; }
-      th, td { border: 0.85pt solid #222; padding: 2.2pt 4pt; font-size: 11.5pt; vertical-align: middle; }
+      th, td { border: 0.85pt solid #333; padding: 2.2pt 4pt; font-size: 11.5pt; vertical-align: middle; }
       th { background: #efefef; text-align: center; font-weight: bold; }
+      .c5s th, .c5s td { font-size: 10.5pt; padding: 1.8pt 2.6pt; }
+      .c5t th, .c5t td { font-size: 9.5pt; padding: 1.4pt 2pt; }
       tr { page-break-inside: avoid; break-inside: avoid; }
       .noline, .noline td { border: none !important; padding: 2pt 4pt; }
       .cover-box {
         border: 2.4pt double #222;
         padding: 18pt 26pt;
         text-align: center;
-        ${options?.forWord ? '' : 'min-height: 165mm; display: flex; flex-direction: column; justify-content: space-between;'}
+        ${options?.forWord ? '' : 'min-height: 184mm; display: flex; flex-direction: column; justify-content: space-between;'}
       }
       .logo-box {
         border: 1.1pt dashed #888;
-        width: 84pt;
-        height: 84pt;
+        width: 82pt;
+        height: 82pt;
         margin: 4pt auto 8pt;
         display: flex;
         align-items: center;
@@ -219,13 +337,15 @@ export function buildPp5A4HtmlDocument(
         font-size: 10pt;
         color: #666;
       }
-      .pp6-card {
-        border: 1.5pt solid #222;
-        padding: 12pt 16pt;
+      .slip-card {
+        border: 1.2pt dashed #555;
+        padding: 8pt 12pt;
         margin-bottom: 10pt;
         page-break-inside: avoid;
         break-inside: avoid;
       }
+      .diff-up { color: #047857; font-weight: 600; }
+      .diff-down { color: #b91c1c; font-weight: 600; }
       @media print {
         body { background: #fff !important; padding: 0 !important; margin: 0 !important; }
         .a4-page {
@@ -234,6 +354,7 @@ export function buildPp5A4HtmlDocument(
           margin: 0 !important;
           padding: 0 !important;
           box-shadow: none !important;
+          border-radius: 0 !important;
         }
       }
     </style>
@@ -242,145 +363,294 @@ export function buildPp5A4HtmlDocument(
   const wrapPage = (innerHtml: string, idx: number) =>
     options?.forWord
       ? `${idx > 0 ? '<div class="pagebreak"></div>' : ''}${innerHtml}`
-      : `<section class="a4-page">${innerHtml}</section>`;
+      : `<section class="a4-page" data-orientation="${orientation}" data-page-index="${idx + 1}">${innerHtml}</section>`;
+
+  const legalFooterHtml = `
+    <p class="tiny" style="margin-top:10pt;color:#555;">${OBEC_LEGAL_DISCLAIMER}</p>
+    <p class="tiny" style="margin-top:3pt;color:#666;">สร้างด้วยระบบศูนย์เอกสารประเมินผล ปพ./อบ. · KRUPOCK.COM โรงเรียนบ้านหาดเค็ด — โปรดตรวจทานกับระเบียบการวัดและประเมินผลของสถานศึกษาก่อนใช้จริง</p>
+  `;
 
   const pages: string[] = [];
 
   if (mode === 'RANKING') {
-    const ranked = [...rows].sort((a, b) => b.totalScore - a.totalScore || a.no - b.no);
-    const scores = ranked.map((r) => r.totalScore);
-    const avg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2) : '0.00';
-    const maxS = scores.length ? Math.max(...scores) : 0;
-    const minS = scores.length ? Math.min(...scores) : 0;
-    const variance = scores.length
-      ? scores.reduce((s, v) => s + Math.pow(v - Number(avg), 2), 0) / scores.length
-      : 0;
-    const sd = Math.sqrt(variance).toFixed(2);
+    // =========================================================================
+    // MODE: RANKING — แบบสรุปคะแนนรายชั้น (เอกสารประกอบ ปพ.5)
+    // Verbatim match to uploaded แบบสรุปคะแนนรายชั้น .doc
+    // =========================================================================
+    const rowsPerPage = 24;
+    const totalChunks = Math.max(1, Math.ceil(classStats.ranked.length / rowsPerPage));
+
+    for (let c = 0; c < totalChunks; c += 1) {
+      const slice = classStats.ranked.slice(c * rowsPerPage, (c + 1) * rowsPerPage);
+      const isFirst = c === 0;
+      const isLast = c === totalChunks - 1;
+
+      pages.push(`
+        ${
+          isFirst
+            ? `
+          <p class="c b" style="font-size:17pt;">แบบสรุปคะแนนรายชั้น</p>
+          <p class="c" style="font-size:13pt;">(เอกสารประกอบ ปพ.5)</p>
+          <p class="c">${esc(doc.school_name)} สำนักงานเขตพื้นที่การศึกษา/สังกัด ${esc(doc.affiliation)}</p>
+          <p class="c">รายวิชา ${esc(doc.subject_name)} (${esc(doc.subject_code)}) ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)} ภาคเรียนที่ ${esc(doc.semester)} ปีการศึกษา ${esc(doc.academic_year)} · ครูผู้สอน ${esc(doc.teacher_name)}</p>
+          <h2>ตารางสรุปคะแนนเรียงตามอันดับ (${classStats.count} คน · คะแนนเฉลี่ยห้อง ${classStats.meanText} · สูงสุด ${classStats.max} · ต่ำสุด ${classStats.min})</h2>
+        `
+            : `<p class="small b">แบบสรุปคะแนนรายชั้น (ต่อ — หน้า ${c + 1}/${totalChunks}) · รายวิชา ${esc(doc.subject_name)} ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)}</p>`
+        }
+        <table>
+          <thead>
+            <tr>
+              <th style="width:8%;">อันดับ</th>
+              <th style="width:7%;">เลขที่</th>
+              <th style="width:13%;">เลขประจำตัว</th>
+              <th>ชื่อ - สกุล</th>
+              <th style="width:12%;">คะแนน (100)</th>
+              <th style="width:10%;">ผลการเรียน</th>
+              <th style="width:16%;">เทียบค่าเฉลี่ยห้อง</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${slice
+              .map(
+                (r) => `
+              <tr>
+                <td class="c b">${r.rank}</td>
+                <td class="c">${r.no}</td>
+                <td class="c">${esc(r.studentCode || '-')}</td>
+                <td>${esc(r.fullName)}</td>
+                <td class="c b">${r.totalScore}</td>
+                <td class="c b">${esc(r.grade)}</td>
+                <td class="c small ${r.diff > 0 ? 'diff-up' : r.diff < 0 ? 'diff-down' : ''}">${formatDiffBadgeRanking(r.diff)}</td>
+              </tr>
+            `
+              )
+              .join('')}
+          </tbody>
+        </table>
+        ${
+          isLast
+            ? `
+          <p class="tiny" style="margin-top:6pt;">อันดับจัดจากคะแนนรวมที่กรอกจริง · คะแนนเท่ากันได้อันดับเดียวกัน · ใช้ประกอบการพัฒนาผู้เรียน ไม่ควรใช้เปรียบเทียบเชิงตัดสิน · ส่วนเบี่ยงเบนมาตรฐาน (S.D.) = ${classStats.sdText}</p>
+          <p class="tiny" style="color:#444;">${formatRoundingPolicyNote(doc.rounding_policy)}</p>
+          <table class="noline" style="margin-top:18pt;">
+            <tr style="page-break-inside:avoid;">
+              <td style="width:33%;text-align:center;font-size:12.5pt;vertical-align:top;">
+                ลงชื่อ ...................................<br/>
+                (${esc(doc.teacher_name || '...................................')})<br/>
+                ครูประจำวิชา
+              </td>
+              <td style="width:33%;text-align:center;font-size:12.5pt;vertical-align:top;">
+                ลงชื่อ ...................................<br/>
+                (${esc(doc.head_dept_name || '...................................')})<br/>
+                หัวหน้าฝ่ายวิชาการ
+              </td>
+              <td style="width:33%;text-align:center;font-size:12.5pt;vertical-align:top;">
+                ลงชื่อ ...................................<br/>
+                (${esc(doc.director_name || '...................................')})<br/>
+                ผู้อำนวยการโรงเรียน
+              </td>
+            </tr>
+          </table>
+          ${legalFooterHtml}
+        `
+            : ''
+        }
+      `);
+    }
+  } else if (mode === 'INDIVIDUAL_PP6') {
+    // =========================================================================
+    // MODE: INDIVIDUAL_PP6 — ใบแจ้งผลการเรียนรายบุคคล (เอกสารประกอบ ปพ.5)
+    // Verbatim match to uploaded ใบแจ้งผลการเรียนรายบุคคล .doc (3 dashed cut-out slips / A4 Portrait)
+    // =========================================================================
+    const cardsPerPage = 3;
+    const totalPages = Math.max(1, Math.ceil(rows.length / cardsPerPage));
+
+    for (let p = 0; p < totalPages; p += 1) {
+      const slice = rows.slice(p * cardsPerPage, (p + 1) * cardsPerPage);
+      const isFirst = p === 0;
+      const isLast = p === totalPages - 1;
+
+      const cardsHtml = slice
+        .map(
+          (r) => `
+          <div class="slip-card">
+            <p class="c b" style="font-size:14pt;">ใบแจ้งผลการเรียน — ${esc(doc.subject_name)} ภาคเรียนที่ ${esc(doc.semester)}/${esc(doc.academic_year)}</p>
+            <p class="small c">${esc(doc.school_name)}</p>
+            <p style="margin-top:4pt;">นักเรียน <b>${esc(r.fullName)}</b> เลขที่ ${r.no} ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)}${r.studentCode ? ` · เลขประจำตัว ${esc(r.studentCode)}` : ''}</p>
+            <table class="small" style="margin:4pt 0 5pt;">
+              <thead>
+                <tr>
+                  <th>เวลาเรียน</th>
+                  <th>ระหว่างเรียน (${doc.score_ratio.formative})</th>
+                  <th>กลางภาค (${doc.score_ratio.midterm})</th>
+                  <th>ปลายภาค (${doc.score_ratio.final})</th>
+                  <th>รวม (100)</th>
+                  <th>ผลการเรียน</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="c">${r.attendedHours} ชม. (${r.attPct}%)</td>
+                  <td class="c">${r.formativeScore}</td>
+                  <td class="c">${r.midtermScore}</td>
+                  <td class="c">${r.finalScore}</td>
+                  <td class="c b" style="font-size:14pt;">${r.totalScore}</td>
+                  <td class="c b" style="font-size:14pt;">${esc(r.grade)}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="small">${formatDiffLineIndividual(r.totalScore, classStats.meanText)}</p>
+            <p class="small" style="margin-top:6pt;">ลงชื่อครูประจำวิชา ...................................... &nbsp;&nbsp; ลงชื่อผู้ปกครอง (รับทราบ) ......................................</p>
+          </div>
+        `
+        )
+        .join('');
+
+      pages.push(`
+        ${
+          isFirst
+            ? `
+          <p class="c b" style="font-size:17pt;">ใบแจ้งผลการเรียนรายบุคคล</p>
+          <p class="c" style="font-size:13pt;">(เอกสารประกอบ ปพ.5)</p>
+          <p class="c small" style="margin-bottom:8pt;">${esc(doc.school_name)} สำนักงานเขตพื้นที่การศึกษา/สังกัด ${esc(doc.affiliation)}</p>
+        `
+            : ''
+        }
+        ${cardsHtml}
+        ${isLast ? legalFooterHtml : ''}
+      `);
+    }
+  } else if (mode === 'TRAITS_SUMMARY') {
+    // =========================================================================
+    // MODE: TRAITS_SUMMARY — คุณลักษณะฯ 8 ข้อ (จำนวนข้อ 3/2/1/0) อ่านคิดฯ & สถิติ
+    // =========================================================================
+    const traitDist = { 3: 0, 2: 0, 1: 0, 0: 0 } as Record<number, number>;
+    const rtwDist = { 3: 0, 2: 0, 1: 0, 0: 0 } as Record<number, number>;
+    for (const r of rows) {
+      traitDist[r.traitSummaryLevel] = (traitDist[r.traitSummaryLevel] || 0) + 1;
+      rtwDist[r.rtwLevel] = (rtwDist[r.rtwLevel] || 0) + 1;
+    }
 
     pages.push(`
-      <p class="c b" style="font-size:17pt;">แบบสรุปคะแนนผลการเรียนรายชั้น (เรียงลำดับคะแนนสูงสุด – ต่ำสุด)</p>
-      <p class="c" style="font-size:13.5pt;">${esc(doc.school_name)} · ${esc(doc.affiliation)}</p>
-      <p class="c small">รายวิชา <b>${esc(doc.subject_name)}</b> (${esc(doc.subject_code)}) · ชั้น <b>${esc(doc.grade_level)}/${esc(doc.room_number)}</b> · ภาคเรียนที่ ${esc(doc.semester)} ปีการศึกษา ${esc(doc.academic_year)} · ครูผู้สอน ${esc(doc.teacher_name)}</p>
-      <table style="margin-top:8pt;">
+      <p class="c b" style="font-size:16.5pt;">แบบสรุปผลการประเมินคุณลักษณะอันพึงประสงค์ 8 ข้อ และการอ่าน คิดวิเคราะห์ และเขียน</p>
+      <p class="c small">${esc(doc.school_name)} · สังกัด ${esc(doc.affiliation)} · รายวิชา ${esc(doc.subject_name)} (${esc(doc.subject_code)}) ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)} ภาคเรียนที่ ${esc(doc.semester)}/${esc(doc.academic_year)}</p>
+      <p class="tiny c" style="margin-bottom:6pt;">${OBEC_8_TRAITS_LABELS.join(' · ')} · (3 ดีเยี่ยม · 2 ดี · 1 ผ่าน · 0 ไม่ผ่าน)</p>
+      <table class="c5s">
         <thead>
           <tr>
-            <th style="width:45pt;">อันดับ</th>
-            <th style="width:40pt;">เลขที่</th>
-            <th style="width:65pt;">เลขประจำตัว</th>
+            <th style="width:30pt;">เลขที่</th>
             <th>ชื่อ - สกุล</th>
-            <th style="width:45pt;">เวลา (%)</th>
-            <th style="width:45pt;">เก็บ (${doc.score_ratio.formative})</th>
-            <th style="width:45pt;">กลาง (${doc.score_ratio.midterm})</th>
-            <th style="width:45pt;">ปลาย (${doc.score_ratio.final})</th>
-            <th style="width:50pt;">รวม (100)</th>
-            <th style="width:45pt;">เกรด</th>
+            ${Array.from({ length: 8 }, (_, idx) => `<th style="width:32pt;">ข้อ ${idx + 1}</th>`).join('')}
+            <th style="width:68pt;">จำนวนข้อ 3/2/1/0</th>
+            <th style="width:64pt;">สรุปคุณลักษณะฯ</th>
+            <th style="width:60pt;">อ่านคิดฯ</th>
           </tr>
         </thead>
         <tbody>
-          ${ranked
+          ${rows
             .map(
-              (r, idx) => `
+              (r) => `
             <tr>
-              <td class="c b">${idx + 1}</td>
               <td class="c">${r.no}</td>
-              <td class="c">${esc(r.studentCode || '-')}</td>
               <td>${esc(r.fullName)}</td>
-              <td class="c">${r.attPct}%</td>
-              <td class="c">${r.formativeScore}</td>
-              <td class="c">${r.midtermScore}</td>
-              <td class="c">${r.finalScore}</td>
-              <td class="c b">${r.totalScore}</td>
-              <td class="c b">${esc(r.grade)}</td>
+              ${r.traitScores8.map((v) => `<td class="c">${v}</td>`).join('')}
+              <td class="c">${r.traitRatioText}</td>
+              <td class="c b">${esc(r.traitSummaryTh)}</td>
+              <td class="c b">${esc(r.rtwSummaryTh)}</td>
             </tr>
           `
             )
             .join('')}
         </tbody>
       </table>
-      <table style="margin-top:10pt;">
+      <table style="margin-top:8pt;" class="c5s">
         <tr>
-          <th style="width:25%;">จำนวนนักเรียนทั้งหมด</th>
-          <th style="width:25%;">คะแนนเฉลี่ย (Mean)</th>
-          <th style="width:25%;">ส่วนเบี่ยงเบนมาตรฐาน (S.D.)</th>
-          <th style="width:25%;">คะแนนสูงสุด / ต่ำสุด</th>
+          <th style="width:32%;">สรุปผลการประเมินรวมระดับชั้น (${rows.length} คน)</th>
+          <th>ดีเยี่ยม (3)</th>
+          <th>ดี (2)</th>
+          <th>ผ่าน (1)</th>
+          <th>ไม่ผ่าน (0)</th>
         </tr>
         <tr>
-          <td class="c b">${ranked.length} คน</td>
-          <td class="c b">${avg} คะแนน</td>
-          <td class="c b">${sd}</td>
-          <td class="c b">${maxS} / ${minS} คะแนน</td>
+          <td class="b">คุณลักษณะอันพึงประสงค์ 8 ข้อ</td>
+          <td class="c b">${traitDist[3]} คน</td>
+          <td class="c">${traitDist[2]} คน</td>
+          <td class="c">${traitDist[1]} คน</td>
+          <td class="c">${traitDist[0]} คน</td>
         </tr>
-      </table>
-      <table class="noline" style="margin-top:24pt;">
         <tr>
-          <td class="c" style="width:50%;">ลงชื่อ ....................................................<br>(${esc(doc.teacher_name || '....................................................')})<br>ครูประจำวิชา</td>
-          <td class="c" style="width:50%;">ลงชื่อ ....................................................<br>(${esc(doc.director_name || '....................................................')})<br>ผู้อำนวยการ${esc(doc.school_name)}</td>
+          <td class="b">การอ่าน คิดวิเคราะห์ และเขียน</td>
+          <td class="c b">${rtwDist[3]} คน</td>
+          <td class="c">${rtwDist[2]} คน</td>
+          <td class="c">${rtwDist[1]} คน</td>
+          <td class="c">${rtwDist[0]} คน</td>
         </tr>
       </table>
     `);
-  } else if (mode === 'INDIVIDUAL_PP6') {
-    // 2 individual cut-ready student cards per A4 Portrait page — locked cleanly!
-    for (let i = 0; i < rows.length; i += 2) {
-      const pair = rows.slice(i, i + 2);
-      const htmlPair = pair
-        .map(
-          (r) => `
-        <div class="pp6-card">
-          <p class="c b" style="font-size:15.5pt;">ใบแจ้งผลการเรียนรายบุคคล (ปพ.6) · ${esc(doc.school_name)}</p>
-          <p class="c tiny">${esc(doc.affiliation)} · ภาคเรียนที่ ${esc(doc.semester)} ปีการศึกษา ${esc(doc.academic_year)}</p>
-          <table class="noline" style="margin:6pt 0 4pt;">
+
+    const totalStudents = rows.length || 1;
+    pages.push(`
+      <h2>สรุปสถิติผลการเรียนรายวิชา (${esc(doc.subject_name)} · ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)})</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ผลการเรียน</th>
+            ${GRADE_BUCKETS.map((g) => `<th style="width:42pt;">${g}</th>`).join('')}
+            <th style="width:52pt;">รวม</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="c b">จำนวน (คน)</td>
+            ${GRADE_BUCKETS.map((g) => `<td class="c b">${gradeCounts[g]}</td>`).join('')}
+            <td class="c b">${rows.length}</td>
+          </tr>
+          <tr>
+            <td class="c b">ร้อยละ</td>
+            ${GRADE_BUCKETS.map((g) => `<td class="c">${Math.round((gradeCounts[g] / totalStudents) * 1000) / 10}</td>`).join('')}
+            <td class="c b">100</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="tiny" style="margin-top:5pt;">เกณฑ์ 8 ระดับ: 4 (80-100) · 3.5 (75-79) · 3 (70-74) · 2.5 (65-69) · 2 (60-64) · 1.5 (55-59) · 1 (50-54) · 0 (0-49) · ร = รอการตัดสิน · มส = เวลาเรียนไม่ถึงร้อยละ 80</p>
+      <p class="tiny">${formatRoundingPolicyNote(doc.rounding_policy)}</p>
+
+      <h2 style="margin-top:10pt;">ผลการประเมินสมรรถนะสำคัญของผู้เรียน 5 ด้าน</h2>
+      <table class="c5s">
+        <thead>
+          <tr><th style="width:36pt;">ที่</th><th>สมรรถนะสำคัญของผู้เรียน</th><th style="width:65pt;">ดีเยี่ยม</th><th style="width:65pt;">ดี</th><th style="width:65pt;">พอใช้</th><th style="width:65pt;">ปรับปรุง</th></tr>
+        </thead>
+        <tbody>
+          ${OBEC_5_COMPETENCIES_LABELS.map(
+            (lbl, idx) => `
             <tr>
-              <td><b>ชื่อ - สกุล:</b> ${esc(r.fullName)}</td>
-              <td><b>ชั้น:</b> ${esc(doc.grade_level)}/${esc(doc.room_number)} · <b>เลขที่:</b> ${r.no} · <b>รหัส:</b> ${esc(r.studentCode || '-')}</td>
+              <td class="c">${idx + 1}</td>
+              <td>${esc(lbl)}</td>
+              <td class="c"></td>
+              <td class="c"></td>
+              <td class="c"></td>
+              <td class="c"></td>
             </tr>
-            <tr>
-              <td><b>รายวิชา:</b> ${esc(doc.subject_name)} (${esc(doc.subject_code)})</td>
-              <td><b>หน่วยกิต:</b> ${doc.credits} · <b>เวลาเรียน:</b> ${r.attendedHours}/${doc.total_hours} ชม. (${r.attPct}%)</td>
-            </tr>
-          </table>
-          <table>
-            <thead>
-              <tr>
-                <th>ระหว่างเรียน (${doc.score_ratio.formative})</th>
-                <th>กลางภาค (${doc.score_ratio.midterm})</th>
-                <th>ปลายภาค (${doc.score_ratio.final})</th>
-                <th>คะแนนรวม (100)</th>
-                <th>ระดับผลการเรียน</th>
-                <th>คุณลักษณะอันพึงประสงค์</th>
-                <th>การอ่าน คิดวิเคราะห์ เขียน</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td class="c">${r.formativeScore}</td>
-                <td class="c">${r.midtermScore}</td>
-                <td class="c">${r.finalScore}</td>
-                <td class="c b">${r.totalScore}</td>
-                <td class="c b" style="font-size:14pt;">${esc(r.grade)}</td>
-                <td class="c b">${esc(r.traitSummaryTh)} (${r.traitSummaryLevel})</td>
-                <td class="c b">${esc(r.rtwSummaryTh)} (${r.rtwLevel})</td>
-              </tr>
-            </tbody>
-          </table>
-          <p class="small" style="margin-top:6pt;"><b>ความเห็นครูผู้สอน:</b> ${esc(r.note || 'ตั้งใจเรียนและมีพัฒนาการที่ดี ขอให้รักษาความสม่ำเสมอในการเรียนรู้ต่อไป')}</p>
-          <table class="noline" style="margin-top:10pt;">
-            <tr>
-              <td class="c small" style="width:50%;">ลงชื่อ ....................................... ครูประจำวิชา<br>(${esc(doc.teacher_name)})</td>
-              <td class="c small" style="width:50%;">ลงชื่อ ....................................... ผู้ปกครองรับทราบ<br>(.......................................)</td>
-            </tr>
-          </table>
-        </div>
-      `
-        )
-        .join('');
-      pages.push(htmlPair);
-    }
+          `
+          ).join('')}
+        </tbody>
+      </table>
+
+      <table class="noline" style="margin-top:16pt;">
+        <tr>
+          <td class="c" style="width:33%;">ลงชื่อ ...................................<br/>(${esc(doc.teacher_name || '...................................')})<br/>ครูประจำวิชา</td>
+          <td class="c" style="width:33%;">ลงชื่อ ...................................<br/>(${esc(doc.head_dept_name || '...................................')})<br/>หัวหน้าฝ่ายวิชาการ</td>
+          <td class="c" style="width:33%;">ลงชื่อ ...................................<br/>(${esc(doc.director_name || '...................................')})<br/>ผู้อำนวยการโรงเรียน</td>
+        </tr>
+      </table>
+      ${legalFooterHtml}
+    `);
   } else {
     // =========================================================================
-    // FULL OFFICIAL ปพ.5 (Exact A4 Landscape Pages matching uploaded .doc!)
+    // MODE: FULL_PP5 — เล่ม ปพ.5 เต็มรูปแบบ (A4 แนวนอน ครบ 100% ตามต้นแบบ .doc + .xls!)
     // =========================================================================
 
-    // PAGE 1: Official Cover Page (ปก ปพ.5 ขอบคู่)
+    // PAGE 1: ปก ปพ.5 ขอบคู่
     pages.push(`
       <div class="cover-box">
         <div>
@@ -388,7 +658,7 @@ export function buildPp5A4HtmlDocument(
           <div class="logo-box">
             ${
               options?.logoUrl
-                ? `<img src="${esc(options.logoUrl)}" alt="โลโก้" style="max-width:78pt;max-height:78pt;object-fit:contain;" />`
+                ? `<img src="${esc(options.logoUrl)}" crossorigin="anonymous" alt="โลโก้" style="max-width:76pt;max-height:76pt;object-fit:contain;" />`
                 : 'ตราสถานศึกษา<br/>(ประทับ/วางโลโก้)'
             }
           </div>
@@ -403,8 +673,8 @@ export function buildPp5A4HtmlDocument(
           <p style="font-size:16pt;margin-top:14pt;" class="b">${esc(doc.school_name)}</p>
           <p style="font-size:13pt;">สำนักงานเขตพื้นที่การศึกษา/สังกัด ${esc(doc.affiliation)}</p>
         </div>
-        <p class="tiny" style="margin-top:14pt;text-align:left;color:#444;">
-          เอกสารหลักฐานการศึกษาที่สถานศึกษากำหนด ตามแนวปฏิบัติการวัดและประเมินผลการเรียนรู้ ตามหลักสูตรแกนกลางการศึกษาขั้นพื้นฐาน พุทธศักราช ๒๕๕๑ — สถานศึกษาออกแบบและปรับได้ตามบริบท · นโยบายปัดคะแนน: ${doc.rounding_policy === 'ROUND_HALF_UP' ? 'ปัดเศษตั้งแต่ 0.5 ขึ้น' : 'ไม่ปัดเศษ (79.5 = 3.5)'}
+        <p class="tiny" style="margin-top:12pt;text-align:left;color:#444;">
+          ${OBEC_LEGAL_DISCLAIMER} · ${formatRoundingPolicyNote(doc.rounding_policy)}
         </p>
       </div>
     `);
@@ -419,13 +689,25 @@ export function buildPp5A4HtmlDocument(
         <tr><td class="c b">ระดับผลการเรียน</td><td class="c b">4</td><td class="c b">3.5</td><td class="c b">3</td><td class="c b">2.5</td><td class="c b">2</td><td class="c b">1.5</td><td class="c b">1</td><td class="c b">0</td></tr>
         <tr><td class="c b">ความหมาย</td><td class="c">ดีเยี่ยม</td><td class="c">ดีมาก</td><td class="c">ดี</td><td class="c">ค่อนข้างดี</td><td class="c">ปานกลาง</td><td class="c">พอใช้</td><td class="c">ผ่านเกณฑ์ขั้นต่ำ</td><td class="c">ต่ำกว่าเกณฑ์</td></tr>
       </table>
-      <p class="small">๓. เงื่อนไขผลการเรียน: <b>ร</b> = รอการตัดสิน/ยังไม่สมบูรณ์ · <b>มส</b> = ไม่มีสิทธิ์เข้ารับการประเมินปลายภาค (เวลาเรียนไม่ถึงร้อยละ 80 ของเวลาเรียนเต็มรายภาค) · <b>มผ</b> = ไม่ผ่านกิจกรรมพัฒนาผู้เรียน</p>
-      <p class="small">๔. คุณลักษณะอันพึงประสงค์ 8 ข้อ และการอ่าน คิดวิเคราะห์ และเขียน ประเมินเป็น 4 ระดับ: <b>3</b> = ดีเยี่ยม · <b>2</b> = ดี · <b>1</b> = ผ่าน · <b>0</b> = ไม่ผ่าน</p>
-      <p class="small">๕. สมรรถนะสำคัญของผู้เรียน 5 ด้าน (สื่อสาร · คิด · แก้ปัญหา · ทักษะชีวิต · เทคโนโลยี) ประเมินตามแบบที่สถานศึกษากำหนด</p>
+      <p class="small">๓. สัญลักษณ์การบันทึกเวลาเรียน: <b>✓</b> = มาเรียน · <b>ป</b> = ลาป่วย · <b>ล</b> = ลากิจ · <b>ข</b> = ขาดเรียน · <b>ส</b> = มาสาย (นับเป็นเวลาเรียน) · เกณฑ์มีสิทธิ์สอบ ร้อยละ 80 ของเวลาเรียนเต็ม (${passHours}/${doc.total_hours} ชม.)</p>
+      <p class="small">๔. เงื่อนไขผลการเรียน: <b>ร</b> = รอการตัดสิน/ยังไม่สมบูรณ์ · <b>มส</b> = ไม่มีสิทธิ์เข้ารับการประเมินปลายภาค (เวลาเรียนไม่ถึงร้อยละ 80) · <b>มผ</b> = ไม่ผ่านกิจกรรมพัฒนาผู้เรียน</p>
+      <p class="small">๕. คุณลักษณะอันพึงประสงค์ 8 ข้อ และการอ่าน คิดวิเคราะห์ และเขียน ประเมินเป็น 4 ระดับ: <b>3</b> = ดีเยี่ยม · <b>2</b> = ดี · <b>1</b> = ผ่าน · <b>0</b> = ไม่ผ่าน</p>
       <p class="small">๖. เมื่อสิ้นภาคเรียน ครูผู้สอนเสนอผลการเรียนผ่านหัวหน้ากลุ่มสาระการเรียนรู้ และฝ่ายวิชาการ เพื่อเสนอผู้อำนวยการสถานศึกษาอนุมัติผลการเรียน</p>
     `);
 
-    // PAGE 3: ๑. ตัวชี้วัด & ๑.๑ แบบประเมินผลการเรียนรู้ตามตัวชี้วัดรายบุคคล
+    // PAGE 3: ๑. ตัวชี้วัด & ๑.๑ แบบประเมินตามตัวชี้วัดรายบุคคล (พร้อมแถว คะแนนเฉลี่ยของห้อง!)
+    const avgIndTotal =
+      rows.length > 0
+        ? (
+            rows.reduce(
+              (acc, r) =>
+                acc +
+                doc.indicators.reduce((s, ind) => s + Number(r.indicatorScores?.[ind.id] || 0), 0),
+              0
+            ) / rows.length
+          ).toFixed(1)
+        : '0.0';
+
     pages.push(`
       <p class="c b" style="font-size:15pt;">ปพ.5 · แบบบันทึกผลการเรียนประจำรายวิชา</p>
       <p class="c small">${esc(doc.school_name)} · สังกัด ${esc(doc.affiliation)}</p>
@@ -436,7 +718,7 @@ export function buildPp5A4HtmlDocument(
         สัดส่วน ${doc.score_ratio.formative}:${doc.score_ratio.midterm}:${doc.score_ratio.final} · ครูผู้สอน ${esc(doc.teacher_name)}
       </p>
       <h2>๑. ตัวชี้วัด/ผลการเรียนรู้ที่ใช้ประเมินในรายวิชานี้ (${doc.indicators.length} ตัวชี้วัด)</h2>
-      <table>
+      <table class="c5s">
         <thead>
           <tr><th style="width:36pt;">ที่</th><th>ตัวชี้วัด/ผลการเรียนรู้</th><th style="width:65pt;">คะแนนเต็ม</th></tr>
         </thead>
@@ -460,14 +742,14 @@ export function buildPp5A4HtmlDocument(
       </table>
 
       <h2 style="margin-top:8pt;">๑.๑ แบบประเมินผลการเรียนรู้ตามตัวชี้วัด/ผลการเรียนรู้ (รายบุคคล)</h2>
-      <table>
+      <table class="c5s">
         <thead>
           <tr>
-            <th rowspan="2" style="width:35pt;">เลขที่</th>
+            <th rowspan="2" style="width:34pt;">เลขที่</th>
             <th rowspan="2">ชื่อ - สกุล</th>
             <th colspan="${Math.max(1, doc.indicators.length)}">คะแนนประเมินตามตัวชี้วัดที่ (คะแนนเต็ม)</th>
-            <th rowspan="2" style="width:55pt;">รวม (${indTotalMax})</th>
-            <th rowspan="2" style="width:45pt;">ผล</th>
+            <th rowspan="2" style="width:52pt;">รวม (${indTotalMax})</th>
+            <th rowspan="2" style="width:40pt;">ผล</th>
           </tr>
           <tr>
             ${
@@ -486,7 +768,10 @@ export function buildPp5A4HtmlDocument(
                 (acc, ind) => acc + Number(r.indicatorScores?.[ind.id] || 0),
                 0
               );
-              const passed = indTotalMax > 0 ? (indSum / indTotalMax) * 100 >= (doc.score_ratio.passIndicatorPct || 50) : true;
+              const passed =
+                indTotalMax > 0
+                  ? (indSum / indTotalMax) * 100 >= (doc.score_ratio.passIndicatorPct || 50)
+                  : true;
               return `
                 <tr>
                   <td class="c">${r.no}</td>
@@ -504,23 +789,33 @@ export function buildPp5A4HtmlDocument(
               `;
             })
             .join('')}
+          <tr style="background:#f8fafc;">
+            <td colspan="2" class="b">คะแนนเฉลี่ยของห้อง</td>
+            ${
+              doc.indicators.length > 0
+                ? indicatorAverages.map((avg) => `<td class="c b">${avg}</td>`).join('')
+                : '<td class="c">-</td>'
+            }
+            <td class="c b">${avgIndTotal}</td>
+            <td class="c"></td>
+          </tr>
         </tbody>
       </table>
     `);
 
-    // PAGE 4+: ๒. บันทึกเวลาเรียนรายเดือน + สรุปเวลาเรียน
+    // PAGE 4+: ๒. บันทึกเวลาเรียนรายเดือน (ใช้สัญลักษณ์ ✓ ป ล ข ส) + สรุปเวลาเรียน 4 ช่อง/เดือน!
     if (monthlyGroups.length > 0) {
       for (const mg of monthlyGroups) {
         pages.push(`
           <h2>๒. บันทึกเวลาเรียน ประจำเดือน ${esc(mg.monthFull)} พ.ศ. ${mg.yearBe} · ${mg.totalHours} ชั่วโมง</h2>
-          <p class="tiny">รายวิชา ${esc(doc.subject_name)} (${esc(doc.subject_code)}) · ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)} · ภาคเรียนที่ ${esc(doc.semester)}/${esc(doc.academic_year)} · สัญลักษณ์: / = มา, ส = สาย, ป = ป่วย, ล = ลากิจ, ข = ขาด</p>
-          <table>
+          <p class="tiny">รายวิชา ${esc(doc.subject_name)} (${esc(doc.subject_code)}) · ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)} · ภาคเรียนที่ ${esc(doc.semester)}/${esc(doc.academic_year)} · (✓ มา · ป ลาป่วย · ล ลากิจ · ข ขาด · ส มาสาย นับเป็นเวลาเรียน)</p>
+          <table class="c5s">
             <thead>
               <tr>
-                <th rowspan="2" style="width:32pt;">เลขที่</th>
-                <th rowspan="2" style="width:55pt;">เลขประจำตัว</th>
+                <th rowspan="2" style="width:30pt;">เลขที่</th>
+                <th rowspan="2" style="width:52pt;">เลขประจำตัว</th>
                 <th rowspan="2">ชื่อ - สกุล</th>
-                <th colspan="${mg.sessions.length}">วันที่สอน</th>
+                <th colspan="${mg.sessions.length}">วันที่</th>
                 <th colspan="4">สรุปประจำเดือน</th>
               </tr>
               <tr>
@@ -530,7 +825,7 @@ export function buildPp5A4HtmlDocument(
                     return `<th style="width:28pt;">${dt.getDate()}<br/><span class="tiny">${THAI_DAYS_SHORT[dt.getDay()]}</span></th>`;
                   })
                   .join('')}
-                <th style="width:38pt;">มา(ชม.)</th>
+                <th style="width:42pt;">รวม (ชม.)</th>
                 <th style="width:28pt;">ป่วย</th>
                 <th style="width:28pt;">ลา</th>
                 <th style="width:28pt;">ขาด</th>
@@ -560,9 +855,9 @@ export function buildPp5A4HtmlDocument(
                       <td>${esc(r.fullName)}</td>
                       ${cells}
                       <td class="c b">${come}</td>
-                      <td class="c">${sick}</td>
-                      <td class="c">${personal}</td>
-                      <td class="c">${absent}</td>
+                      <td class="c">${sick || ''}</td>
+                      <td class="c">${personal || ''}</td>
+                      <td class="c">${absent || ''}</td>
                     </tr>
                   `;
                 })
@@ -572,18 +867,21 @@ export function buildPp5A4HtmlDocument(
         `);
       }
 
-      // Monthly Summary Table
+      // Monthly Summary Table with 4 sub-columns per month (มา/ป่วย/ลา/ขาด) verbatim like uploaded .xls!
       pages.push(`
-        <h2>สรุปเวลาเรียนตลอดภาคเรียน (เวลาเรียนเต็ม ${doc.total_hours} ชม. · เกณฑ์ร้อยละ 80 = ${passHours} ชม.)</h2>
-        <table>
+        <h2>สรุปเวลาเรียน (เต็ม ${doc.total_hours} ชม. · เกณฑ์ร้อยละ 80 = ${passHours} ชม.)</h2>
+        <table class="c5t">
           <thead>
             <tr>
-              <th style="width:35pt;">เลขที่</th>
-              <th>ชื่อ - สกุล</th>
-              ${monthlyGroups.map((mg) => `<th style="width:48pt;">${esc(mg.monthShort)} (${mg.totalHours})</th>`).join('')}
-              <th style="width:65pt;">รวมมาเรียน (ชม.)</th>
-              <th style="width:52pt;">ร้อยละ</th>
-              <th style="width:75pt;">สิทธิ์สอบ</th>
+              <th rowspan="2" style="width:26pt;">เลขที่</th>
+              <th rowspan="2">ชื่อ - สกุล</th>
+              ${monthlyGroups.map((mg) => `<th colspan="4">${esc(mg.monthShort)}</th>`).join('')}
+              <th rowspan="2" style="width:48pt;">รวมเวลามาเรียน (ชม.)</th>
+              <th rowspan="2" style="width:34pt;">ร้อยละ</th>
+              <th rowspan="2" style="width:52pt;">หมายเหตุ</th>
+            </tr>
+            <tr>
+              ${monthlyGroups.map(() => '<th>มา</th><th>ป่วย</th><th>ลา</th><th>ขาด</th>').join('')}
             </tr>
           </thead>
           <tbody>
@@ -592,11 +890,17 @@ export function buildPp5A4HtmlDocument(
                 const mCells = monthlyGroups
                   .map((mg) => {
                     let come = 0;
+                    let sick = 0;
+                    let personal = 0;
+                    let absent = 0;
                     for (const s of mg.sessions) {
                       const mk = s.marks[r.id] || 'PRESENT';
                       if (mk === 'PRESENT' || mk === 'LATE') come += s.hours || 1;
+                      else if (mk === 'SICK') sick += s.hours || 1;
+                      else if (mk === 'PERSONAL') personal += s.hours || 1;
+                      else if (mk === 'ABSENT') absent += s.hours || 1;
                     }
-                    return `<td class="c">${come}</td>`;
+                    return `<td class="c">${come || ''}</td><td class="c">${sick || ''}</td><td class="c">${personal || ''}</td><td class="c">${absent || ''}</td>`;
                   })
                   .join('');
                 return `
@@ -605,8 +909,8 @@ export function buildPp5A4HtmlDocument(
                     <td>${esc(r.fullName)}</td>
                     ${mCells}
                     <td class="c b">${r.attendedHours}</td>
-                    <td class="c b">${r.attPct}%</td>
-                    <td class="c b">${r.attPct >= 80 ? 'มีสิทธิ์สอบ' : 'มส (<80%)'}</td>
+                    <td class="c">${r.attPct}</td>
+                    <td class="c b">${r.attPct < 80 ? 'มส' : ''}</td>
                   </tr>
                 `;
               })
@@ -619,24 +923,24 @@ export function buildPp5A4HtmlDocument(
     // PAGE: ๓. บันทึกเวลาเรียนรวม คะแนน และผลการเรียน
     pages.push(`
       <h2>๓. บันทึกเวลาเรียนรวม คะแนน และผลการเรียน</h2>
-      <p class="tiny">รายวิชา ${esc(doc.subject_name)} (${esc(doc.subject_code)}) · ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)} · ภาคเรียนที่ ${esc(doc.semester)} ปีการศึกษา ${esc(doc.academic_year)}</p>
-      <table>
+      <p class="tiny">รายวิชา ${esc(doc.subject_name)} (${esc(doc.subject_code)}) · ชั้น ${esc(doc.grade_level)}/${esc(doc.room_number)} · ภาคเรียนที่ ${esc(doc.semester)} ปีการศึกษา ${esc(doc.academic_year)} · คะแนนเฉลี่ยห้อง ${classStats.meanText} (สูงสุด ${classStats.max} · ต่ำสุด ${classStats.min})</p>
+      <table class="c5s">
         <thead>
           <tr>
-            <th style="width:32pt;">เลขที่</th>
-            <th style="width:52pt;">เลขประจำตัว</th>
+            <th style="width:30pt;">เลขที่</th>
+            <th style="width:50pt;">เลขประจำตัว</th>
             <th>ชื่อ - สกุล</th>
-            <th style="width:48pt;">เวลาเรียน<br/>(${doc.total_hours} ชม.)</th>
-            <th style="width:40pt;">ร้อยละ</th>
-            <th style="width:50pt;">ระหว่างเรียน<br/>(${doc.score_ratio.formative})</th>
-            <th style="width:46pt;">กลางภาค<br/>(${doc.score_ratio.midterm})</th>
-            <th style="width:46pt;">ปลายภาค<br/>(${doc.score_ratio.final})</th>
-            <th style="width:48pt;">รวม<br/>(100)</th>
-            <th style="width:48pt;">ผลการเรียน</th>
-            <th style="width:45pt;">แก้ตัว 1</th>
-            <th style="width:45pt;">แก้ตัว 2</th>
-            <th style="width:48pt;">ผลหลังแก้ตัว</th>
-            <th style="width:65pt;">หมายเหตุ</th>
+            <th style="width:46pt;">เวลาเรียน<br/>(${doc.total_hours} ชม.)</th>
+            <th style="width:38pt;">ร้อยละ</th>
+            <th style="width:48pt;">ระหว่างเรียน<br/>(${doc.score_ratio.formative})</th>
+            <th style="width:44pt;">กลางภาค<br/>(${doc.score_ratio.midterm})</th>
+            <th style="width:44pt;">ปลายภาค<br/>(${doc.score_ratio.final})</th>
+            <th style="width:46pt;">รวม<br/>(100)</th>
+            <th style="width:46pt;">ผลการเรียน</th>
+            <th style="width:42pt;">แก้ตัว 1</th>
+            <th style="width:42pt;">แก้ตัว 2</th>
+            <th style="width:46pt;">ผลหลังแก้ตัว</th>
+            <th style="width:60pt;">หมายเหตุ</th>
           </tr>
         </thead>
         <tbody>
@@ -648,7 +952,7 @@ export function buildPp5A4HtmlDocument(
               <td class="c">${esc(r.studentCode || '-')}</td>
               <td>${esc(r.fullName)}</td>
               <td class="c">${r.attendedHours}</td>
-              <td class="c">${r.attPct}%</td>
+              <td class="c">${r.attPct}</td>
               <td class="c">${r.formativeScore}</td>
               <td class="c">${r.midtermScore}</td>
               <td class="c">${r.finalScore}</td>
@@ -666,18 +970,19 @@ export function buildPp5A4HtmlDocument(
       </table>
     `);
 
-    // PAGE: ๔. คุณลักษณะอันพึงประสงค์ 8 ข้อ + อ่านคิดฯ + สมรรถนะ 5 ด้าน
+    // PAGE: ๔. คุณลักษณะอันพึงประสงค์ 8 ข้อ (พร้อมคอลัมน์ จำนวนข้อ 3/2/1/0) + อ่านคิดฯ + สมรรถนะ 5 ด้าน
     pages.push(`
       <h2>๔. ผลการประเมินคุณลักษณะอันพึงประสงค์ 8 ข้อ และการอ่าน คิดวิเคราะห์ และเขียน</h2>
-      <p class="tiny">${OBEC_8_TRAITS_LABELS.join(' · ')}</p>
-      <table>
+      <p class="tiny">${OBEC_8_TRAITS_LABELS.join(' · ')} (3 ดีเยี่ยม · 2 ดี · 1 ผ่าน · 0 ไม่ผ่าน)</p>
+      <table class="c5s">
         <thead>
           <tr>
-            <th style="width:32pt;">เลขที่</th>
+            <th style="width:30pt;">เลขที่</th>
             <th>ชื่อ - สกุล</th>
-            ${Array.from({ length: 8 }, (_, idx) => `<th style="width:34pt;">ข้อ ${idx + 1}</th>`).join('')}
-            <th style="width:68pt;">สรุปคุณลักษณะฯ</th>
-            <th style="width:68pt;">อ่าน คิดฯ</th>
+            ${Array.from({ length: 8 }, (_, idx) => `<th style="width:30pt;">ข้อ ${idx + 1}</th>`).join('')}
+            <th style="width:66pt;">จำนวนข้อ 3/2/1/0</th>
+            <th style="width:64pt;">สรุปคุณลักษณะฯ</th>
+            <th style="width:58pt;">อ่านคิดฯ</th>
           </tr>
         </thead>
         <tbody>
@@ -687,9 +992,10 @@ export function buildPp5A4HtmlDocument(
             <tr>
               <td class="c">${r.no}</td>
               <td>${esc(r.fullName)}</td>
-              ${Array.from({ length: 8 }, (_, idx) => `<td class="c">${r.traitsScores[idx] ?? 3}</td>`).join('')}
-              <td class="c b">${esc(r.traitSummaryTh)} (${r.traitSummaryLevel})</td>
-              <td class="c b">${esc(r.rtwSummaryTh)} (${r.rtwLevel})</td>
+              ${r.traitScores8.map((v) => `<td class="c">${v}</td>`).join('')}
+              <td class="c">${r.traitRatioText}</td>
+              <td class="c b">${esc(r.traitSummaryTh)}</td>
+              <td class="c b">${esc(r.rtwSummaryTh)}</td>
             </tr>
           `
             )
@@ -697,10 +1003,10 @@ export function buildPp5A4HtmlDocument(
         </tbody>
       </table>
 
-      <h2 style="margin-top:10pt;">ผลการประเมินสมรรถนะสำคัญของผู้เรียน 5 ด้าน (ระดับชั้นเรียน)</h2>
-      <table>
+      <h2 style="margin-top:8pt;">ผลการประเมินสมรรถนะสำคัญของผู้เรียน 5 ด้าน (ระดับชั้นเรียน)</h2>
+      <table class="c5s">
         <thead>
-          <tr><th style="width:36pt;">ที่</th><th>สมรรถนะสำคัญของผู้เรียน</th><th style="width:70pt;">ดีเยี่ยม</th><th style="width:70pt;">ดี</th><th style="width:70pt;">พอใช้</th><th style="width:70pt;">ปรับปรุง</th></tr>
+          <tr><th style="width:34pt;">ที่</th><th>สมรรถนะสำคัญของผู้เรียน</th><th style="width:68pt;">ดีเยี่ยม</th><th style="width:68pt;">ดี</th><th style="width:68pt;">พอใช้</th><th style="width:68pt;">ปรับปรุง</th></tr>
         </thead>
         <tbody>
           ${OBEC_5_COMPETENCIES_LABELS.map(
@@ -727,28 +1033,28 @@ export function buildPp5A4HtmlDocument(
         <thead>
           <tr>
             <th>ผลการเรียน</th>
-            ${gradeBuckets.map((g) => `<th style="width:42pt;">${g}</th>`).join('')}
+            ${GRADE_BUCKETS.map((g) => `<th style="width:42pt;">${g}</th>`).join('')}
             <th style="width:52pt;">รวม</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td class="b">จำนวนนักเรียน (คน)</td>
-            ${gradeBuckets.map((g) => `<td class="c b">${gradeCounts[g]}</td>`).join('')}
+            <td class="b">จำนวน (คน)</td>
+            ${GRADE_BUCKETS.map((g) => `<td class="c b">${gradeCounts[g]}</td>`).join('')}
             <td class="c b">${rows.length}</td>
           </tr>
           <tr>
-            <td class="b">คิดเป็นร้อยละ (%)</td>
-            ${gradeBuckets
-              .map((g) => `<td class="c">${((gradeCounts[g] / totalStudents) * 100).toFixed(1)}</td>`)
-              .join('')}
-            <td class="c b">100.0</td>
+            <td class="b">ร้อยละ (%)</td>
+            ${GRADE_BUCKETS.map((g) => `<td class="c">${Math.round((gradeCounts[g] / totalStudents) * 1000) / 10}</td>`).join('')}
+            <td class="c b">100</td>
           </tr>
         </tbody>
       </table>
+      <p class="tiny" style="margin-top:4pt;">เกณฑ์ 8 ระดับ: 4 (80-100) · 3.5 (75-79) · 3 (70-74) · 2.5 (65-69) · 2 (60-64) · 1.5 (55-59) · 1 (50-54) · 0 (0-49) · ร = รอการตัดสิน · มส = เวลาเรียนไม่ถึงร้อยละ 80</p>
+      <p class="tiny">${formatRoundingPolicyNote(doc.rounding_policy)}</p>
 
-      <h2 style="margin-top:16pt;">๖. การเสนอและอนุมัติผลการเรียน</h2>
-      <table class="noline" style="margin-top:16pt;">
+      <h2 style="margin-top:12pt;">๖. การเสนอและอนุมัติผลการเรียน</h2>
+      <table class="noline" style="margin-top:14pt;">
         <tr>
           <td class="c" style="width:33%;vertical-align:top;">
             ลงชื่อ ....................................................<br/>
@@ -771,7 +1077,7 @@ export function buildPp5A4HtmlDocument(
         </tr>
       </table>
 
-      <table class="noline" style="margin-top:26pt;">
+      <table class="noline" style="margin-top:20pt;">
         <tr>
           <td class="c">
             <b>การอนุมัติผลการเรียน</b><br/>
@@ -783,6 +1089,7 @@ export function buildPp5A4HtmlDocument(
           </td>
         </tr>
       </table>
+      ${legalFooterHtml}
     `);
   }
 
@@ -798,7 +1105,7 @@ export function buildPp5A4HtmlDocument(
   }
   ${styles}
 </head>
-<body>
+<body data-orientation="${orientation}" data-page-count="${pages.length}">
   <div class="WordSection1">
     ${pages.map((p, i) => wrapPage(p, i)).join('\n')}
   </div>
@@ -806,100 +1113,433 @@ export function buildPp5A4HtmlDocument(
 </html>`;
 }
 
+/**
+ * Generates full 5-sheet Excel Workbook (.xlsx) matching uploaded ปพ.5 .xls verbatim:
+ *  Sheet 1: คะแนนและเกรด ปพ.5
+ *  Sheet 2: 2. เวลาเรียนรายเดือน (✓/ป/ล/ข/ส + สรุปเวลาเรียน 4 ช่อง/เดือน)
+ *  Sheet 3: 1.1 ตัวชี้วัดรายบุคคล (พร้อมแถว คะแนนเฉลี่ยของห้อง)
+ *  Sheet 4: 4. คุณลักษณะฯ 8 ข้อ & อ่านคิดฯ (พร้อมคอลัมน์ จำนวนข้อ 3/2/1/0)
+ *  Sheet 5: 5. สรุปสถิติ & เรียงอันดับ (เกรด 8 ระดับ + เทียบค่าเฉลี่ยห้อง)
+ */
 export async function buildPp5ExcelBuffer(doc: AcademicDocumentEntity): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = doc.teacher_name || 'KRUPOCK.COM';
   wb.created = new Date();
 
   const rows = computeStudentStats(doc);
+  const classStats = computeClassStats(rows);
+  const monthlyGroups = groupSessionsByMonth(doc);
+  const passHours = Math.ceil((doc.total_hours || 20) * 0.8);
 
-  // Sheet 1: ข้อมูลรายวิชา
-  const s1 = wb.addWorksheet('ข้อมูลรายวิชา');
-  s1.columns = [
-    { header: 'รายการ', key: 'k', width: 28 },
-    { header: 'ข้อมูล', key: 'v', width: 55 },
-  ];
-  s1.addRows([
-    { k: 'ชื่อเอกสาร', v: doc.title_th },
-    { k: 'โรงเรียน', v: doc.school_name },
-    { k: 'สังกัด', v: doc.affiliation },
-    { k: 'รายวิชา / รหัสวิชา', v: `${doc.subject_name} (${doc.subject_code})` },
-    { k: 'กลุ่มสาระการเรียนรู้', v: doc.learning_area },
-    { k: 'ชั้น / ห้อง', v: `${doc.grade_level}/${doc.room_number}` },
-    { k: 'ภาคเรียน / ปีการศึกษา', v: `${doc.semester}/${doc.academic_year}` },
-    { k: 'หน่วยกิต / เวลาเรียนเต็ม', v: `${doc.credits} หน่วยกิต · ${doc.total_hours} ชั่วโมง` },
-    {
-      k: 'สัดส่วนคะแนน',
-      v: `ระหว่างเรียน ${doc.score_ratio.formative} : กลางภาค ${doc.score_ratio.midterm} : ปลายภาค ${doc.score_ratio.final}`,
-    },
-    { k: 'ครูผู้สอน', v: doc.teacher_name },
-    { k: 'ผู้อำนวยการสถานศึกษา', v: doc.director_name || '-' },
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FF999999' } },
+    left: { style: 'thin', color: { argb: 'FF999999' } },
+    bottom: { style: 'thin', color: { argb: 'FF999999' } },
+    right: { style: 'thin', color: { argb: 'FF999999' } },
+  };
+  const headerFill: ExcelJS.Fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFEEEEEE' },
+  };
+
+  // =========================================================================
+  // SHEET 1: คะแนนและเกรด ปพ.5
+  // =========================================================================
+  const s1 = wb.addWorksheet('คะแนนและเกรด ปพ.5');
+  s1.addRow([OBEC_LEGAL_DISCLAIMER]);
+  s1.mergeCells('A1:K1');
+  s1.getRow(1).font = { size: 10, italic: true };
+
+  s1.addRow([`${doc.school_name} · สังกัด ${doc.affiliation}`]);
+  s1.mergeCells('A2:K2');
+  s1.getRow(2).font = { bold: true, size: 13 };
+  s1.getRow(2).alignment = { horizontal: 'center' };
+
+  s1.addRow([
+    `ปพ.5 ${doc.subject_name} (${doc.subject_code}) ชั้น ${doc.grade_level}/${doc.room_number} ภาคเรียนที่ ${doc.semester} ปีการศึกษา ${doc.academic_year} · ครู ${doc.teacher_name} · หน่วยกิต ${doc.credits} เวลาเรียนเต็ม ${doc.total_hours} ชม.`,
   ]);
-  s1.getRow(1).font = { bold: true };
+  s1.mergeCells('A3:K3');
+  s1.getRow(3).font = { bold: true, size: 11 };
+  s1.getRow(3).alignment = { horizontal: 'center' };
 
-  // Sheet 2: ตัวชี้วัด 1.1
-  const s2 = wb.addWorksheet('1.1 ตัวชี้วัดรายบุคคล');
-  s2.columns = [
-    { header: 'เลขที่', key: 'no', width: 8 },
-    { header: 'เลขประจำตัว', key: 'code', width: 14 },
-    { header: 'ชื่อ - สกุล', key: 'name', width: 28 },
-    ...doc.indicators.map((ind, idx) => ({
-      header: `${idx + 1}. ${ind.code} (${ind.maxScore})`,
-      key: ind.id,
-      width: 16,
-    })),
-    { header: 'รวมตัวชี้วัด', key: 'sum', width: 14 },
-  ];
-  s2.getRow(1).font = { bold: true };
-  for (const r of rows) {
-    const rec: Record<string, unknown> = {
-      no: r.no,
-      code: r.studentCode,
-      name: r.fullName,
-    };
-    let sum = 0;
-    for (const ind of doc.indicators) {
-      const sc = Number(r.indicatorScores?.[ind.id] || 0);
-      rec[ind.id] = sc;
-      sum += sc;
-    }
-    rec.sum = sum;
-    s2.addRow(rec);
-  }
+  const s1Head = s1.addRow([
+    'เลขที่',
+    'เลขประจำตัว',
+    'ชื่อ - สกุล',
+    'เวลาเรียน (ชม.)',
+    'ร้อยละเวลาเรียน',
+    `ระหว่างเรียน (${doc.score_ratio.formative})`,
+    `กลางภาค (${doc.score_ratio.midterm})`,
+    `ปลายภาค (${doc.score_ratio.final})`,
+    'รวม (100)',
+    'ผลการเรียน',
+    'หมายเหตุ',
+  ]);
+  s1Head.eachCell((cell) => {
+    cell.font = { bold: true };
+    cell.fill = headerFill;
+    cell.border = thinBorder;
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+  });
 
-  // Sheet 3: คะแนนและผลการเรียน ปพ.5
-  const s3 = wb.addWorksheet('3. คะแนนและเกรด ปพ.5');
-  s3.columns = [
-    { header: 'เลขที่', key: 'no', width: 8 },
-    { header: 'เลขประจำตัว', key: 'code', width: 14 },
-    { header: 'ชื่อ - สกุล', key: 'name', width: 28 },
-    { header: 'เวลาเรียน (ชม.)', key: 'hrs', width: 14 },
-    { header: 'ร้อยละ (%)', key: 'pct', width: 12 },
-    { header: `เก็บ (${doc.score_ratio.formative})`, key: 'form', width: 12 },
-    { header: `กลางภาค (${doc.score_ratio.midterm})`, key: 'mid', width: 12 },
-    { header: `ปลายภาค (${doc.score_ratio.final})`, key: 'fin', width: 12 },
-    { header: 'รวม (100)', key: 'tot', width: 12 },
-    { header: 'เกรด', key: 'grade', width: 10 },
-    { header: 'คุณลักษณะฯ', key: 'traits', width: 14 },
-    { header: 'อ่านคิดฯ', key: 'rtw', width: 14 },
-  ];
-  s3.getRow(1).font = { bold: true };
   for (const r of rows) {
-    s3.addRow({
-      no: r.no,
-      code: r.studentCode,
-      name: r.fullName,
-      hrs: r.attendedHours,
-      pct: r.attPct,
-      form: r.formativeScore,
-      mid: r.midtermScore,
-      fin: r.finalScore,
-      tot: r.totalScore,
-      grade: r.grade,
-      traits: `${r.traitSummaryTh} (${r.traitSummaryLevel})`,
-      rtw: `${r.rtwSummaryTh} (${r.rtwLevel})`,
+    const row = s1.addRow([
+      r.no,
+      String(r.studentCode || ''),
+      r.fullName,
+      r.attendedHours,
+      r.attPct,
+      r.formativeScore,
+      r.midtermScore,
+      r.finalScore,
+      r.totalScore,
+      r.grade,
+      r.note || '',
+    ]);
+    row.eachCell((cell, colNumber) => {
+      cell.border = thinBorder;
+      if (colNumber !== 3 && colNumber !== 11) {
+        cell.alignment = { horizontal: 'center' };
+      }
+      if (colNumber === 9 || colNumber === 10) {
+        cell.font = { bold: true };
+      }
     });
   }
+  s1.columns = [
+    { width: 8 },
+    { width: 14 },
+    { width: 28 },
+    { width: 15 },
+    { width: 15 },
+    { width: 16 },
+    { width: 14 },
+    { width: 14 },
+    { width: 12 },
+    { width: 12 },
+    { width: 18 },
+  ];
+
+  // =========================================================================
+  // SHEET 2: 2. เวลาเรียนรายเดือน (✓/ป/ล/ข/ส + สรุปเวลาเรียน 4 ช่อง/เดือน)
+  // =========================================================================
+  const s2 = wb.addWorksheet('2. เวลาเรียนรายเดือน');
+  s2.addRow([
+    `๒. บันทึกเวลาเรียน (✓ มา · ป ลาป่วย · ล ลากิจ · ข ขาด · ส มาสาย นับเป็นเวลาเรียน) · เวลาเรียนเต็ม ${doc.total_hours} ชม. · เกณฑ์มีสิทธิ์สอบ ร้อยละ 80`,
+  ]);
+  s2.getRow(1).font = { bold: true };
+
+  for (const mg of monthlyGroups) {
+    s2.addRow([]);
+    const titleRow = s2.addRow([
+      `บันทึกเวลาเรียน ประจำเดือน ${mg.monthFull} พ.ศ. ${mg.yearBe} · ${mg.totalHours} ชั่วโมง`,
+    ]);
+    titleRow.font = { bold: true };
+
+    const dateNums = mg.sessions.map((s) => {
+      const dt = new Date(`${s.date}T00:00:00`);
+      return `${dt.getDate()} (${THAI_DAYS_SHORT[dt.getDay()]})`;
+    });
+    const hdr = s2.addRow([
+      'เลขที่',
+      'เลขประจำตัว',
+      'ชื่อ - สกุล',
+      ...dateNums,
+      'รวม (ชม.)',
+      'ป่วย',
+      'ลา',
+      'ขาด',
+    ]);
+    hdr.eachCell((cell) => {
+      cell.font = { bold: true };
+      cell.fill = headerFill;
+      cell.border = thinBorder;
+      cell.alignment = { horizontal: 'center' };
+    });
+
+    for (const r of rows) {
+      let come = 0;
+      let sick = 0;
+      let personal = 0;
+      let absent = 0;
+      const marks = mg.sessions.map((s) => {
+        const mk = s.marks[r.id] || 'PRESENT';
+        if (mk === 'PRESENT' || mk === 'LATE') come += s.hours || 1;
+        else if (mk === 'SICK') sick += s.hours || 1;
+        else if (mk === 'PERSONAL') personal += s.hours || 1;
+        else if (mk === 'ABSENT') absent += s.hours || 1;
+        return markToSymbol(mk);
+      });
+      const rRow = s2.addRow([
+        r.no,
+        String(r.studentCode || ''),
+        r.fullName,
+        ...marks,
+        come,
+        sick || '',
+        personal || '',
+        absent || '',
+      ]);
+      rRow.eachCell((cell, colNumber) => {
+        cell.border = thinBorder;
+        if (colNumber !== 3) cell.alignment = { horizontal: 'center' };
+      });
+    }
+  }
+
+  // Monthly Summary Matrix (4 sub-columns per month: มา/ป่วย/ลา/ขาด)
+  s2.addRow([]);
+  const sumTitle = s2.addRow([
+    `สรุปเวลาเรียน (เต็ม ${doc.total_hours} ชม. · เกณฑ์ร้อยละ 80 = ${passHours} ชม.)`,
+  ]);
+  sumTitle.font = { bold: true };
+  const sumHdr = s2.addRow([
+    'เลขที่',
+    'ชื่อ - สกุล',
+    ...monthlyGroups.flatMap((mg) => [
+      `${mg.monthShort}-มา`,
+      `${mg.monthShort}-ป่วย`,
+      `${mg.monthShort}-ลา`,
+      `${mg.monthShort}-ขาด`,
+    ]),
+    'รวมเวลามาเรียน (ชม.)',
+    'ร้อยละ',
+    'หมายเหตุ',
+  ]);
+  sumHdr.eachCell((cell) => {
+    cell.font = { bold: true };
+    cell.fill = headerFill;
+    cell.border = thinBorder;
+    cell.alignment = { horizontal: 'center' };
+  });
+  for (const r of rows) {
+    const mVals = monthlyGroups.flatMap((mg) => {
+      let come = 0;
+      let sick = 0;
+      let personal = 0;
+      let absent = 0;
+      for (const s of mg.sessions) {
+        const mk = s.marks[r.id] || 'PRESENT';
+        if (mk === 'PRESENT' || mk === 'LATE') come += s.hours || 1;
+        else if (mk === 'SICK') sick += s.hours || 1;
+        else if (mk === 'PERSONAL') personal += s.hours || 1;
+        else if (mk === 'ABSENT') absent += s.hours || 1;
+      }
+      return [come || '', sick || '', personal || '', absent || ''];
+    });
+    const row = s2.addRow([
+      r.no,
+      r.fullName,
+      ...mVals,
+      r.attendedHours,
+      r.attPct,
+      r.attPct < 80 ? 'มส' : '',
+    ]);
+    row.eachCell((cell, colNumber) => {
+      cell.border = thinBorder;
+      if (colNumber !== 2) cell.alignment = { horizontal: 'center' };
+    });
+  }
+  s2.getColumn(1).width = 8;
+  s2.getColumn(2).width = 14;
+  s2.getColumn(3).width = 28;
+
+  // =========================================================================
+  // SHEET 3: 1.1 ตัวชี้วัดรายบุคคล (พร้อมแถว คะแนนเฉลี่ยของห้อง!)
+  // =========================================================================
+  const s3 = wb.addWorksheet('1.1 ตัวชี้วัดรายบุคคล');
+  s3.addRow([
+    '๑.๑ แบบประเมินผลการเรียนรู้ตามตัวชี้วัด/ผลการเรียนรู้ (รายบุคคล) — คะแนนรายตัวชี้วัด · รวม = คะแนนระหว่างเรียน',
+  ]);
+  s3.getRow(1).font = { bold: true };
+
+  const s3Hdr = s3.addRow([
+    'เลขที่',
+    'ชื่อ - สกุล',
+    ...doc.indicators.map((ind, idx) => `${idx + 1}. ${ind.code} (${ind.maxScore})`),
+    'รวม',
+  ]);
+  s3Hdr.eachCell((cell) => {
+    cell.font = { bold: true };
+    cell.fill = headerFill;
+    cell.border = thinBorder;
+    cell.alignment = { horizontal: 'center' };
+  });
+
+  for (const r of rows) {
+    let sum = 0;
+    const vals = doc.indicators.map((ind) => {
+      const sc = Number(r.indicatorScores?.[ind.id] || 0);
+      sum += sc;
+      return sc;
+    });
+    const row = s3.addRow([r.no, r.fullName, ...vals, sum]);
+    row.eachCell((cell, colNumber) => {
+      cell.border = thinBorder;
+      if (colNumber !== 2) cell.alignment = { horizontal: 'center' };
+    });
+  }
+
+  // Exact bottom average row matching uploaded .xls!
+  const avgRowVals = doc.indicators.map((ind) => {
+    if (rows.length === 0) return 0;
+    const tot = rows.reduce((acc, r) => acc + Number(r.indicatorScores?.[ind.id] || 0), 0);
+    return Number((tot / rows.length).toFixed(1));
+  });
+  const s3AvgRow = s3.addRow(['', 'คะแนนเฉลี่ยของห้อง', ...avgRowVals, '']);
+  s3AvgRow.eachCell((cell, colNumber) => {
+    cell.font = { bold: true };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+    cell.border = thinBorder;
+    if (colNumber !== 2) cell.alignment = { horizontal: 'center' };
+  });
+  s3.getColumn(1).width = 8;
+  s3.getColumn(2).width = 28;
+  for (let i = 0; i < doc.indicators.length; i += 1) {
+    s3.getColumn(3 + i).width = 16;
+  }
+
+  // =========================================================================
+  // SHEET 4: 4. คุณลักษณะฯ 8 ข้อ & อ่านคิดฯ (พร้อมคอลัมน์ จำนวนข้อ 3/2/1/0)
+  // =========================================================================
+  const s4 = wb.addWorksheet('4. คุณลักษณะฯ 8 ข้อ');
+  s4.addRow([
+    'คุณลักษณะอันพึงประสงค์ 8 ข้อ และการอ่าน คิดวิเคราะห์ และเขียน (3 ดีเยี่ยม · 2 ดี · 1 ผ่าน · 0 ไม่ผ่าน)',
+  ]);
+  s4.getRow(1).font = { bold: true };
+  const s4Hdr = s4.addRow([
+    'เลขที่',
+    'ชื่อ - สกุล',
+    'ข้อ 1',
+    'ข้อ 2',
+    'ข้อ 3',
+    'ข้อ 4',
+    'ข้อ 5',
+    'ข้อ 6',
+    'ข้อ 7',
+    'ข้อ 8',
+    'จำนวนข้อ 3/2/1/0',
+    'สรุปคุณลักษณะฯ',
+    'อ่านคิดฯ',
+  ]);
+  s4Hdr.eachCell((cell) => {
+    cell.font = { bold: true };
+    cell.fill = headerFill;
+    cell.border = thinBorder;
+    cell.alignment = { horizontal: 'center' };
+  });
+
+  for (const r of rows) {
+    const row = s4.addRow([
+      r.no,
+      r.fullName,
+      ...r.traitScores8,
+      r.traitRatioText,
+      r.traitSummaryTh,
+      r.rtwSummaryTh,
+    ]);
+    row.eachCell((cell, colNumber) => {
+      cell.border = thinBorder;
+      if (colNumber !== 2) cell.alignment = { horizontal: 'center' };
+      if (colNumber === 12 || colNumber === 13) cell.font = { bold: true };
+    });
+  }
+  s4.columns = [
+    { width: 8 },
+    { width: 28 },
+    { width: 8 },
+    { width: 8 },
+    { width: 8 },
+    { width: 8 },
+    { width: 8 },
+    { width: 8 },
+    { width: 8 },
+    { width: 8 },
+    { width: 18 },
+    { width: 16 },
+    { width: 14 },
+  ];
+
+  // =========================================================================
+  // SHEET 5: 5. สรุปสถิติ & เรียงอันดับ (เกรด 8 ระดับ + เทียบค่าเฉลี่ยห้อง)
+  // =========================================================================
+  const s5 = wb.addWorksheet('5. สรุปสถิติ & เรียงอันดับ');
+  const gradeCounts: Record<string, number> = Object.fromEntries(GRADE_BUCKETS.map((g) => [g, 0]));
+  for (const r of rows) {
+    if (gradeCounts[r.grade] !== undefined) gradeCounts[r.grade] += 1;
+  }
+  const denom = rows.length || 1;
+
+  const s5Hdr = s5.addRow(['ผลการเรียน', ...GRADE_BUCKETS, 'รวม']);
+  s5Hdr.eachCell((cell) => {
+    cell.font = { bold: true };
+    cell.fill = headerFill;
+    cell.border = thinBorder;
+    cell.alignment = { horizontal: 'center' };
+  });
+  const cntRow = s5.addRow(['จำนวน (คน)', ...GRADE_BUCKETS.map((g) => gradeCounts[g]), rows.length]);
+  cntRow.eachCell((cell) => {
+    cell.border = thinBorder;
+    cell.alignment = { horizontal: 'center' };
+  });
+  const pctRow = s5.addRow([
+    'ร้อยละ',
+    ...GRADE_BUCKETS.map((g) => Math.round((gradeCounts[g] / denom) * 1000) / 10),
+    100,
+  ]);
+  pctRow.eachCell((cell) => {
+    cell.border = thinBorder;
+    cell.alignment = { horizontal: 'center' };
+  });
+
+  s5.addRow([
+    'เกณฑ์ 8 ระดับ: 4 (80-100) · 3.5 (75-79) · 3 (70-74) · 2.5 (65-69) · 2 (60-64) · 1.5 (55-59) · 1 (50-54) · 0 (0-49) · ร = รอการตัดสิน · มส = เวลาเรียนไม่ถึงร้อยละ 80',
+  ]);
+  s5.addRow([formatRoundingPolicyNote(doc.rounding_policy)]);
+  s5.addRow([]);
+
+  const rankTitle = s5.addRow([
+    `ตารางสรุปคะแนนเรียงตามอันดับ (${classStats.count} คน · คะแนนเฉลี่ยห้อง ${classStats.meanText} · สูงสุด ${classStats.max} · ต่ำสุด ${classStats.min})`,
+  ]);
+  rankTitle.font = { bold: true };
+  const rankHdr = s5.addRow([
+    'อันดับ',
+    'เลขที่',
+    'เลขประจำตัว',
+    'ชื่อ - สกุล',
+    'คะแนน (100)',
+    'ผลการเรียน',
+    'เทียบค่าเฉลี่ยห้อง',
+  ]);
+  rankHdr.eachCell((cell) => {
+    cell.font = { bold: true };
+    cell.fill = headerFill;
+    cell.border = thinBorder;
+    cell.alignment = { horizontal: 'center' };
+  });
+  for (const r of classStats.ranked) {
+    const row = s5.addRow([
+      r.rank,
+      r.no,
+      String(r.studentCode || ''),
+      r.fullName,
+      r.totalScore,
+      r.grade,
+      formatDiffBadgeRanking(r.diff),
+    ]);
+    row.eachCell((cell, colNumber) => {
+      cell.border = thinBorder;
+      if (colNumber !== 4) cell.alignment = { horizontal: 'center' };
+    });
+  }
+  s5.getColumn(1).width = 14;
+  s5.getColumn(2).width = 10;
+  s5.getColumn(3).width = 14;
+  s5.getColumn(4).width = 28;
+  s5.getColumn(5).width = 14;
+  s5.getColumn(6).width = 14;
+  s5.getColumn(7).width = 18;
 
   const arrBuf = await wb.xlsx.writeBuffer();
   return Buffer.from(arrBuf);

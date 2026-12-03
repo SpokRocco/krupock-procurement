@@ -1,8 +1,7 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
-import {
-  AttendancePenCodeSchema,
-  UpsertAcademicDocSchema,
-} from '@obec/shared';
+import QRCode from 'qrcode';
+import { AttendancePenCodeSchema, UpsertAcademicDocSchema } from '@obec/shared';
 import { getDb, logAudit, saveDb } from '../store/dataStore.js';
 import {
   AuthenticatedRequest,
@@ -18,9 +17,166 @@ import {
   buildPp5ExcelBuffer,
   type Pp5ExportMode,
 } from '../services/pp5DocumentExportService.js';
-import type { AcademicDocumentEntity } from '../types/storeTypes.js';
+import type {
+  AcademicDocumentEntity,
+  SocialSharePlatform,
+} from '../types/storeTypes.js';
 
 export const academicDocRouter = Router();
+
+const VALID_EXPORT_MODES: Pp5ExportMode[] = [
+  'FULL_PP5',
+  'RANKING',
+  'INDIVIDUAL_PP6',
+  'TRAITS_SUMMARY',
+];
+
+const VALID_SOCIAL_PLATFORMS: SocialSharePlatform[] = [
+  'LINE',
+  'FACEBOOK',
+  'X',
+  'EMAIL',
+  'NATIVE_PDF',
+  'COPY_LINK',
+  'QR_CODE',
+];
+
+function parseExportMode(raw: unknown, fallback: Pp5ExportMode = 'FULL_PP5'): Pp5ExportMode {
+  const s = String(raw || '').toUpperCase();
+  return (VALID_EXPORT_MODES as string[]).includes(s) ? (s as Pp5ExportMode) : fallback;
+}
+
+function buildModeFileTitle(doc: AcademicDocumentEntity, mode: Pp5ExportMode): string {
+  const suffix = `${doc.subject_name || doc.title_th}_${doc.grade_level}_${doc.room_number}_ภาค_${doc.semester}_${doc.academic_year}`.replace(
+    /[/\\?%*:|"<>]/g,
+    '_'
+  );
+  if (mode === 'RANKING') return `แบบสรุปคะแนนรายชั้น_${suffix}`;
+  if (mode === 'INDIVIDUAL_PP6') return `ใบแจ้งผลการเรียนรายบุคคล_${suffix}`;
+  if (mode === 'TRAITS_SUMMARY') return `สรุปคุณลักษณะ8ข้อ_${suffix}`;
+  return doc.title_th.replace(/[/\\?%*:|"<>]/g, '_');
+}
+
+function resolveOrigin(req: { headers: Record<string, unknown>; body?: Record<string, unknown>; query?: Record<string, unknown> }): string {
+  const candidate =
+    String(req.body?.origin || req.query?.origin || req.headers.origin || '').trim();
+  if (/^https?:\/\/[a-zA-Z0-9._:-]+$/.test(candidate)) {
+    return candidate.replace(/\/$/, '');
+  }
+  return 'https://krupock-procurement.vercel.app';
+}
+
+// ============================================================================
+// PUBLIC (UNAUTHENTICATED) SHARED REPORT ENDPOINTS — MUST BE ABOVE /:id ROUTES
+// ============================================================================
+
+/**
+ * Public read-only view for a PDPA-enabled shared academic report (/share/pp5/:token)
+ */
+academicDocRouter.get('/shared/:token', (req, res) => {
+  const token = String(req.params.token || '').trim();
+  if (!token) {
+    res.status(400).json({ ok: false, error: 'โทเค็นลิงก์แชร์ไม่ถูกต้อง' });
+    return;
+  }
+
+  const db = getDb();
+  const doc = (db.academicDocuments || []).find(
+    (d) => d.share_token === token && d.share_enabled === true
+  );
+  if (!doc) {
+    res.status(404).json({
+      ok: false,
+      error: 'ลิงก์รายงานนี้ถูกปิดการแชร์เพื่อคุ้มครองข้อมูลส่วนบุคคล (PDPA) หรือไม่พบในระบบ',
+    });
+    return;
+  }
+
+  const mode = parseExportMode(req.query.mode, doc.share_default_mode || 'FULL_PP5');
+  doc.share_views = (doc.share_views || 0) + 1;
+  saveDb(db);
+
+  const html = buildPp5A4HtmlDocument(doc, mode, {
+    forWord: false,
+    logoUrl: db.siteSettings?.logo_light_url || '',
+  });
+
+  res.json({
+    ok: true,
+    mode,
+    title: doc.title_th,
+    file_base_name: buildModeFileTitle(doc, mode),
+    school_name: doc.school_name,
+    affiliation: doc.affiliation,
+    subject_name: doc.subject_name,
+    subject_code: doc.subject_code,
+    grade_level: doc.grade_level,
+    room_number: doc.room_number,
+    semester: doc.semester,
+    academic_year: doc.academic_year,
+    teacher_name: doc.teacher_name,
+    share_views: doc.share_views,
+    html,
+  });
+});
+
+/**
+ * Public Word / Google Docs (.doc) download for a PDPA-enabled shared report
+ */
+academicDocRouter.get('/shared/:token/word', (req, res) => {
+  const token = String(req.params.token || '').trim();
+  const db = getDb();
+  const doc = (db.academicDocuments || []).find(
+    (d) => d.share_token === token && d.share_enabled === true
+  );
+  if (!doc) {
+    res.status(404).json({ ok: false, error: 'ลิงก์รายงานนี้ถูกปิดการแชร์หรือไม่พบในระบบ' });
+    return;
+  }
+  const mode = parseExportMode(req.query.mode, doc.share_default_mode || 'FULL_PP5');
+  const html = buildPp5A4HtmlDocument(doc, mode, {
+    forWord: true,
+    logoUrl: db.siteSettings?.logo_light_url || '',
+  });
+  const baseName = buildModeFileTitle(doc, mode);
+  const safeName = encodeURIComponent(`${baseName}.doc`);
+  res.setHeader('Content-Type', 'application/msword; charset=utf-8');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="pp5-shared.doc"; filename*=UTF-8''${safeName}`
+  );
+  res.send(`\uFEFF${html}`);
+});
+
+/**
+ * Public Excel (.xlsx) download for a PDPA-enabled shared report
+ */
+academicDocRouter.get('/shared/:token/excel', async (req, res) => {
+  const token = String(req.params.token || '').trim();
+  const db = getDb();
+  const doc = (db.academicDocuments || []).find(
+    (d) => d.share_token === token && d.share_enabled === true
+  );
+  if (!doc) {
+    res.status(404).json({ ok: false, error: 'ลิงก์รายงานนี้ถูกปิดการแชร์หรือไม่พบในระบบ' });
+    return;
+  }
+  const buf = await buildPp5ExcelBuffer(doc);
+  const safeName = encodeURIComponent(`${buildModeFileTitle(doc, 'FULL_PP5')}.xlsx`);
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="pp5-shared.xlsx"; filename*=UTF-8''${safeName}`
+  );
+  res.send(buf);
+});
+
+// ============================================================================
+// AUTHENTICATED ACADEMIC DOCUMENT MANAGEMENT & EXPORT ROUTES
+// ============================================================================
 
 // List all academic evaluation documents (ปพ.4-8 / อบ.1-3)
 academicDocRouter.get('/', authenticateJwt, (req, res) => {
@@ -82,6 +238,11 @@ academicDocRouter.post(
       ...parsed.data,
       completion_pct: 0,
       status: parsed.data.status || 'DRAFT',
+      share_token: null,
+      share_enabled: false,
+      share_default_mode: 'FULL_PP5',
+      share_views: 0,
+      share_logs: [],
       created_by: req.authUser!.id,
       created_at: nowIso,
       updated_at: nowIso,
@@ -156,7 +317,6 @@ academicDocRouter.put(
 
 /**
  * 1-Tap Weekly Pen Attendance Auto-Save
- * Body: { date: 'YYYY-MM-DD', hours?: 1, studentId?: string, mark?: AttendancePenCode, markAll?: AttendancePenCode }
  */
 academicDocRouter.patch(
   '/:id/attendance-pen',
@@ -181,7 +341,6 @@ academicDocRouter.patch(
     const doc = list[idx];
     let sess = doc.attendance_sessions.find((s) => s.date === date);
     if (!sess) {
-      // Auto-open day with everyone marked PRESENT first (matching user screenshot!)
       sess = {
         date,
         hours,
@@ -243,6 +402,11 @@ academicDocRouter.post(
       })),
       indicators: src.indicators.map((i) => ({ ...i })),
       attendance_sessions: [],
+      share_token: null,
+      share_enabled: false,
+      share_default_mode: 'INDIVIDUAL_PP6',
+      share_views: 0,
+      share_logs: [],
       created_by: req.authUser!.id,
       created_at: nowIso,
       updated_at: nowIso,
@@ -258,7 +422,138 @@ academicDocRouter.post(
 );
 
 /**
- * Export Word / Google Docs (.doc with exact A4 layout)
+ * Get current PDPA-safe Share Link config + QR Code for a document
+ */
+academicDocRouter.get('/:id/share', authenticateJwt, async (req, res) => {
+  const db = getDb();
+  const doc = (db.academicDocuments || []).find((d) => d.id === req.params.id);
+  if (!doc) {
+    res.status(404).json({ ok: false, error: 'ไม่พบเอกสาร' });
+    return;
+  }
+
+  const mode = parseExportMode(req.query.mode, doc.share_default_mode || 'FULL_PP5');
+  const origin = resolveOrigin(req);
+  const shareUrlPath = doc.share_token ? `/share/pp5/${doc.share_token}?mode=${mode}` : '';
+  const fullShareUrl = shareUrlPath ? `${origin}${shareUrlPath}` : '';
+  const qrDataUrl =
+    doc.share_enabled && fullShareUrl
+      ? await QRCode.toDataURL(fullShareUrl, { width: 220, margin: 1 })
+      : '';
+
+  res.json({
+    ok: true,
+    share_enabled: Boolean(doc.share_enabled),
+    share_token: doc.share_token || null,
+    share_default_mode: doc.share_default_mode || 'FULL_PP5',
+    share_views: doc.share_views || 0,
+    share_logs: doc.share_logs || [],
+    share_url_path: shareUrlPath,
+    full_share_url: fullShareUrl,
+    qr_data_url: qrDataUrl,
+  });
+});
+
+/**
+ * Toggle PDPA-safe Public Share Link & Generate QR Code
+ */
+academicDocRouter.post(
+  '/:id/share',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'update'),
+  async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const list = db.academicDocuments || [];
+    const idx = list.findIndex((d) => d.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ ok: false, error: 'ไม่พบเอกสาร' });
+      return;
+    }
+
+    const doc = list[idx];
+    const enabled =
+      typeof req.body?.enabled === 'boolean' ? req.body.enabled : !Boolean(doc.share_enabled);
+    const defaultMode = parseExportMode(
+      req.body?.defaultMode ?? req.body?.mode,
+      doc.share_default_mode || 'FULL_PP5'
+    );
+    const regenerate = Boolean(req.body?.regenerateToken);
+
+    if ((enabled && !doc.share_token) || regenerate) {
+      doc.share_token = `pp5-${crypto.randomBytes(10).toString('base64url')}`;
+    }
+    doc.share_enabled = enabled;
+    doc.share_default_mode = defaultMode;
+    doc.updated_at = new Date().toISOString();
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'ACADEMIC_PP5',
+      'AcademicDocument',
+      `${enabled ? 'เปิด' : 'ปิด'}ลิงก์แชร์รายงาน ปพ.5 (${defaultMode}): ${doc.title_th}`,
+      doc.id
+    );
+
+    const origin = resolveOrigin(req);
+    const shareUrlPath = doc.share_token ? `/share/pp5/${doc.share_token}?mode=${defaultMode}` : '';
+    const fullShareUrl = shareUrlPath ? `${origin}${shareUrlPath}` : '';
+    const qrDataUrl =
+      doc.share_enabled && fullShareUrl
+        ? await QRCode.toDataURL(fullShareUrl, { width: 220, margin: 1 })
+        : '';
+
+    res.json({
+      ok: true,
+      share_enabled: doc.share_enabled,
+      share_token: doc.share_token,
+      share_default_mode: doc.share_default_mode,
+      share_views: doc.share_views || 0,
+      share_logs: doc.share_logs || [],
+      share_url_path: shareUrlPath,
+      full_share_url: fullShareUrl,
+      qr_data_url: qrDataUrl,
+    });
+  }
+);
+
+/**
+ * Record social share platform activity (LINE / Facebook / X / Email / Native PDF / Copy Link)
+ */
+academicDocRouter.post(
+  '/:id/share-log',
+  authenticateJwt,
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const doc = (db.academicDocuments || []).find((d) => d.id === req.params.id);
+    if (!doc) {
+      res.status(404).json({ ok: false, error: 'ไม่พบเอกสาร' });
+      return;
+    }
+
+    const rawPlat = String(req.body?.platform || '').toUpperCase();
+    const platform: SocialSharePlatform = (VALID_SOCIAL_PLATFORMS as string[]).includes(rawPlat)
+      ? (rawPlat as SocialSharePlatform)
+      : 'COPY_LINK';
+    const mode = parseExportMode(req.body?.mode, doc.share_default_mode || 'FULL_PP5');
+
+    const entry = {
+      id: `shlog-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      platform,
+      mode,
+      shared_by: req.authUser?.fullName || 'ครูผู้สอน',
+      created_at: new Date().toISOString(),
+    };
+    doc.share_logs = [entry, ...(doc.share_logs || [])].slice(0, 50);
+    saveDb(db);
+
+    res.json({ ok: true, entry, share_logs: doc.share_logs });
+  }
+);
+
+/**
+ * Export Word / Google Docs (.doc with exact A4 layout for all 4 modes)
  */
 academicDocRouter.get('/:id/export/word', authenticateJwt, (req, res) => {
   const db = getDb();
@@ -267,20 +562,23 @@ academicDocRouter.get('/:id/export/word', authenticateJwt, (req, res) => {
     res.status(404).json({ ok: false, error: 'ไม่พบเอกสาร' });
     return;
   }
-  const mode = (String(req.query.mode || 'FULL_PP5') as Pp5ExportMode);
+  const mode = parseExportMode(req.query.mode, 'FULL_PP5');
   const html = buildPp5A4HtmlDocument(doc, mode, {
     forWord: true,
     logoUrl: db.siteSettings?.logo_light_url || '',
   });
 
-  const safeName = encodeURIComponent(`${doc.title_th}.doc`);
+  const safeName = encodeURIComponent(`${buildModeFileTitle(doc, mode)}.doc`);
   res.setHeader('Content-Type', 'application/msword; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="pp5-report.doc"; filename*=UTF-8''${safeName}`);
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="pp5-report.doc"; filename*=UTF-8''${safeName}`
+  );
   res.send(`\uFEFF${html}`);
 });
 
 /**
- * Export Excel (.xlsx)
+ * Export Excel (.xlsx — 5 full sheets matching uploaded .xls)
  */
 academicDocRouter.get('/:id/export/excel', authenticateJwt, async (req, res) => {
   const db = getDb();
@@ -290,17 +588,20 @@ academicDocRouter.get('/:id/export/excel', authenticateJwt, async (req, res) => 
     return;
   }
   const buf = await buildPp5ExcelBuffer(doc);
-  const safeName = encodeURIComponent(`${doc.title_th}.xlsx`);
+  const safeName = encodeURIComponent(`${buildModeFileTitle(doc, 'FULL_PP5')}.xlsx`);
   res.setHeader(
     'Content-Type',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   );
-  res.setHeader('Content-Disposition', `attachment; filename="pp5-report.xlsx"; filename*=UTF-8''${safeName}`);
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="pp5-report.xlsx"; filename*=UTF-8''${safeName}`
+  );
   res.send(buf);
 });
 
 /**
- * Exact A4 Print Spooling & PDF Preview HTML
+ * Exact A4 Print Spooling & PDF Preview HTML (supports all 4 modes)
  */
 academicDocRouter.get('/:id/export/html', authenticateJwt, (req, res) => {
   const db = getDb();
@@ -309,12 +610,18 @@ academicDocRouter.get('/:id/export/html', authenticateJwt, (req, res) => {
     res.status(404).json({ ok: false, error: 'ไม่พบเอกสาร' });
     return;
   }
-  const mode = (String(req.query.mode || 'FULL_PP5') as Pp5ExportMode);
+  const mode = parseExportMode(req.query.mode, 'FULL_PP5');
   const html = buildPp5A4HtmlDocument(doc, mode, {
     forWord: false,
     logoUrl: db.siteSettings?.logo_light_url || '',
   });
-  res.json({ ok: true, mode, title: doc.title_th, html });
+  res.json({
+    ok: true,
+    mode,
+    title: doc.title_th,
+    file_base_name: buildModeFileTitle(doc, mode),
+    html,
+  });
 });
 
 academicDocRouter.delete(

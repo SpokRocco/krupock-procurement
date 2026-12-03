@@ -106,7 +106,7 @@ const M1_STUDENTS_SEED: Pp5StudentRowInput[] = [
     retest1: '',
     retest2: '',
     finalAfterRetest: '',
-    traitsScores: [3, 3, 3, 3, 3, 3, 3, 3],
+    traitsScores: [3, 3, 3, 3, 3, 2, 3, 3],
     rtwLevel: 3,
     note: '',
   },
@@ -160,7 +160,7 @@ const M1_STUDENTS_SEED: Pp5StudentRowInput[] = [
     retest1: '',
     retest2: '',
     finalAfterRetest: '',
-    traitsScores: [3, 2, 3, 2, 3, 3, 3, 3],
+    traitsScores: [3, 3, 2, 2, 3, 2, 3, 3],
     rtwLevel: 2,
     note: '',
   },
@@ -178,7 +178,7 @@ const M1_STUDENTS_SEED: Pp5StudentRowInput[] = [
     retest1: '',
     retest2: '',
     finalAfterRetest: '',
-    traitsScores: [3, 2, 2, 2, 3, 2, 3, 3],
+    traitsScores: [3, 3, 2, 2, 3, 2, 3, 2],
     rtwLevel: 2,
     note: '',
   },
@@ -196,7 +196,7 @@ const M1_STUDENTS_SEED: Pp5StudentRowInput[] = [
     retest1: '',
     retest2: '',
     finalAfterRetest: '',
-    traitsScores: [3, 3, 3, 3, 3, 3, 3, 3],
+    traitsScores: [3, 3, 3, 3, 3, 3, 3, 2],
     rtwLevel: 3,
     note: '',
   },
@@ -214,7 +214,7 @@ const M1_STUDENTS_SEED: Pp5StudentRowInput[] = [
     retest1: '',
     retest2: '',
     finalAfterRetest: '',
-    traitsScores: [3, 3, 3, 3, 3, 3, 3, 3],
+    traitsScores: [3, 3, 3, 3, 3, 2, 2, 3],
     rtwLevel: 3,
     note: '',
   },
@@ -434,6 +434,14 @@ export function ensurePp5Defaults(db: PlatformDatabase): void {
   if (!Array.isArray(db.academicDocuments)) {
     const dirName = db.siteSettings?.director_name_th || db.settings?.directorName || '';
     db.academicDocuments = createDefaultAcademicDocuments(dirName);
+  }
+
+  // Ensure Section 11 share fields exist on every stored academic document
+  for (const doc of db.academicDocuments) {
+    if (typeof doc.share_enabled !== 'boolean') doc.share_enabled = false;
+    if (!doc.share_default_mode) doc.share_default_mode = 'FULL_PP5';
+    if (typeof doc.share_views !== 'number') doc.share_views = 0;
+    if (!Array.isArray(doc.share_logs)) doc.share_logs = [];
   }
 
   // Ensure "ศูนย์เอกสาร ปพ. / อบ. & เช็คชื่อ" menu item exists under CLASSROOM pillar

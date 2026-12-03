@@ -153,6 +153,18 @@ export interface LycheeChatLogEntity {
   created_at: string;
 }
 
+export type Pp5ReportExportMode = 'FULL_PP5' | 'RANKING' | 'INDIVIDUAL_PP6' | 'TRAITS_SUMMARY';
+
+export type SocialSharePlatform = 'LINE' | 'FACEBOOK' | 'X' | 'EMAIL' | 'NATIVE_PDF' | 'COPY_LINK' | 'QR_CODE';
+
+export interface AcademicDocShareLog {
+  id: string;
+  platform: SocialSharePlatform;
+  mode: Pp5ReportExportMode;
+  shared_by: string;
+  created_at: string;
+}
+
 export interface AcademicDocumentEntity {
   id: string;
   doc_type: AcademicDocType;
@@ -186,6 +198,11 @@ export interface AcademicDocumentEntity {
   extra_config: Record<string, unknown>;
   completion_pct: number;
   status: 'DRAFT' | 'COMPLETED' | 'APPROVED';
+  share_token?: string | null;
+  share_enabled?: boolean;
+  share_default_mode?: Pp5ReportExportMode;
+  share_views?: number;
+  share_logs?: AcademicDocShareLog[];
   created_by: string | null;
   created_at: string;
   updated_at: string;

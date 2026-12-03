@@ -6,22 +6,28 @@ import {
   type AttendancePenCode,
   calculatePp5Grade,
   normalizeThaiStudentLine,
+  OBEC_8_TRAITS_LABELS,
   SCORE_RATIO_PRESETS,
 } from '@obec/shared';
 import {
   ArrowLeft,
+  Award,
   CalendarCheck,
   CheckCircle2,
   Copy,
   Edit3,
   Eraser,
+  FileDown,
   FileSpreadsheet,
   FileText,
+  Globe,
   ListOrdered,
+  Loader2,
   Plus,
   Printer,
   Save,
   Search,
+  Share2,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -30,9 +36,11 @@ import {
 } from 'lucide-react';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { AcademicDocumentDto, apiRequest } from '../lib/apiClient';
+import { generateA4PdfFromHtmlString, triggerBlobDownload } from '../lib/pdfGenerator';
 import { WeeklyPenAttendanceModal } from '../components/classroom/WeeklyPenAttendanceModal';
 import {
   downloadAuthenticatedAcademicFile,
+  PP5_REPORT_MODES,
   type Pp5ExportMode,
   Pp5PrintSpoolModal,
 } from '../components/classroom/Pp5PrintSpoolModal';
@@ -55,12 +63,39 @@ export const Pp5DocumentsHubPage: React.FC = () => {
     docId: string;
     title: string;
     mode: Pp5ExportMode;
-  }>({ open: false, docId: '', title: '', mode: 'FULL_PP5' });
+    openShare?: boolean;
+  }>({ open: false, docId: '', title: '', mode: 'FULL_PP5', openShare: false });
+  const [pdfDownloadingKey, setPdfDownloadingKey] = useState<string>('');
+  const [showTraitsGrid, setShowTraitsGrid] = useState<boolean>(false);
   const [toast, setToast] = useState('');
 
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(''), 3400);
+    window.setTimeout(() => setToast(''), 3800);
+  };
+
+  const handleQuickPdfDownload = async (
+    docId: string,
+    fallbackTitle: string,
+    mode: Pp5ExportMode
+  ) => {
+    const key = `${docId}:${mode}`;
+    setPdfDownloadingKey(key);
+    try {
+      const res = await apiRequest<{ ok: boolean; html: string; file_base_name?: string }>(
+        `/academic-docs/${docId}/export/html?mode=${mode}`
+      );
+      const out = await generateA4PdfFromHtmlString(
+        res.html,
+        `${res.file_base_name || fallbackTitle}.pdf`
+      );
+      triggerBlobDownload(out.blob, out.file.name);
+      showToast(`สร้างและดาวน์โหลดไฟล์ PDF (${out.pageCount} หน้า A4) สำเร็จ!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'สร้างไฟล์ PDF ไม่สำเร็จ');
+    } finally {
+      setPdfDownloadingKey('');
+    }
   };
 
   const docsQuery = useQuery({
@@ -807,6 +842,42 @@ export const Pp5DocumentsHubPage: React.FC = () => {
                     </tr>
                   );
                 })}
+                {editingDoc.students.length > 0 && (
+                  <tr className="bg-indigo-50/70 dark:bg-slate-800/70 font-black">
+                    <td colSpan={2} className="p-2.5 text-slate-800 dark:text-slate-100">
+                      คะแนนเฉลี่ยของห้อง ({editingDoc.students.length} คน)
+                    </td>
+                    {editingDoc.indicators.map((ind) => {
+                      const avg =
+                        editingDoc.students.reduce(
+                          (acc, s) => acc + Number(s.indicatorScores?.[ind.id] || 0),
+                          0
+                        ) / editingDoc.students.length;
+                      return (
+                        <td
+                          key={ind.id}
+                          className="p-2 text-center tabular-nums text-indigo-700 dark:text-indigo-300"
+                        >
+                          {avg.toFixed(1)}
+                        </td>
+                      );
+                    })}
+                    <td className="p-2 text-center tabular-nums text-indigo-800 dark:text-indigo-200">
+                      {(
+                        editingDoc.students.reduce(
+                          (acc, s) =>
+                            acc +
+                            editingDoc.indicators.reduce(
+                              (t, ind) => t + Number(s.indicatorScores?.[ind.id] || 0),
+                              0
+                            ),
+                          0
+                        ) / editingDoc.students.length
+                      ).toFixed(1)}
+                    </td>
+                    <td className="p-2 text-center text-[10px] text-slate-400">Mean</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -1088,87 +1159,243 @@ export const Pp5DocumentsHubPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Section 4: ดาวน์โหลด & สั่งพิมพ์ Spooling A4 (Exact Screenshot 1!) */}
-        <div className="rounded-[24px] border-2 border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-sm">
-          <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-600" /> ดาวน์โหลดและสั่งพิมพ์ A4 เป๊ะทุกหน้า (Google Docs · Word · Excel · PDF · Print Spooling)
-          </h2>
-
-          <div className="flex flex-wrap gap-2.5">
+        {/* Section 3.5: คุณลักษณะอันพึงประสงค์ 8 ข้อ (จำนวนข้อ 3/2/1/0 สด) */}
+        <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Award className="w-4 h-4 text-violet-600" />
+                คุณลักษณะอันพึงประสงค์ 8 ข้อ (คำนวณ จำนวนข้อ 3/2/1/0 อัตโนมัติลง ปพ.5 และ Excel)
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {OBEC_8_TRAITS_LABELS.join(' · ')}
+              </p>
+            </div>
             <button
               type="button"
-              onClick={() =>
-                void downloadAuthenticatedAcademicFile(
-                  `/academic-docs/${editingDoc.id}/export/word?mode=FULL_PP5`,
-                  `${editingDoc.title_th}.doc`
-                )
-              }
-              className="px-5 py-3 rounded-full bg-gradient-to-b from-indigo-500 to-violet-700 hover:brightness-105 text-white font-black shadow-md shadow-indigo-500/25 inline-flex items-center gap-2 cursor-pointer"
+              onClick={() => setShowTraitsGrid((v) => !v)}
+              className="px-4 py-1.5 rounded-full border-2 border-violet-300 bg-violet-50 dark:bg-violet-950/40 text-violet-800 dark:text-violet-200 font-extrabold cursor-pointer"
             >
-              <FileText className="w-4 h-4" /> ไฟล์ Word / Google Docs (.doc)
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                void downloadAuthenticatedAcademicFile(
-                  `/academic-docs/${editingDoc.id}/export/excel`,
-                  `${editingDoc.title_th}.xlsx`
-                )
-              }
-              className="px-5 py-3 rounded-full bg-gradient-to-b from-emerald-500 to-teal-800 hover:brightness-105 text-white font-black shadow-md shadow-emerald-600/25 inline-flex items-center gap-2 cursor-pointer"
-            >
-              <FileSpreadsheet className="w-4 h-4" /> ไฟล์ Excel (.xlsx)
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setPrintModal({
-                  open: true,
-                  docId: editingDoc.id,
-                  title: editingDoc.title_th,
-                  mode: 'RANKING',
-                })
-              }
-              className="px-5 py-3 rounded-full border-2 border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 font-extrabold inline-flex items-center gap-2 cursor-pointer hover:bg-indigo-100"
-            >
-              แบบสรุปคะแนนรายชั้น (เรียงอันดับ)
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setPrintModal({
-                  open: true,
-                  docId: editingDoc.id,
-                  title: editingDoc.title_th,
-                  mode: 'INDIVIDUAL_PP6',
-                })
-              }
-              className="px-5 py-3 rounded-full border-2 border-violet-400 bg-violet-50/70 dark:bg-violet-950/40 text-violet-800 dark:text-violet-200 font-extrabold inline-flex items-center gap-2 cursor-pointer hover:bg-violet-100"
-            >
-              ใบแจ้งผลรายบุคคล (แจกผู้ปกครอง/นักเรียน)
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setPrintModal({
-                  open: true,
-                  docId: editingDoc.id,
-                  title: editingDoc.title_th,
-                  mode: 'FULL_PP5',
-                })
-              }
-              className="px-5 py-3 rounded-full bg-gradient-to-r from-[#FF5200] to-amber-500 hover:brightness-105 text-white font-black shadow-md inline-flex items-center gap-2 cursor-pointer"
-            >
-              <Printer className="w-4 h-4" /> ดูตัวอย่างทีละหน้า A4 &amp; สั่งพิมพ์ Spooling
+              {showTraitsGrid ? 'ซ่อนตารางคุณลักษณะฯ 8 ข้อ' : 'เปิดแก้ไขคะแนนคุณลักษณะฯ 8 ข้อ'}
             </button>
           </div>
 
+          {showTraitsGrid && (
+            <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-slate-800">
+              <table className="w-full text-xs">
+                <thead className="bg-violet-50/70 dark:bg-slate-800/80">
+                  <tr>
+                    <th className="p-2 text-center w-11">เลขที่</th>
+                    <th className="p-2 text-left min-w-[170px]">ชื่อ - สกุล</th>
+                    {Array.from({ length: 8 }, (_, i) => (
+                      <th key={i} className="p-1.5 text-center w-14">
+                        ข้อ {i + 1}
+                      </th>
+                    ))}
+                    <th className="p-2 text-center w-24">จำนวนข้อ 3/2/1/0</th>
+                    <th className="p-2 text-center w-20">สรุปผล</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {editingDoc.students.map((stu, sIdx) => {
+                    const arr = Array.from({ length: 8 }, (_, i) => Number(stu.traitsScores?.[i] ?? 3));
+                    const c3 = arr.filter((v) => v === 3).length;
+                    const c2 = arr.filter((v) => v === 2).length;
+                    const c1 = arr.filter((v) => v === 1).length;
+                    const c0 = arr.filter((v) => v === 0).length;
+                    const summaryLabel =
+                      c0 > 0
+                        ? 'ไม่ผ่าน'
+                        : c3 >= 5 && c1 === 0
+                        ? 'ดีเยี่ยม'
+                        : c3 + c2 >= 5
+                        ? 'ดี'
+                        : 'ผ่าน';
+                    return (
+                      <tr key={stu.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                        <td className="p-1.5 text-center font-mono text-slate-500">{stu.no}</td>
+                        <td className="p-1.5 font-bold">{stu.fullName}</td>
+                        {arr.map((val, tIdx) => (
+                          <td key={tIdx} className="p-1 text-center">
+                            <select
+                              value={val}
+                              onChange={(e) => {
+                                const nextStus = [...editingDoc.students];
+                                const nextTraits = [...arr];
+                                nextTraits[tIdx] = Number(e.target.value);
+                                nextStus[sIdx] = { ...nextStus[sIdx], traitsScores: nextTraits };
+                                setEditingDoc({ ...editingDoc, students: nextStus });
+                              }}
+                              className="w-12 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-1 text-center font-bold"
+                            >
+                              <option value={3}>3</option>
+                              <option value={2}>2</option>
+                              <option value={1}>1</option>
+                              <option value={0}>0</option>
+                            </select>
+                          </td>
+                        ))}
+                        <td className="p-1.5 text-center font-mono font-bold text-slate-700 dark:text-slate-300">
+                          {c3}/{c2}/{c1}/{c0}
+                        </td>
+                        <td className="p-1.5 text-center">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-black ${
+                              summaryLabel === 'ดีเยี่ยม'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : summaryLabel === 'ดี'
+                                ? 'bg-indigo-100 text-indigo-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {summaryLabel}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Section 4: ศูนย์ดาวน์โหลด Word / PDF / Excel · ตัวอย่าง A4 · แชร์โซเชียล ครบทุกรูปแบบ */}
+        <div className="rounded-[24px] border-2 border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-indigo-600" />
+                ดาวน์โหลดไฟล์ Word (.doc) · PDF (.pdf) · Excel (.xlsx) · ตัวอย่างก่อนพิมพ์ A4 &amp; แชร์โซเชียล
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                ออกรายงานได้ครบทั้ง 4 รูปแบบตามเอกสาร สพฐ. ล็อกขนาด A4 เป๊ะทุกหน้า พร้อมสร้างไฟล์ .pdf จริง และแชร์เข้า LINE / Facebook / X / อีเมล / QR Code
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadAuthenticatedAcademicFile(
+                    `/academic-docs/${editingDoc.id}/export/excel`,
+                    `${editingDoc.title_th}.xlsx`
+                  )
+                }
+                className="px-4 py-2 rounded-full bg-gradient-to-b from-emerald-500 to-teal-700 hover:brightness-105 text-white font-black shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4" /> Excel (.xlsx ครบ 5 ชีต)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPrintModal({
+                    open: true,
+                    docId: editingDoc.id,
+                    title: editingDoc.title_th,
+                    mode: 'FULL_PP5',
+                    openShare: true,
+                  })
+                }
+                className="px-4 py-2 rounded-full bg-gradient-to-r from-[#06C755] to-emerald-600 hover:brightness-105 text-white font-black shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Share2 className="w-4 h-4" /> แชร์โซเชียล / LINE / QR
+              </button>
+            </div>
+          </div>
+
+          {/* 4-Card Report Export Matrix (Every format has .doc + .pdf + Preview A4 + Share!) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {PP5_REPORT_MODES.map((rm) => {
+              const pdfKey = `${editingDoc.id}:${rm.id}`;
+              const isPdfBusy = pdfDownloadingKey === pdfKey;
+              return (
+                <div
+                  key={rm.id}
+                  className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 flex flex-col justify-between gap-3 hover:border-indigo-300 transition"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs sm:text-[13px] font-black text-slate-900 dark:text-white">
+                        {rm.shortLabel}
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        {rm.label}
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-extrabold shrink-0">
+                      {rm.orientationTh}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void downloadAuthenticatedAcademicFile(
+                          `/academic-docs/${editingDoc.id}/export/word?mode=${rm.id}`,
+                          `${editingDoc.title_th}_${rm.id}.doc`
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer text-[11px]"
+                    >
+                      <FileText className="w-3.5 h-3.5" /> Word (.doc)
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isPdfBusy}
+                      onClick={() =>
+                        void handleQuickPdfDownload(editingDoc.id, editingDoc.title_th, rm.id)
+                      }
+                      className="px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer text-[11px] disabled:opacity-60"
+                    >
+                      {isPdfBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileDown className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isPdfBusy ? 'กำลังสร้าง...' : 'PDF (.pdf)'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPrintModal({
+                          open: true,
+                          docId: editingDoc.id,
+                          title: editingDoc.title_th,
+                          mode: rm.id,
+                          openShare: false,
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer text-[11px]"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> ตัวอย่าง A4 / พิมพ์
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPrintModal({
+                          open: true,
+                          docId: editingDoc.id,
+                          title: editingDoc.title_th,
+                          mode: rm.id,
+                          openShare: true,
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-full border border-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-extrabold inline-flex items-center gap-1 cursor-pointer text-[11px] hover:bg-emerald-100"
+                    >
+                      <Share2 className="w-3.5 h-3.5" /> แชร์
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
           <p className="text-[11px] text-slate-500">
-            เกรด · ร้อยละเวลาเรียน · สรุปสถิติ คำนวณให้อัตโนมัติจากข้อมูลที่กรอก — จัดขนาดกระดาษ A4 แนวนอน/แนวตั้ง ล็อกระยะขอบไม่ให้เลื่อนหน้า พร้อมเปิดแก้ไขต่อใน Google Docs / MS Word หรือสั่งพิมพ์ผ่าน Printer Spooler ของเครื่องได้ทันที
+            เกรด · ร้อยละเวลาเรียน · ค่าเฉลี่ยห้อง · จำนวนข้อ 3/2/1/0 คำนวณให้อัตโนมัติจากข้อมูลที่กรอก — รองรับทั้ง Google Docs / MS Word (.doc), ไฟล์ PDF ภาษาไทย (.pdf), Excel 5 ชีต (.xlsx), สั่งพิมพ์ Spooling และแชร์ผ่าน LINE / Facebook / X / อีเมล / QR Code
           </p>
         </div>
 
@@ -1191,6 +1418,7 @@ export const Pp5DocumentsHubPage: React.FC = () => {
           documentId={printModal.docId}
           documentTitle={printModal.title}
           initialMode={printModal.mode}
+          initialOpenShare={printModal.openShare}
           onClose={() => setPrintModal({ ...printModal, open: false })}
         />
       </div>
@@ -1301,14 +1529,19 @@ export const Pp5DocumentsHubPage: React.FC = () => {
                       {doc.title_th}
                     </button>
                   </div>
-                  <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                  <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-0.5">
                     <span>นักเรียน {doc.students.length} คน</span>
                     <span>ตัวชี้วัด {doc.indicators.length} ข้อ</span>
                     <span>เช็คชื่อแล้ว {doc.attendance_sessions.length} คาบ</span>
+                    {doc.share_enabled && (
+                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-bold">
+                        <Globe className="w-3 h-3" /> เปิดแชร์ ({doc.share_views || 0} วิว)
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <div className="flex items-center gap-1.5 mr-1">
                     <span
                       className={`text-[11px] font-extrabold tabular-nums ${
@@ -1330,7 +1563,7 @@ export const Pp5DocumentsHubPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setEditingDoc(doc)}
-                    className="px-3.5 py-1.5 rounded-full border-2 border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-indigo-100"
+                    className="px-3 py-1.5 rounded-full border-2 border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-indigo-100"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> {isComplete ? 'เปิดแก้ไข' : 'ทำต่อ'}
                   </button>
@@ -1343,9 +1576,23 @@ export const Pp5DocumentsHubPage: React.FC = () => {
                         `${doc.title_th}.doc`
                       )
                     }
-                    className="px-3.5 py-1.5 rounded-full border-2 border-violet-300 bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-violet-50"
+                    className="px-3 py-1.5 rounded-full border-2 border-violet-300 bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-violet-50"
                   >
                     <FileText className="w-3.5 h-3.5" /> Word
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={pdfDownloadingKey === `${doc.id}:FULL_PP5`}
+                    onClick={() => void handleQuickPdfDownload(doc.id, doc.title_th, 'FULL_PP5')}
+                    className="px-3 py-1.5 rounded-full border-2 border-rose-300 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-rose-100 disabled:opacity-60"
+                  >
+                    {pdfDownloadingKey === `${doc.id}:FULL_PP5` ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FileDown className="w-3.5 h-3.5" />
+                    )}
+                    <span>PDF</span>
                   </button>
 
                   <button
@@ -1356,11 +1603,28 @@ export const Pp5DocumentsHubPage: React.FC = () => {
                         docId: doc.id,
                         title: doc.title_th,
                         mode: 'FULL_PP5',
+                        openShare: false,
                       })
                     }
-                    className="px-3.5 py-1.5 rounded-full border-2 border-amber-300 bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-amber-100"
+                    className="px-3 py-1.5 rounded-full border-2 border-amber-300 bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-amber-100"
                   >
                     <Printer className="w-3.5 h-3.5" /> พิมพ์ A4
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPrintModal({
+                        open: true,
+                        docId: doc.id,
+                        title: doc.title_th,
+                        mode: 'FULL_PP5',
+                        openShare: true,
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-full border-2 border-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-emerald-100"
+                  >
+                    <Share2 className="w-3.5 h-3.5" /> แชร์
                   </button>
 
                   <button
@@ -1427,6 +1691,7 @@ export const Pp5DocumentsHubPage: React.FC = () => {
         documentId={printModal.docId}
         documentTitle={printModal.title}
         initialMode={printModal.mode}
+        initialOpenShare={printModal.openShare}
         onClose={() => setPrintModal({ ...printModal, open: false })}
       />
     </div>
