@@ -1,4 +1,5 @@
 import type {
+  AcademicDocType,
   CmsContentType,
   DynamicPageConfig,
   EgpWorkflowStep,
@@ -8,7 +9,11 @@ import type {
   MenuScope,
   MenuType,
   PillarGroup,
+  Pp5AttendanceSessionInput,
+  Pp5IndicatorInput,
+  Pp5StudentRowInput,
   RoleCode,
+  RoundingPolicy,
   SiteFooterConfig,
   SiteHeaderConfig,
   SiteSeoConfig,
@@ -146,6 +151,44 @@ export interface LycheeChatLogEntity {
   promoted_to_kb: boolean;
   audio_generated: boolean;
   created_at: string;
+}
+
+export interface AcademicDocumentEntity {
+  id: string;
+  doc_type: AcademicDocType;
+  title_th: string;
+  school_name: string;
+  affiliation: string;
+  academic_year: string;
+  semester: string;
+  grade_level: string;
+  room_number: string;
+  subject_code: string;
+  subject_name: string;
+  learning_area: string;
+  subject_kind: 'CORE' | 'ADDITIONAL' | 'ACTIVITY';
+  credits: number;
+  total_hours: number;
+  teacher_name: string;
+  head_dept_name: string;
+  director_name: string;
+  eval_period_mode: 'SEMESTER' | 'YEARLY';
+  rounding_policy: RoundingPolicy;
+  score_ratio: {
+    formative: number;
+    midterm: number;
+    final: number;
+    passIndicatorPct: number;
+  };
+  indicators: Pp5IndicatorInput[];
+  students: Pp5StudentRowInput[];
+  attendance_sessions: Pp5AttendanceSessionInput[];
+  extra_config: Record<string, unknown>;
+  completion_pct: number;
+  status: 'DRAFT' | 'COMPLETED' | 'APPROVED';
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface StudentEntity {
@@ -441,6 +484,7 @@ export interface PlatformDatabase {
   lycheeConfig?: LycheeAgentConfigEntity;
   lycheeKnowledgeDocs?: LycheeKnowledgeDocEntity[];
   lycheeChatLogs?: LycheeChatLogEntity[];
+  academicDocuments?: AcademicDocumentEntity[];
   generalTasks: GeneralTaskEntity[];
   auditLogs: AuditLogEntity[];
 }

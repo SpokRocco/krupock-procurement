@@ -18,6 +18,7 @@ import { procurementEgpRouter } from './routes/procurementEgpRoutes.js';
 import { reportRouter } from './routes/reportRoutes.js';
 import { cmsRouter } from './routes/cmsRoutes.js';
 import { lycheeRouter } from './routes/lycheeRoutes.js';
+import { academicDocRouter } from './routes/academicDocRoutes.js';
 
 const app = express();
 const port = Number(process.env.API_PORT || 4000);
@@ -76,6 +77,7 @@ app.use('/api', async (req, res, next) => {
 app.use('/api/auth', authRouter);
 app.use('/api/cms', cmsRouter);
 app.use('/api/lychee', lycheeRouter);
+app.use('/api/academic-docs', academicDocRouter);
 app.use('/api/procurement', procurementEgpRouter);
 app.use('/api', dashboardAndMenuRouter);
 app.use('/api', pillarRouter);

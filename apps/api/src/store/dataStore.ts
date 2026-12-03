@@ -10,6 +10,7 @@ import type {
 import { ensureProcurementDefaults } from './procurementDefaults.js';
 import { ensureCmsDefaults } from './cmsDefaults.js';
 import { ensureLycheeDefaults } from './lycheeDefaults.js';
+import { ensurePp5Defaults } from './pp5Defaults.js';
 import {
   isTursoConfigured,
   loadDbFromTurso,
@@ -822,6 +823,7 @@ export async function hydrateStoreFromTursoIfNeeded(): Promise<void> {
       ensureProcurementDefaults(remote);
       ensureCmsDefaults(remote);
       ensureLycheeDefaults(remote);
+      ensurePp5Defaults(remote);
       cachedDb = remote;
       lastTursoSyncAt = Date.now();
       return;
@@ -857,6 +859,7 @@ export function getDb(): PlatformDatabase {
     ensureProcurementDefaults(cachedDb);
     ensureCmsDefaults(cachedDb);
     ensureLycheeDefaults(cachedDb);
+    ensurePp5Defaults(cachedDb);
     return cachedDb;
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -865,6 +868,7 @@ export function getDb(): PlatformDatabase {
     ensureProcurementDefaults(cachedDb);
     ensureCmsDefaults(cachedDb);
     ensureLycheeDefaults(cachedDb);
+    ensurePp5Defaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }
@@ -874,12 +878,14 @@ export function getDb(): PlatformDatabase {
     ensureProcurementDefaults(cachedDb);
     ensureCmsDefaults(cachedDb);
     ensureLycheeDefaults(cachedDb);
+    ensurePp5Defaults(cachedDb);
     return cachedDb;
   } catch {
     cachedDb = createInitialDb();
     ensureProcurementDefaults(cachedDb);
     ensureCmsDefaults(cachedDb);
     ensureLycheeDefaults(cachedDb);
+    ensurePp5Defaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }

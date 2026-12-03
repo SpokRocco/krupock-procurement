@@ -73,6 +73,23 @@ enum LycheeMatchSource {
   SMART_FALLBACK
 }
 
+enum AcademicDocType {
+  PP5_SUBJECT
+  PP5_CLASSROOM
+  PP5_P13_2568
+  PP1_COMPARE_2568
+  PP6_INDIVIDUAL
+  PP4_TRAITS
+  PP7_CERT
+  PP8_PROFILE
+  OB1_DEV
+  OB2_BOOK
+  OB3_SUMMARY
+  OB1_2568
+  OB2_2568
+  OB3_2568
+}
+
 enum AuditAction {
   CREATE
   UPDATE
@@ -240,6 +257,7 @@ model User {
   cmsPublicContents      CmsPublicContent[]       @relation("CmsContentAuthor")
   lycheeConfigsUpdated   LycheeAgentConfig[]      @relation("LycheeConfigUpdater")
   lycheeKnowledgeDocs    LycheeKnowledgeDoc[]     @relation("LycheeKbCreator")
+  academicDocuments      AcademicDocument[]       @relation("AcademicDocCreator")
 
   @@index([role, isActive])
   @@map("users")
@@ -846,4 +864,47 @@ model LycheeChatLog {
   @@index([sessionId, createdAt], map: "idx_lychee_chat_session_created")
   @@index([promotedToKb, helpfulRating, createdAt], map: "idx_lychee_chat_learning")
   @@map("lychee_chat_logs")
+}
+
+// ---------------------------------------------------------------------------
+// 10. OBEC Academic Evaluation Documents (ปพ.4-8 / อบ.1-3) & Weekly Pen Attendance
+// ---------------------------------------------------------------------------
+
+model AcademicDocument {
+  id                     String          @id @default(cuid())
+  docType                AcademicDocType @default(PP5_SUBJECT) @map("doc_type")
+  titleTh                String          @map("title_th") @db.VarChar(255)
+  schoolName             String          @default("โรงเรียนบ้านหาดเค็ด") @map("school_name") @db.VarChar(200)
+  affiliation            String          @default("สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1") @db.VarChar(220)
+  academicYear           String          @default("2569") @map("academic_year") @db.VarChar(10)
+  semester               String          @default("1") @db.VarChar(10)
+  gradeLevel             String          @default("ม.1") @map("grade_level") @db.VarChar(20)
+  roomNumber             String          @default("1") @map("room_number") @db.VarChar(20)
+  subjectCode            String          @default("") @map("subject_code") @db.VarChar(40)
+  subjectName            String          @default("") @map("subject_name") @db.VarChar(180)
+  learningArea           String          @default("วิทยาศาสตร์และเทคโนโลยี") @map("learning_area") @db.VarChar(160)
+  subjectKind            String          @default("ADDITIONAL") @map("subject_kind") @db.VarChar(30)
+  credits                Float           @default(0.5)
+  totalHours             Int             @default(20) @map("total_hours")
+  teacherName            String          @default("นายปิยะพันธุ์ ขันไร่") @map("teacher_name") @db.VarChar(160)
+  headDeptName           String          @default("") @map("head_dept_name") @db.VarChar(160)
+  directorName           String          @default("") @map("director_name") @db.VarChar(160)
+  evalPeriodMode         String          @default("SEMESTER") @map("eval_period_mode") @db.VarChar(30)
+  roundingPolicy         String          @default("NO_ROUND") @map("rounding_policy") @db.VarChar(30)
+  scoreRatioJson         Json            @map("score_ratio_json") @db.JsonB
+  indicatorsJson         Json            @map("indicators_json") @db.JsonB
+  studentsJson           Json            @map("students_json") @db.JsonB
+  attendanceSessionsJson Json            @map("attendance_sessions_json") @db.JsonB
+  extraConfigJson        Json            @map("extra_config_json") @db.JsonB
+  completionPct          Int             @default(0) @map("completion_pct")
+  status                 String          @default("DRAFT") @db.VarChar(20)
+  createdById            String?         @map("created_by")
+  createdAt              DateTime        @default(now()) @map("created_at")
+  updatedAt              DateTime        @updatedAt @map("updated_at")
+
+  createdBy User? @relation("AcademicDocCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([docType, academicYear, semester], map: "idx_academic_docs_type_year")
+  @@index([gradeLevel, roomNumber, subjectCode], map: "idx_academic_docs_grade_subject")
+  @@map("academic_documents")
 }

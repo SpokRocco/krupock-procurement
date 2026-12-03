@@ -9,6 +9,7 @@ import { MenuBuilderPage } from './pages/admin/MenuBuilderPage';
 import { CmsSettingsPage } from './pages/admin/CmsSettingsPage';
 import { DynamicCustomPage } from './pages/DynamicCustomPage';
 import { ClassroomPage } from './pages/ClassroomPage';
+import { Pp5DocumentsHubPage } from './pages/Pp5DocumentsHubPage';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
 import { LycheeStudioPage } from './pages/LycheeStudioPage';
 import { ProcurementAssetPage } from './pages/ProcurementAssetPage';
@@ -103,6 +104,9 @@ function MainRouter() {
     if (basePath.startsWith('/custom/')) {
       const slug = basePath.replace('/custom/', '').replace(/\/$/, '');
       return <DynamicCustomPage slug={slug} />;
+    }
+    if (basePath.startsWith('/classroom/pp5-hub') || basePath.startsWith('/classroom/gradebook')) {
+      return <Pp5DocumentsHubPage />;
     }
     if (basePath.startsWith('/classroom')) {
       return <ClassroomPage initialRoute={basePath} />;

@@ -464,6 +464,107 @@ export type UpdateLycheeConfigInput = z.infer<typeof UpdateLycheeConfigSchema>;
 export type CreateLycheeKnowledgeInput = z.infer<typeof CreateLycheeKnowledgeSchema>;
 export type UpdateLycheeKnowledgeInput = z.infer<typeof UpdateLycheeKnowledgeSchema>;
 
+// ---------------------------------------------------------------------------
+// Section 10: OBEC Academic Documents (ปพ.4-8 / อบ.1-3) & Weekly Pen Attendance
+// ---------------------------------------------------------------------------
+export const AcademicDocTypeSchema = z.enum([
+  'PP5_SUBJECT',
+  'PP5_CLASSROOM',
+  'PP5_P13_2568',
+  'PP1_COMPARE_2568',
+  'PP6_INDIVIDUAL',
+  'PP4_TRAITS',
+  'PP7_CERT',
+  'PP8_PROFILE',
+  'OB1_DEV',
+  'OB2_BOOK',
+  'OB3_SUMMARY',
+  'OB1_2568',
+  'OB2_2568',
+  'OB3_2568',
+]);
+
+export const AttendancePenCodeSchema = z.enum([
+  'PRESENT',
+  'LATE',
+  'SICK',
+  'PERSONAL',
+  'ABSENT',
+]);
+
+export const Pp5IndicatorSchema = z.object({
+  id: z.string().min(1),
+  orderNo: z.number().int().min(1),
+  code: z.string().max(60).default(''),
+  description: z.string().min(1).max(600),
+  maxScore: z.number().min(0).max(100).default(15),
+});
+
+export const Pp5StudentRowSchema = z.object({
+  id: z.string().min(1),
+  no: z.number().int().min(1),
+  studentCode: z.string().max(40).default(''),
+  fullName: z.string().min(1).max(160),
+  attendedHours: z.number().min(0).max(400).default(20),
+  indicatorScores: z.record(z.string(), z.number().min(0).max(100)).default({}),
+  formativeScore: z.number().min(0).max(100).default(0),
+  midtermScore: z.number().min(0).max(100).default(0),
+  finalScore: z.number().min(0).max(100).default(0),
+  specialStatus: z.enum(['', 'ร', 'มส', 'มผ']).default(''),
+  retest1: z.string().max(20).default(''),
+  retest2: z.string().max(20).default(''),
+  finalAfterRetest: z.string().max(20).default(''),
+  traitsScores: z.array(z.number().int().min(0).max(3)).length(8).default([3, 3, 3, 3, 3, 3, 3, 3]),
+  rtwLevel: z.number().int().min(0).max(3).default(3),
+  note: z.string().max(200).default(''),
+});
+
+export const Pp5AttendanceSessionSchema = z.object({
+  date: z.string().min(8).max(20), // YYYY-MM-DD
+  hours: z.number().min(0.5).max(8).default(1),
+  marks: z.record(z.string(), AttendancePenCodeSchema).default({}), // studentId -> mark
+});
+
+export const UpsertAcademicDocSchema = z.object({
+  doc_type: AcademicDocTypeSchema.default('PP5_SUBJECT'),
+  title_th: z.string().min(1).max(255),
+  school_name: z.string().max(200).default('โรงเรียนบ้านหาดเค็ด'),
+  affiliation: z.string().max(220).default('สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1'),
+  academic_year: z.string().max(10).default('2569'),
+  semester: z.string().max(10).default('1'),
+  grade_level: z.string().max(20).default('ม.1'),
+  room_number: z.string().max(20).default('1'),
+  subject_code: z.string().max(40).default(''),
+  subject_name: z.string().max(180).default(''),
+  learning_area: z.string().max(160).default('วิทยาศาสตร์และเทคโนโลยี'),
+  subject_kind: z.enum(['CORE', 'ADDITIONAL', 'ACTIVITY']).default('ADDITIONAL'),
+  credits: z.number().min(0).max(10).default(0.5),
+  total_hours: z.number().int().min(1).max(400).default(20),
+  teacher_name: z.string().max(160).default('นายปิยะพันธุ์ ขันไร่'),
+  head_dept_name: z.string().max(160).default(''),
+  director_name: z.string().max(160).default(''),
+  eval_period_mode: z.enum(['SEMESTER', 'YEARLY']).default('SEMESTER'),
+  rounding_policy: z.enum(['NO_ROUND', 'ROUND_HALF_UP']).default('NO_ROUND'),
+  score_ratio: z
+    .object({
+      formative: z.number().min(0).max(100).default(60),
+      midterm: z.number().min(0).max(100).default(20),
+      final: z.number().min(0).max(100).default(20),
+      passIndicatorPct: z.number().min(0).max(100).default(50),
+    })
+    .default({ formative: 60, midterm: 20, final: 20, passIndicatorPct: 50 }),
+  indicators: z.array(Pp5IndicatorSchema).default([]),
+  students: z.array(Pp5StudentRowSchema).default([]),
+  attendance_sessions: z.array(Pp5AttendanceSessionSchema).default([]),
+  extra_config: z.record(z.string(), z.unknown()).default({}),
+  status: z.enum(['DRAFT', 'COMPLETED', 'APPROVED']).optional(),
+});
+
+export type Pp5IndicatorInput = z.infer<typeof Pp5IndicatorSchema>;
+export type Pp5StudentRowInput = z.infer<typeof Pp5StudentRowSchema>;
+export type Pp5AttendanceSessionInput = z.infer<typeof Pp5AttendanceSessionSchema>;
+export type UpsertAcademicDocInput = z.infer<typeof UpsertAcademicDocSchema>;
+
 export type MenuScope = z.infer<typeof MenuScopeSchema>;
 export type CmsContentType = z.infer<typeof CmsContentTypeSchema>;
 export type SiteThemeConfig = z.infer<typeof SiteThemeConfigSchema>;

@@ -1,0 +1,1434 @@
+import React, { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ACADEMIC_DOC_CATALOG,
+  type AcademicDocType,
+  type AttendancePenCode,
+  calculatePp5Grade,
+  normalizeThaiStudentLine,
+  SCORE_RATIO_PRESETS,
+} from '@obec/shared';
+import {
+  ArrowLeft,
+  CalendarCheck,
+  CheckCircle2,
+  Copy,
+  Edit3,
+  Eraser,
+  FileSpreadsheet,
+  FileText,
+  ListOrdered,
+  Plus,
+  Printer,
+  Save,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { AcademicDocumentDto, apiRequest } from '../lib/apiClient';
+import { WeeklyPenAttendanceModal } from '../components/classroom/WeeklyPenAttendanceModal';
+import {
+  downloadAuthenticatedAcademicFile,
+  type Pp5ExportMode,
+  Pp5PrintSpoolModal,
+} from '../components/classroom/Pp5PrintSpoolModal';
+
+export const Pp5DocumentsHubPage: React.FC = () => {
+  const qc = useQueryClient();
+  const { siteSettings } = useSiteSettings();
+
+  // Hub filters
+  const [searchQ, setSearchQ] = useState('');
+  const [typeFilter, setTypeFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+
+  // Active editor state
+  const [editingDoc, setEditingDoc] = useState<AcademicDocumentDto | null>(null);
+  const [bulkPasteText, setBulkPasteText] = useState('');
+  const [weeklyModalOpen, setWeeklyModalOpen] = useState(false);
+  const [printModal, setPrintModal] = useState<{
+    open: boolean;
+    docId: string;
+    title: string;
+    mode: Pp5ExportMode;
+  }>({ open: false, docId: '', title: '', mode: 'FULL_PP5' });
+  const [toast, setToast] = useState('');
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(''), 3400);
+  };
+
+  const docsQuery = useQuery({
+    queryKey: ['academic-docs-list'],
+    queryFn: () => apiRequest<{ ok: boolean; items: AcademicDocumentDto[] }>('/academic-docs'),
+  });
+
+  const invalidateDocs = async () => {
+    await qc.invalidateQueries({ queryKey: ['academic-docs-list'] });
+  };
+
+  const createDocMutation = useMutation({
+    mutationFn: (docType: AcademicDocType) => {
+      const meta = ACADEMIC_DOC_CATALOG.find((c) => c.type === docType);
+      const isOb = docType.startsWith('OB');
+      return apiRequest<{ ok: boolean; item: AcademicDocumentDto }>('/academic-docs', {
+        method: 'POST',
+        body: JSON.stringify({
+          doc_type: docType,
+          title_th: `${meta?.code || docType} ${isOb ? 'อ.3/1' : 'ม.1/1'} ภาค 2/2569`,
+          school_name: 'โรงเรียนบ้านหาดเค็ด',
+          affiliation: 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1',
+          academic_year: '2569',
+          semester: '2',
+          grade_level: isOb ? 'อ.3' : 'ม.1',
+          room_number: '1',
+          subject_code: isOb ? '' : 'ว21202',
+          subject_name: isOb ? 'พัฒนาการ 4 ด้านปฐมวัย' : 'วิทยาการคำนวณ (ว)',
+          learning_area: isOb ? 'ปฐมวัย' : 'วิทยาศาสตร์และเทคโนโลยี',
+          subject_kind: 'ADDITIONAL',
+          credits: 0.5,
+          total_hours: 20,
+          teacher_name: siteSettings.footer_config.authorCredit.authorName || 'นายปิยะพันธุ์ ขันไร่',
+          director_name: siteSettings.director_name_th || '',
+          eval_period_mode: 'SEMESTER',
+          rounding_policy: 'NO_ROUND',
+          score_ratio: { formative: 60, midterm: 20, final: 20, passIndicatorPct: 50 },
+          indicators: [
+            { id: 'ind1', orderNo: 1, code: 'ตัวชี้วัดที่ 1', description: 'ความรู้ความเข้าใจและการประยุกต์ใช้', maxScore: 30 },
+            { id: 'ind2', orderNo: 2, code: 'ตัวชี้วัดที่ 2', description: 'ทักษะกระบวนการปฏิบัติและชิ้นงาน', maxScore: 30 },
+          ],
+          students: [],
+          attendance_sessions: [],
+        }),
+      });
+    },
+    onSuccess: async (res) => {
+      await invalidateDocs();
+      setEditingDoc(res.item);
+      showToast(`สร้างเอกสารใหม่ "${res.item.title_th}" แล้วค่ะ`);
+    },
+  });
+
+  const saveDocMutation = useMutation({
+    mutationFn: (doc: AcademicDocumentDto) =>
+      apiRequest<{ ok: boolean; item: AcademicDocumentDto }>(`/academic-docs/${doc.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          title_th: doc.title_th,
+          school_name: doc.school_name,
+          affiliation: doc.affiliation,
+          academic_year: doc.academic_year,
+          semester: doc.semester,
+          grade_level: doc.grade_level,
+          room_number: doc.room_number,
+          subject_code: doc.subject_code,
+          subject_name: doc.subject_name,
+          learning_area: doc.learning_area,
+          subject_kind: doc.subject_kind,
+          credits: Number(doc.credits) || 0,
+          total_hours: Number(doc.total_hours) || 20,
+          teacher_name: doc.teacher_name,
+          head_dept_name: doc.head_dept_name,
+          director_name: doc.director_name,
+          eval_period_mode: doc.eval_period_mode,
+          rounding_policy: doc.rounding_policy,
+          score_ratio: doc.score_ratio,
+          indicators: doc.indicators,
+          students: doc.students,
+          attendance_sessions: doc.attendance_sessions,
+        }),
+      }),
+    onSuccess: async (res) => {
+      setEditingDoc(res.item);
+      await invalidateDocs();
+      showToast(`บันทึกเอกสารเรียบร้อย (ความสำเร็จ ${res.item.completion_pct}%)`);
+    },
+  });
+
+  const penAttMutation = useMutation({
+    mutationFn: (payload: {
+      docId: string;
+      date: string;
+      studentId?: string;
+      mark?: AttendancePenCode;
+      markAll?: AttendancePenCode;
+    }) =>
+      apiRequest<{ ok: boolean; item: AcademicDocumentDto }>(
+        `/academic-docs/${payload.docId}/attendance-pen`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            date: payload.date,
+            hours: 1,
+            studentId: payload.studentId,
+            mark: payload.mark,
+            markAll: payload.markAll,
+          }),
+        }
+      ),
+    onSuccess: async (res) => {
+      setEditingDoc(res.item);
+      await invalidateDocs();
+    },
+  });
+
+  const genPp6Mutation = useMutation({
+    mutationFn: (docId: string) =>
+      apiRequest<{ ok: boolean; item: AcademicDocumentDto }>(
+        `/academic-docs/${docId}/generate-pp6`,
+        { method: 'POST' }
+      ),
+    onSuccess: async (res) => {
+      await invalidateDocs();
+      showToast(`สร้างร่าง "${res.item.title_th}" เข้าคลังเอกสารแล้ว!`);
+    },
+  });
+
+  const deleteDocMutation = useMutation({
+    mutationFn: (docId: string) =>
+      apiRequest(`/academic-docs/${docId}`, { method: 'DELETE' }),
+    onSuccess: async () => {
+      await invalidateDocs();
+      showToast('ลบเอกสารออกจากคลังแล้ว');
+    },
+  });
+
+  const allDocs = docsQuery.data?.items || [];
+  const filteredDocs = useMemo(() => {
+    const q = searchQ.trim().toLowerCase();
+    return allDocs.filter((d) => {
+      if (typeFilter !== 'ALL' && d.doc_type !== typeFilter) return false;
+      if (statusFilter !== 'ALL' && d.status !== statusFilter) return false;
+      if (
+        q &&
+        !d.title_th.toLowerCase().includes(q) &&
+        !d.subject_name.toLowerCase().includes(q) &&
+        !d.subject_code.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [allDocs, searchQ, typeFilter, statusFilter]);
+
+  const handleBulkAddStudents = () => {
+    if (!editingDoc || !bulkPasteText.trim()) return;
+    const lines = bulkPasteText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const startNo = editingDoc.students.length + 1;
+    const added = lines.map((line, idx) => {
+      const parsed = normalizeThaiStudentLine(line);
+      return {
+        id: `stu-${Date.now()}-${idx}`,
+        no: startNo + idx,
+        studentCode: parsed.studentCode,
+        fullName: parsed.fullName,
+        attendedHours: editingDoc.total_hours || 20,
+        indicatorScores: Object.fromEntries(editingDoc.indicators.map((i) => [i.id, 0])),
+        formativeScore: 0,
+        midtermScore: 0,
+        finalScore: 0,
+        specialStatus: '' as const,
+        retest1: '',
+        retest2: '',
+        finalAfterRetest: '',
+        traitsScores: [3, 3, 3, 3, 3, 3, 3, 3],
+        rtwLevel: 3,
+        note: '',
+      };
+    });
+    setEditingDoc({ ...editingDoc, students: [...editingDoc.students, ...added] });
+    setBulkPasteText('');
+    showToast(`เพิ่มรายชื่อนักเรียน ${added.length} คนเรียบร้อย (แปลงคำนำหน้าคำเต็มแล้ว)`);
+  };
+
+  const handleCopyStudentsFromLatestDoc = () => {
+    if (!editingDoc) return;
+    const donor = allDocs.find((d) => d.id !== editingDoc.id && d.students.length > 0);
+    if (!donor) {
+      showToast('ยังไม่พบเอกสารเดิมที่มีรายชื่อนักเรียน');
+      return;
+    }
+    const cloned = donor.students.map((s, idx) => ({
+      ...s,
+      id: `stu-copy-${Date.now()}-${idx}`,
+      no: idx + 1,
+      attendedHours: editingDoc.total_hours || 20,
+      indicatorScores: Object.fromEntries(editingDoc.indicators.map((i) => [i.id, 0])),
+      formativeScore: 0,
+      midtermScore: 0,
+      finalScore: 0,
+    }));
+    setEditingDoc({ ...editingDoc, students: cloned });
+    showToast(`ดึงรายชื่อ ${cloned.length} คนจาก "${donor.title_th}" สำเร็จ!`);
+  };
+
+  // =========================================================================
+  // VIEW B: ACTIVE DOCUMENT EDITOR WORKBENCH (ปพ.5 & อบ.)
+  // =========================================================================
+  if (editingDoc) {
+    const indTotalMax = editingDoc.indicators.reduce((s, i) => s + (i.maxScore || 0), 0);
+    const totalHours = Math.max(1, editingDoc.total_hours || 20);
+
+    return (
+      <div className="space-y-5 text-xs">
+        {toast && (
+          <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full bg-slate-900 text-white text-xs font-extrabold shadow-2xl flex items-center gap-2 animate-popup-spring">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <span>{toast}</span>
+          </div>
+        )}
+
+        {/* Top Sticky Editor Command Bar */}
+        <div className="rounded-[24px] border border-indigo-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setEditingDoc(null)}
+                className="px-3 py-2 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" /> ศูนย์เอกสาร
+              </button>
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-white truncate">
+                  {editingDoc.title_th}
+                </h1>
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="font-bold text-indigo-700 dark:text-indigo-300">
+                    ความสำเร็จ {editingDoc.completion_pct}%
+                  </span>
+                  <div className="w-32 sm:w-48 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-emerald-500 transition-all"
+                      style={{ width: `${editingDoc.completion_pct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setWeeklyModalOpen(true)}
+                className="px-4 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-500 text-white font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer hover:brightness-105"
+              >
+                <CalendarCheck className="w-4 h-4" /> เช็คชื่อรายสัปดาห์ (ปากกาจิ้มช่อง)
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setPrintModal({
+                    open: true,
+                    docId: editingDoc.id,
+                    title: editingDoc.title_th,
+                    mode: 'FULL_PP5',
+                  })
+                }
+                className="px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> พิมพ์ A4 (Spooling / PDF)
+              </button>
+
+              <button
+                type="button"
+                disabled={saveDocMutation.isPending}
+                onClick={() => saveDocMutation.mutate(editingDoc)}
+                className="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                {saveDocMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกเอกสาร'}
+              </button>
+            </div>
+          </div>
+
+          {/* PDPA Banner */}
+          <div className="rounded-2xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 px-4 py-2.5 text-[11.5px] text-amber-950 dark:text-amber-200 flex items-start gap-2">
+            <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              <b>ข้อมูลนักเรียนเป็นข้อมูลส่วนบุคคล (PDPA)</b> — ครูผู้สอนเป็นผู้ควบคุมข้อมูล: กรอกเท่าที่จำเป็นต่อเอกสาร ปพ.4–8 และจัดเก็บอย่างปลอดภัยในบัญชี KRUPOCK.COM ของโรงเรียนบ้านหาดเค็ดเท่านั้น
+            </span>
+          </div>
+
+          {/* Section 1: Metadata Grid (Screenshot 4) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <label className="space-y-1">
+              <span className="font-bold">โรงเรียน</span>
+              <input
+                value={editingDoc.school_name}
+                onChange={(e) => setEditingDoc({ ...editingDoc, school_name: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1 lg:col-span-2">
+              <span className="font-bold">สังกัด / เขตพื้นที่</span>
+              <input
+                value={editingDoc.affiliation}
+                onChange={(e) => setEditingDoc({ ...editingDoc, affiliation: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">ปีการศึกษา</span>
+              <input
+                value={editingDoc.academic_year}
+                onChange={(e) => setEditingDoc({ ...editingDoc, academic_year: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">ภาคเรียนที่</span>
+              <input
+                value={editingDoc.semester}
+                onChange={(e) => setEditingDoc({ ...editingDoc, semester: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-bold">ระดับชั้น / ห้อง</span>
+              <div className="flex gap-1.5">
+                <input
+                  value={editingDoc.grade_level}
+                  onChange={(e) => setEditingDoc({ ...editingDoc, grade_level: e.target.value })}
+                  placeholder="ม.1"
+                  className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
+                />
+                <input
+                  value={editingDoc.room_number}
+                  onChange={(e) => setEditingDoc({ ...editingDoc, room_number: e.target.value })}
+                  placeholder="1"
+                  className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
+                />
+              </div>
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">ครูผู้สอน / ประจำชั้น</span>
+              <input
+                value={editingDoc.teacher_name}
+                onChange={(e) => setEditingDoc({ ...editingDoc, teacher_name: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-semibold"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">ผู้อำนวยการ</span>
+              <input
+                value={editingDoc.director_name}
+                onChange={(e) => setEditingDoc({ ...editingDoc, director_name: e.target.value })}
+                placeholder="เว้นว่างไว้กรอกภายหลังได้"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">รายวิชา</span>
+              <input
+                value={editingDoc.subject_name}
+                onChange={(e) => setEditingDoc({ ...editingDoc, subject_name: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-semibold"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">รหัสวิชา</span>
+              <input
+                value={editingDoc.subject_code}
+                onChange={(e) => setEditingDoc({ ...editingDoc, subject_code: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-bold">หน่วยกิต</span>
+              <input
+                type="number"
+                step="0.5"
+                value={editingDoc.credits}
+                onChange={(e) =>
+                  setEditingDoc({ ...editingDoc, credits: Number(e.target.value) || 0 })
+                }
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">เวลาเรียนเต็ม (ชม.)</span>
+              <input
+                type="number"
+                value={editingDoc.total_hours}
+                onChange={(e) =>
+                  setEditingDoc({ ...editingDoc, total_hours: Number(e.target.value) || 20 })
+                }
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">สัดส่วนระหว่างเรียน</span>
+              <input
+                type="number"
+                value={editingDoc.score_ratio.formative}
+                onChange={(e) =>
+                  setEditingDoc({
+                    ...editingDoc,
+                    score_ratio: { ...editingDoc.score_ratio, formative: Number(e.target.value) || 0 },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">สัดส่วนกลางภาค</span>
+              <input
+                type="number"
+                value={editingDoc.score_ratio.midterm}
+                onChange={(e) =>
+                  setEditingDoc({
+                    ...editingDoc,
+                    score_ratio: { ...editingDoc.score_ratio, midterm: Number(e.target.value) || 0 },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold">สัดส่วนปลายภาค</span>
+              <input
+                type="number"
+                value={editingDoc.score_ratio.final}
+                onChange={(e) =>
+                  setEditingDoc({
+                    ...editingDoc,
+                    score_ratio: { ...editingDoc.score_ratio, final: Number(e.target.value) || 0 },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+              />
+            </label>
+          </div>
+
+          {/* Preset Ratio + Rounding Policy */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+            <label className="space-y-1">
+              <span className="font-bold">ช่วงการตัดสินผล</span>
+              <select
+                value={editingDoc.eval_period_mode}
+                onChange={(e) =>
+                  setEditingDoc({
+                    ...editingDoc,
+                    eval_period_mode: e.target.value as 'SEMESTER' | 'YEARLY',
+                  })
+                }
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold"
+              >
+                <option value="SEMESTER">รายภาคเรียน — มัธยมขยายโอกาส (1 นก. = 40 ชม./ภาค)</option>
+                <option value="YEARLY">รายปี — ประถมศึกษา ป.1–ป.6 (รวมภาค 1 + ภาค 2)</option>
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-bold">สัดส่วนคะแนนยอดนิยม (เลือกเพื่อเติม 3 ช่อง)</span>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const chosen = SCORE_RATIO_PRESETS[Number(e.target.value)];
+                  if (!chosen) return;
+                  setEditingDoc({
+                    ...editingDoc,
+                    score_ratio: {
+                      ...editingDoc.score_ratio,
+                      formative: chosen.formative,
+                      midterm: chosen.midterm,
+                      final: chosen.final,
+                    },
+                  });
+                }}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold"
+              >
+                <option value="">— เลือกเพื่อเติม 3 ช่อง —</option>
+                {SCORE_RATIO_PRESETS.map((p, idx) => (
+                  <option key={p.label} value={idx}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-bold">ปัดคะแนนรวมก่อนตัดสินระดับผล</span>
+              <select
+                value={editingDoc.rounding_policy}
+                onChange={(e) =>
+                  setEditingDoc({
+                    ...editingDoc,
+                    rounding_policy: e.target.value as 'NO_ROUND' | 'ROUND_HALF_UP',
+                  })
+                }
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold"
+              >
+                <option value="NO_ROUND">ไม่ปัด (79.5 = 3.5)</option>
+                <option value="ROUND_HALF_UP">ปัดเศษตั้งแต่ 0.5 ขึ้น (79.5 = 4)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {/* Section 2: ผลการประเมินตามตัวชี้วัดรายบุคคล (หัวข้อ ๑.๑ — Screenshot 3) */}
+        <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                ผลการประเมินตามตัวชี้วัดรายบุคคล (พิมพ์ลงเล่ม ปพ.5 หัวข้อ ๑.๑)
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                พิมพ์คะแนนที่ได้ในแต่ละตัวชี้วัด · ช่องรวมคำนวณสด (แดง = เกินคะแนนเต็ม) · กดนำผลรวมไปใส่ช่อง &quot;เก็บ&quot; ได้ทันที
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 font-bold">
+                <span>เกณฑ์ผ่านตัวชี้วัด (%)</span>
+                <input
+                  type="number"
+                  value={editingDoc.score_ratio.passIndicatorPct}
+                  onChange={(e) =>
+                    setEditingDoc({
+                      ...editingDoc,
+                      score_ratio: {
+                        ...editingDoc.score_ratio,
+                        passIndicatorPct: Number(e.target.value) || 50,
+                      },
+                    })
+                  }
+                  className="w-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-center font-bold"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextIdx = editingDoc.indicators.length + 1;
+                  setEditingDoc({
+                    ...editingDoc,
+                    indicators: [
+                      ...editingDoc.indicators,
+                      {
+                        id: `ind-${Date.now()}`,
+                        orderNo: nextIdx,
+                        code: `ตัวชี้วัด ${nextIdx}`,
+                        description: 'คำอธิบายตัวชี้วัด/ผลการเรียนรู้',
+                        maxScore: 10,
+                      },
+                    ],
+                  });
+                }}
+                className="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 font-bold cursor-pointer"
+              >
+                + เพิ่มตัวชี้วัด
+              </button>
+            </div>
+          </div>
+
+          {/* Indicator Config Pills */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {editingDoc.indicators.map((ind, idx) => (
+              <div
+                key={ind.id}
+                className="flex items-center gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-2"
+              >
+                <span className="font-black text-indigo-700 dark:text-indigo-300 w-5 text-center">
+                  {idx + 1}
+                </span>
+                <input
+                  value={ind.code}
+                  onChange={(e) => {
+                    const next = [...editingDoc.indicators];
+                    next[idx] = { ...next[idx], code: e.target.value };
+                    setEditingDoc({ ...editingDoc, indicators: next });
+                  }}
+                  placeholder="รหัส"
+                  className="w-24 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-bold"
+                />
+                <input
+                  value={ind.description}
+                  onChange={(e) => {
+                    const next = [...editingDoc.indicators];
+                    next[idx] = { ...next[idx], description: e.target.value };
+                    setEditingDoc({ ...editingDoc, indicators: next });
+                  }}
+                  placeholder="คำอธิบายตัวชี้วัด"
+                  className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1"
+                />
+                <input
+                  type="number"
+                  value={ind.maxScore}
+                  onChange={(e) => {
+                    const next = [...editingDoc.indicators];
+                    next[idx] = { ...next[idx], maxScore: Number(e.target.value) || 0 };
+                    setEditingDoc({ ...editingDoc, indicators: next });
+                  }}
+                  className="w-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-center font-bold"
+                  title="คะแนนเต็มตัวชี้วัด"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingDoc({
+                      ...editingDoc,
+                      indicators: editingDoc.indicators.filter((x) => x.id !== ind.id),
+                    })
+                  }
+                  className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const updatedStudents = editingDoc.students.map((stu) => {
+                  const sum = editingDoc.indicators.reduce(
+                    (acc, ind) => acc + Number(stu.indicatorScores?.[ind.id] || 0),
+                    0
+                  );
+                  return { ...stu, formativeScore: sum };
+                });
+                setEditingDoc({ ...editingDoc, students: updatedStudents });
+                showToast('นำผลรวมคะแนนรายตัวชี้วัดไปใส่ช่อง "เก็บ" ครบทุกคนแล้ว!');
+              }}
+              className="px-4 py-2 rounded-full border-2 border-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 font-extrabold cursor-pointer hover:bg-indigo-100 transition"
+            >
+              นำผลรวมไปใส่ช่อง &quot;เก็บ&quot; ทุกคน
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!window.confirm('ล้างคะแนนรายตัวชี้วัดทั้งหมดในตารางนี้หรือไม่?')) return;
+                const cleared = editingDoc.students.map((stu) => ({
+                  ...stu,
+                  indicatorScores: Object.fromEntries(editingDoc.indicators.map((i) => [i.id, 0])),
+                }));
+                setEditingDoc({ ...editingDoc, students: cleared });
+              }}
+              className="px-4 py-2 rounded-full border-2 border-rose-300 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 font-extrabold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Eraser className="w-3.5 h-3.5" /> ล้างทั้งตาราง
+            </button>
+          </div>
+
+          {/* Indicator Scores Table */}
+          <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-slate-800">
+            <table className="w-full text-xs">
+              <thead className="bg-indigo-50/70 dark:bg-slate-800/80">
+                <tr>
+                  <th className="p-2.5 text-center w-12">เลขที่</th>
+                  <th className="p-2.5 text-left min-w-[180px]">ชื่อ - สกุล</th>
+                  {editingDoc.indicators.map((ind, idx) => (
+                    <th key={ind.id} className="p-2 text-center w-20">
+                      <div>{idx + 1}</div>
+                      <div className="text-[10px] font-normal text-slate-500">({ind.maxScore})</div>
+                    </th>
+                  ))}
+                  <th className="p-2.5 text-center w-20">รวม/{indTotalMax}</th>
+                  <th className="p-2.5 text-center w-14">ผล</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {editingDoc.students.map((stu, sIdx) => {
+                  const indSum = editingDoc.indicators.reduce(
+                    (acc, ind) => acc + Number(stu.indicatorScores?.[ind.id] || 0),
+                    0
+                  );
+                  const overMax = editingDoc.indicators.some(
+                    (ind) => Number(stu.indicatorScores?.[ind.id] || 0) > ind.maxScore
+                  );
+                  const passed =
+                    indTotalMax > 0
+                      ? (indSum / indTotalMax) * 100 >= (editingDoc.score_ratio.passIndicatorPct || 50)
+                      : true;
+                  return (
+                    <tr key={stu.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                      <td className="p-2 text-center font-mono text-slate-500">{stu.no}</td>
+                      <td className="p-2 font-bold">{stu.fullName}</td>
+                      {editingDoc.indicators.map((ind) => {
+                        const val = stu.indicatorScores?.[ind.id] ?? 0;
+                        const cellOver = val > ind.maxScore;
+                        return (
+                          <td key={ind.id} className="p-1 text-center">
+                            <input
+                              type="number"
+                              value={val}
+                              onChange={(e) => {
+                                const nextStus = [...editingDoc.students];
+                                nextStus[sIdx] = {
+                                  ...nextStus[sIdx],
+                                  indicatorScores: {
+                                    ...nextStus[sIdx].indicatorScores,
+                                    [ind.id]: Number(e.target.value) || 0,
+                                  },
+                                };
+                                setEditingDoc({ ...editingDoc, students: nextStus });
+                              }}
+                              className={`w-14 rounded-lg border px-1.5 py-1 text-center font-semibold tabular-nums ${
+                                cellOver
+                                  ? 'border-rose-500 bg-rose-50 text-rose-700'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                              }`}
+                            />
+                          </td>
+                        );
+                      })}
+                      <td
+                        className={`p-2 text-center font-black tabular-nums ${
+                          overMax ? 'text-rose-600' : 'text-indigo-700 dark:text-indigo-300'
+                        }`}
+                      >
+                        {indSum}
+                      </td>
+                      <td className="p-2 text-center font-extrabold">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] ${
+                            passed
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-rose-100 text-rose-700'
+                          }`}
+                        >
+                          {passed ? 'ผ' : 'มผ'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Section 3: รายชื่อนักเรียน · เวลาเรียน · คะแนน (เกรดคำนวณสด — Screenshot 5) */}
+        <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+          <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+            <Users className="w-4 h-4 text-indigo-600" />
+            รายชื่อนักเรียน · เวลาเรียน · คะแนน (เกรดคำนวณสด)
+          </h2>
+
+          {/* Bulk Paste Box */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+            <div className="lg:col-span-9 space-y-1">
+              <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                วางรายชื่อทั้งห้องทีเดียว (บรรทัดละ 1 คน: ชื่อ หรือ เลขประจำตัว[เว้นวรรค]ชื่อ — ด.ช./ด.ญ./น.ส. แปลงเป็นคำเต็มให้อัตโนมัติ)
+              </span>
+              <textarea
+                rows={3}
+                value={bulkPasteText}
+                onChange={(e) => setBulkPasteText(e.target.value)}
+                placeholder={'2717 ด.ช.สมชาย ใจดี\n2718 ด.ญ.สมหญิง มีสุข'}
+                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3.5 py-2.5"
+              />
+            </div>
+            <div className="lg:col-span-3 flex flex-col justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleBulkAddStudents}
+                className="py-2.5 px-4 rounded-full border-2 border-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-indigo-100"
+              >
+                <UserPlus className="w-4 h-4" /> + เพิ่มรายชื่อ
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyStudentsFromLatestDoc}
+                className="py-2.5 px-4 rounded-full border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-50"
+              >
+                <Copy className="w-4 h-4 text-indigo-600" /> ดึงรายชื่อจากเอกสารเดิม
+              </button>
+            </div>
+          </div>
+
+          {/* Main Student Gradebook Table */}
+          <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-slate-800">
+            <table className="w-full text-xs">
+              <thead className="bg-indigo-50/70 dark:bg-slate-800/80">
+                <tr>
+                  <th className="p-2 text-center w-11">เลขที่</th>
+                  <th className="p-2 text-center w-24">เลขประจำตัว</th>
+                  <th className="p-2 text-left min-w-[180px]">ชื่อ - สกุล</th>
+                  <th className="p-2 text-center w-20">เวลาเรียน</th>
+                  <th className="p-2 text-center w-14">%</th>
+                  <th className="p-2 text-center w-16">เก็บ</th>
+                  <th className="p-2 text-center w-16">กลางภาค</th>
+                  <th className="p-2 text-center w-16">ปลายภาค</th>
+                  <th className="p-2 text-center w-14">รวม</th>
+                  <th className="p-2 text-center w-16">เกรด</th>
+                  <th className="p-2 text-center w-20">อ่านคิดฯ</th>
+                  <th className="p-2 text-center w-10">ลบ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {editingDoc.students.map((stu, idx) => {
+                  const attPct = Math.min(100, Math.round((stu.attendedHours / totalHours) * 100));
+                  const sum =
+                    Number(stu.formativeScore || 0) +
+                    Number(stu.midtermScore || 0) +
+                    Number(stu.finalScore || 0);
+                  const grade = calculatePp5Grade({
+                    totalScore: sum,
+                    attendancePct: attPct,
+                    roundingPolicy: editingDoc.rounding_policy,
+                    specialStatus: stu.specialStatus,
+                  });
+                  return (
+                    <tr key={stu.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                      <td className="p-1.5 text-center font-mono text-slate-500">{stu.no}</td>
+                      <td className="p-1.5">
+                        <input
+                          value={stu.studentCode}
+                          onChange={(e) => {
+                            const next = [...editingDoc.students];
+                            next[idx] = { ...next[idx], studentCode: e.target.value };
+                            setEditingDoc({ ...editingDoc, students: next });
+                          }}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-center font-mono"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <input
+                          value={stu.fullName}
+                          onChange={(e) => {
+                            const next = [...editingDoc.students];
+                            next[idx] = { ...next[idx], fullName: e.target.value };
+                            setEditingDoc({ ...editingDoc, students: next });
+                          }}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
+                        />
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <input
+                          type="number"
+                          value={stu.attendedHours}
+                          onChange={(e) => {
+                            const next = [...editingDoc.students];
+                            next[idx] = { ...next[idx], attendedHours: Number(e.target.value) || 0 };
+                            setEditingDoc({ ...editingDoc, students: next });
+                          }}
+                          className="w-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 text-center tabular-nums"
+                        />
+                      </td>
+                      <td
+                        className={`p-1.5 text-center font-extrabold tabular-nums ${
+                          attPct < 80 ? 'text-rose-600' : 'text-indigo-700 dark:text-indigo-300'
+                        }`}
+                      >
+                        {attPct}
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <input
+                          type="number"
+                          value={stu.formativeScore}
+                          onChange={(e) => {
+                            const next = [...editingDoc.students];
+                            next[idx] = { ...next[idx], formativeScore: Number(e.target.value) || 0 };
+                            setEditingDoc({ ...editingDoc, students: next });
+                          }}
+                          className="w-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 text-center tabular-nums"
+                        />
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <input
+                          type="number"
+                          value={stu.midtermScore}
+                          onChange={(e) => {
+                            const next = [...editingDoc.students];
+                            next[idx] = { ...next[idx], midtermScore: Number(e.target.value) || 0 };
+                            setEditingDoc({ ...editingDoc, students: next });
+                          }}
+                          className="w-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 text-center tabular-nums"
+                        />
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <input
+                          type="number"
+                          value={stu.finalScore}
+                          onChange={(e) => {
+                            const next = [...editingDoc.students];
+                            next[idx] = { ...next[idx], finalScore: Number(e.target.value) || 0 };
+                            setEditingDoc({ ...editingDoc, students: next });
+                          }}
+                          className="w-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 text-center tabular-nums"
+                        />
+                      </td>
+                      <td className="p-1.5 text-center font-black text-indigo-700 dark:text-indigo-300 tabular-nums">
+                        {sum}
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-black text-[11px] ${
+                            grade === '4' || grade === '3.5'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : grade === '0' || grade === 'มส' || grade === 'ร'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-indigo-100 text-indigo-800'
+                          }`}
+                        >
+                          {grade}
+                        </span>
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <select
+                          value={stu.rtwLevel}
+                          onChange={(e) => {
+                            const next = [...editingDoc.students];
+                            next[idx] = { ...next[idx], rtwLevel: Number(e.target.value) };
+                            setEditingDoc({ ...editingDoc, students: next });
+                          }}
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 text-[11px] font-bold"
+                        >
+                          <option value={3}>3 ดีเยี่ยม</option>
+                          <option value={2}>2 ดี</option>
+                          <option value={1}>1 ผ่าน</option>
+                          <option value={0}>0 ไม่ผ่าน</option>
+                        </select>
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingDoc({
+                              ...editingDoc,
+                              students: editingDoc.students.filter((x) => x.id !== stu.id),
+                            })
+                          }
+                          className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Bottom Utility Bar (Exact Screenshot 5) */}
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() =>
+                setEditingDoc({
+                  ...editingDoc,
+                  students: [
+                    ...editingDoc.students,
+                    {
+                      id: `stu-${Date.now()}`,
+                      no: editingDoc.students.length + 1,
+                      studentCode: '',
+                      fullName: '',
+                      attendedHours: editingDoc.total_hours || 20,
+                      indicatorScores: Object.fromEntries(editingDoc.indicators.map((i) => [i.id, 0])),
+                      formativeScore: 0,
+                      midtermScore: 0,
+                      finalScore: 0,
+                      specialStatus: '',
+                      retest1: '',
+                      retest2: '',
+                      finalAfterRetest: '',
+                      traitsScores: [3, 3, 3, 3, 3, 3, 3, 3],
+                      rtwLevel: 3,
+                      note: '',
+                    },
+                  ],
+                })
+              }
+              className="px-4 py-2 rounded-full border-2 border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 font-extrabold cursor-pointer"
+            >
+              + เพิ่มนักเรียน 1 แถว
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const filled = editingDoc.students.map((s) =>
+                  s.attendedHours > 0 ? s : { ...s, attendedHours: editingDoc.total_hours || 20 }
+                );
+                setEditingDoc({ ...editingDoc, students: filled });
+                showToast('เติมเวลาเรียนเต็มให้ช่องที่ยังว่างเรียบร้อย');
+              }}
+              className="px-4 py-2 rounded-full border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 font-extrabold cursor-pointer"
+            >
+              เติมเวลาเรียนเต็มให้ช่องที่ยังว่าง
+            </button>
+
+            <button
+              type="button"
+              disabled={genPp6Mutation.isPending}
+              onClick={() => genPp6Mutation.mutate(editingDoc.id)}
+              className="px-4 py-2 rounded-full border-2 border-orange-400 bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-200 font-extrabold cursor-pointer"
+            >
+              สร้างร่าง ปพ.6 รายคนทั้งห้อง
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const renumbered = editingDoc.students.map((s, i) => ({ ...s, no: i + 1 }));
+                setEditingDoc({ ...editingDoc, students: renumbered });
+                showToast('รันเลขที่ 1 ถึง ' + renumbered.length + ' ใหม่เรียบร้อย');
+              }}
+              className="px-4 py-2 rounded-full border-2 border-sky-400 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 font-extrabold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <ListOrdered className="w-3.5 h-3.5" /> รันเลขที่ใหม่
+            </button>
+          </div>
+        </div>
+
+        {/* Section 4: ดาวน์โหลด & สั่งพิมพ์ Spooling A4 (Exact Screenshot 1!) */}
+        <div className="rounded-[24px] border-2 border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-sm">
+          <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-indigo-600" /> ดาวน์โหลดและสั่งพิมพ์ A4 เป๊ะทุกหน้า (Google Docs · Word · Excel · PDF · Print Spooling)
+          </h2>
+
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() =>
+                void downloadAuthenticatedAcademicFile(
+                  `/academic-docs/${editingDoc.id}/export/word?mode=FULL_PP5`,
+                  `${editingDoc.title_th}.doc`
+                )
+              }
+              className="px-5 py-3 rounded-full bg-gradient-to-b from-indigo-500 to-violet-700 hover:brightness-105 text-white font-black shadow-md shadow-indigo-500/25 inline-flex items-center gap-2 cursor-pointer"
+            >
+              <FileText className="w-4 h-4" /> ไฟล์ Word / Google Docs (.doc)
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                void downloadAuthenticatedAcademicFile(
+                  `/academic-docs/${editingDoc.id}/export/excel`,
+                  `${editingDoc.title_th}.xlsx`
+                )
+              }
+              className="px-5 py-3 rounded-full bg-gradient-to-b from-emerald-500 to-teal-800 hover:brightness-105 text-white font-black shadow-md shadow-emerald-600/25 inline-flex items-center gap-2 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4" /> ไฟล์ Excel (.xlsx)
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setPrintModal({
+                  open: true,
+                  docId: editingDoc.id,
+                  title: editingDoc.title_th,
+                  mode: 'RANKING',
+                })
+              }
+              className="px-5 py-3 rounded-full border-2 border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 font-extrabold inline-flex items-center gap-2 cursor-pointer hover:bg-indigo-100"
+            >
+              แบบสรุปคะแนนรายชั้น (เรียงอันดับ)
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setPrintModal({
+                  open: true,
+                  docId: editingDoc.id,
+                  title: editingDoc.title_th,
+                  mode: 'INDIVIDUAL_PP6',
+                })
+              }
+              className="px-5 py-3 rounded-full border-2 border-violet-400 bg-violet-50/70 dark:bg-violet-950/40 text-violet-800 dark:text-violet-200 font-extrabold inline-flex items-center gap-2 cursor-pointer hover:bg-violet-100"
+            >
+              ใบแจ้งผลรายบุคคล (แจกผู้ปกครอง/นักเรียน)
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setPrintModal({
+                  open: true,
+                  docId: editingDoc.id,
+                  title: editingDoc.title_th,
+                  mode: 'FULL_PP5',
+                })
+              }
+              className="px-5 py-3 rounded-full bg-gradient-to-r from-[#FF5200] to-amber-500 hover:brightness-105 text-white font-black shadow-md inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" /> ดูตัวอย่างทีละหน้า A4 &amp; สั่งพิมพ์ Spooling
+            </button>
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            เกรด · ร้อยละเวลาเรียน · สรุปสถิติ คำนวณให้อัตโนมัติจากข้อมูลที่กรอก — จัดขนาดกระดาษ A4 แนวนอน/แนวตั้ง ล็อกระยะขอบไม่ให้เลื่อนหน้า พร้อมเปิดแก้ไขต่อใน Google Docs / MS Word หรือสั่งพิมพ์ผ่าน Printer Spooler ของเครื่องได้ทันที
+          </p>
+        </div>
+
+        {/* Modals */}
+        <WeeklyPenAttendanceModal
+          open={weeklyModalOpen}
+          doc={editingDoc}
+          isSaving={penAttMutation.isPending}
+          onClose={() => setWeeklyModalOpen(false)}
+          onMarkCell={(date, studentId, mark) =>
+            penAttMutation.mutate({ docId: editingDoc.id, date, studentId, mark })
+          }
+          onMarkAllPresent={(date) =>
+            penAttMutation.mutate({ docId: editingDoc.id, date, markAll: 'PRESENT' })
+          }
+        />
+
+        <Pp5PrintSpoolModal
+          open={printModal.open}
+          documentId={printModal.docId}
+          documentTitle={printModal.title}
+          initialMode={printModal.mode}
+          onClose={() => setPrintModal({ ...printModal, open: false })}
+        />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VIEW A: ศูนย์เอกสารประเมินผล ปพ. / อบ. & เอกสารของฉัน (Screenshots 6 & 7)
+  // =========================================================================
+  return (
+    <div className="space-y-6 text-xs">
+      {toast && (
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full bg-slate-900 text-white text-xs font-extrabold shadow-2xl flex items-center gap-2 animate-popup-spring">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* Hero Header */}
+      <div className="rounded-[28px] bg-gradient-to-br from-indigo-700 via-violet-700 to-blue-600 text-white p-5 sm:p-6 shadow-lg flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1.5 max-w-2xl">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur text-[11px] font-extrabold">
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            เสาหลักที่ 1 · งานธุรการชั้นเรียน &amp; วิชาการ สพฐ. (อ.3 – ป.6 – ม.3)
+          </span>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight">
+            ศูนย์เอกสารประเมินผล ปพ. / อบ. &amp; ตารางเช็คชื่อรายสัปดาห์
+          </h1>
+          <p className="text-xs text-white/90">
+            สร้างและจัดเก็บเอกสาร ปพ.4–8 และ อบ.1–3 ครบวงจร พร้อมปากกาจิ้มเช็คชื่อรายสัปดาห์ คำนวณเกรด/ตัวชี้วัดสด ส่งออก Google Docs / Word / Excel และสั่งพิมพ์ A4 เป๊ะทุกหน้าผ่าน Spooler
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => createDocMutation.mutate('PP5_SUBJECT')}
+          className="px-5 py-2.5 rounded-full bg-white text-indigo-800 hover:bg-amber-50 text-xs font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" /> สร้างเล่ม ปพ.5 ใหม่ทันที
+        </button>
+      </div>
+
+      {/* My Documents Archive (Screenshot 6) */}
+      <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+            <FileSpreadsheet className="w-5 h-5 text-indigo-600" />
+            เอกสารของฉัน ({allDocs.length})
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+          <div className="md:col-span-6 relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
+            <input
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
+              placeholder="ค้นหาชื่อเอกสาร รหัสวิชา หรือระดับชั้น..."
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 pl-9 pr-3 py-2"
+            />
+          </div>
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="md:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3 py-2 font-semibold"
+          >
+            <option value="ALL">ทุกประเภทเอกสาร</option>
+            {ACADEMIC_DOC_CATALOG.map((c) => (
+              <option key={c.type} value={c.type}>
+                {c.code}
+              </option>
+            ))}
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="md:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3 py-2 font-semibold"
+          >
+            <option value="ALL">ทุกสถานะ</option>
+            <option value="COMPLETED">ครบ 100%</option>
+            <option value="DRAFT">กำลังจัดทำ</option>
+          </select>
+        </div>
+
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {filteredDocs.map((doc) => {
+            const cat = ACADEMIC_DOC_CATALOG.find((c) => c.type === doc.doc_type);
+            const isComplete = doc.completion_pct >= 100;
+            return (
+              <div
+                key={doc.id}
+                className="py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 rounded-xl px-2 transition"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        cat?.badgeColor || 'bg-indigo-100 text-indigo-800'
+                      }`}
+                    >
+                      {cat?.code || doc.doc_type}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingDoc(doc)}
+                      className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white hover:text-indigo-600 text-left cursor-pointer truncate"
+                    >
+                      {doc.title_th}
+                    </button>
+                  </div>
+                  <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                    <span>นักเรียน {doc.students.length} คน</span>
+                    <span>ตัวชี้วัด {doc.indicators.length} ข้อ</span>
+                    <span>เช็คชื่อแล้ว {doc.attendance_sessions.length} คาบ</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5 mr-1">
+                    <span
+                      className={`text-[11px] font-extrabold tabular-nums ${
+                        isComplete ? 'text-emerald-600' : 'text-indigo-600'
+                      }`}
+                    >
+                      {isComplete ? '✓ ครบ 100%' : `${doc.completion_pct}%`}
+                    </span>
+                    <div className="w-16 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          isComplete ? 'bg-emerald-500' : 'bg-indigo-500'
+                        }`}
+                        style={{ width: `${doc.completion_pct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditingDoc(doc)}
+                    className="px-3.5 py-1.5 rounded-full border-2 border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-indigo-100"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> {isComplete ? 'เปิดแก้ไข' : 'ทำต่อ'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadAuthenticatedAcademicFile(
+                        `/academic-docs/${doc.id}/export/word?mode=FULL_PP5`,
+                        `${doc.title_th}.doc`
+                      )
+                    }
+                    className="px-3.5 py-1.5 rounded-full border-2 border-violet-300 bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-violet-50"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> Word
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPrintModal({
+                        open: true,
+                        docId: doc.id,
+                        title: doc.title_th,
+                        mode: 'FULL_PP5',
+                      })
+                    }
+                    className="px-3.5 py-1.5 rounded-full border-2 border-amber-300 bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-amber-100"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> พิมพ์ A4
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="ลบเอกสาร"
+                    onClick={() => {
+                      if (window.confirm(`ต้องการลบเอกสาร "${doc.title_th}" หรือไม่?`)) {
+                        deleteDocMutation.mutate(doc.id);
+                      }
+                    }}
+                    className="w-8 h-8 rounded-full border-2 border-rose-200 text-rose-500 hover:bg-rose-50 flex items-center justify-center cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Create New Document Grid (Exact Screenshot 7 — 14 OBEC Types!) */}
+      <div className="space-y-3">
+        <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white px-1">
+          + สร้างเอกสารใหม่ — เลือกประเภท (ปพ.4–8 และ อบ.1–3 ครบชุด)
+        </h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          {ACADEMIC_DOC_CATALOG.map((item) => (
+            <button
+              key={item.type}
+              type="button"
+              disabled={createDocMutation.isPending}
+              onClick={() => createDocMutation.mutate(item.type)}
+              className={`text-left rounded-[22px] border p-4 bg-white dark:bg-slate-900 hover:border-indigo-400 hover:shadow-md transition cursor-pointer flex flex-col justify-between gap-2 ${
+                item.highlight
+                  ? 'border-indigo-400 ring-2 ring-indigo-500/15'
+                  : 'border-slate-200/80 dark:border-slate-800'
+              }`}
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${item.badgeColor}`}>
+                    {item.code}
+                  </span>
+                  <span className="text-[10.5px] font-bold text-indigo-600 dark:text-indigo-400">
+                    + สร้างใหม่
+                  </span>
+                </div>
+                <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white leading-snug">
+                  {item.titleTh}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {item.subtitleTh}
+                </p>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Pp5PrintSpoolModal
+        open={printModal.open}
+        documentId={printModal.docId}
+        documentTitle={printModal.title}
+        initialMode={printModal.mode}
+        onClose={() => setPrintModal({ ...printModal, open: false })}
+      />
+    </div>
+  );
+};
