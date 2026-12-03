@@ -17,19 +17,26 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Mic,
   Moon,
+  PackageCheck,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  QrCode,
   Search,
+  Sparkles,
   Sun,
   X,
   CheckSquare,
+  Lightbulb,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, MenuNodeDto } from '../lib/apiClient';
 import { DynamicLucideIcon } from '../components/DynamicIcon';
+import {
+  QuickCreatePopupModal,
+  TeacherWelcomePopupModal,
+} from '../components/TeacherPopupHub';
 
 interface AppShellProps {
   currentRoute: string;
@@ -70,6 +77,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const [welcomePopupOpen, setWelcomePopupOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
   const { data: menuTreeData, isLoading: menusLoading } = useQuery({
@@ -103,6 +111,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       if (e.key === 'Escape') {
         setCmdOpen(false);
         setQuickCreateOpen(false);
+        setWelcomePopupOpen(false);
         setNotifOpen(false);
       }
     };
@@ -431,69 +440,60 @@ export const AppShell: React.FC<AppShellProps> = ({
               </div>
             </div>
 
-            {/* Center: Command Palette Trigger (Cmd/Ctrl + K) */}
+            {/* Center: Swiggy-Inspired Pill Search Bar (Cmd/Ctrl + K) */}
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="hidden lg:flex items-center justify-between w-72 px-3.5 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-500 hover:border-indigo-400 transition cursor-pointer"
+              className="hidden lg:flex items-center justify-between w-80 px-4 py-2 rounded-full border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-500 shadow-2xs hover:border-amber-400 transition cursor-pointer"
             >
               <span className="flex items-center gap-2">
-                <Search className="w-3.5 h-3.5" />
-                <span>ค้นหาเมนู นักเรียน ครุภัณฑ์...</span>
+                <Search className="w-3.5 h-3.5 text-amber-500" />
+                <span>ค้นหาเมนู นักเรียน ป.1–ม.3 พัสดุ...</span>
               </span>
-              <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-mono flex items-center gap-0.5">
-                <Command className="w-2.5 h-2.5" />K
-              </kbd>
+              <span className="flex items-center gap-1.5">
+                <Mic className="w-3.5 h-3.5 text-[#FF5200]" />
+                <kbd className="px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-mono flex items-center gap-0.5">
+                  <Command className="w-2.5 h-2.5" />K
+                </kbd>
+              </span>
             </button>
 
-            {/* Right: Term Switcher + Quick Create + Notif + Theme + Profile */}
+            {/* Right: Extended-School Guide + Term + Quick Create Pop-up + Notif + Theme + Profile */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <select
-                value={academicTerm}
-                onChange={(e) => setAcademicTerm(e.target.value)}
-                className="hidden sm:block rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              <button
+                type="button"
+                onClick={() => setWelcomePopupOpen(true)}
+                className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-105 text-white text-[11px] font-extrabold shadow-xs cursor-pointer whitespace-nowrap"
+                title="เปิดเมนูลัดครูโรงเรียนขยายโอกาส (ป.1–ม.3)"
               >
-                {TERMS.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>คู่มือครู ป.1–ม.3</span>
+              </button>
 
-              {/* Quick Create Dropdown */}
-              <div className="relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setQuickCreateOpen((v) => !v)}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs whitespace-nowrap"
+              <div className="relative hidden sm:flex items-center shrink-0">
+                <select
+                  value={academicTerm}
+                  onChange={(e) => setAcademicTerm(e.target.value)}
+                  className="appearance-none rounded-full border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-3 pr-7 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus:border-amber-400"
                 >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">สร้างด่วน</span>
-                </button>
-                {quickCreateOpen && (
-                  <div className="absolute right-0 mt-2 w-52 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-1.5 z-50 text-xs">
-                    {[
-                      { label: 'เช็กชื่อนักเรียนวันนี้', route: '/classroom/attendance' },
-                      { label: 'เพิ่มนวัตกรรม / น้องลิ้นจี่', route: '/innovation/projects' },
-                      { label: 'ขอจัดซื้อจัดจ้าง (สพฐ.)', route: '/procurement/requests' },
-                      { label: 'เพิ่มงาน Sony TFP / โครงการ', route: '/general/projects' },
-                      { label: 'ออกรายงานราชการ สพฐ.', route: '/reports' },
-                    ].map((q) => (
-                      <button
-                        key={q.route}
-                        type="button"
-                        onClick={() => {
-                          setQuickCreateOpen(false);
-                          onNavigate(q.route);
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold cursor-pointer"
-                      >
-                        + {q.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                  {TERMS.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5" />
               </div>
+
+              {/* Quick Create Colorful Modal Trigger */}
+              <button
+                type="button"
+                onClick={() => setQuickCreateOpen(true)}
+                className="px-3 sm:px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#FF5200] to-amber-500 hover:brightness-105 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">สร้างด่วน</span>
+              </button>
 
               {/* Notifications Popover */}
               <div className="relative">
@@ -559,13 +559,13 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
       </div>
 
-      {/* Mobile Bottom Navigation Bar (< 768px): 4 high-frequency actions */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 z-40 grid grid-cols-4 gap-1">
+      {/* Swiggy-Inspired Mobile Bottom Tab Bar with Glowing Gradient CTA Pill */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 z-40 grid grid-cols-5 gap-1 items-center">
         <button
           type="button"
           onClick={() => onNavigate('/dashboard')}
-          className={`flex flex-col items-center py-1 rounded-xl text-[11px] font-bold cursor-pointer ${
-            currentRoute === '/dashboard' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'
+          className={`flex flex-col items-center py-1 rounded-xl text-[10.5px] font-bold cursor-pointer ${
+            currentRoute === '/dashboard' ? 'text-[#FF5200]' : 'text-slate-500'
           }`}
         >
           <Home className="w-4 h-4" />
@@ -574,32 +574,60 @@ export const AppShell: React.FC<AppShellProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('/classroom/attendance')}
-          className={`flex flex-col items-center py-1 rounded-xl text-[11px] font-bold cursor-pointer ${
-            currentRoute === '/classroom/attendance' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'
+          className={`flex flex-col items-center py-1 rounded-xl text-[10.5px] font-bold cursor-pointer ${
+            currentRoute.startsWith('/classroom') ? 'text-indigo-600' : 'text-slate-500'
           }`}
         >
           <CheckSquare className="w-4 h-4" />
-          <span>เช็คชื่อ</span>
+          <span>ปพ.5</span>
         </button>
         <button
           type="button"
-          onClick={() => onNavigate('/procurement/assets')}
-          className={`flex flex-col items-center py-1 rounded-xl text-[11px] font-bold cursor-pointer ${
-            currentRoute === '/procurement/assets' ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500'
+          onClick={() => onNavigate('/procurement/requests')}
+          className={`flex flex-col items-center py-1 rounded-xl text-[10.5px] font-bold cursor-pointer relative ${
+            currentRoute.startsWith('/procurement') ? 'text-amber-600' : 'text-slate-500'
           }`}
         >
-          <QrCode className="w-4 h-4" />
-          <span>สแกน QR</span>
+          <span className="px-1 rounded bg-amber-500 text-white text-[8px] font-black -mt-1 mb-0.5">
+            3 ส่วน
+          </span>
+          <PackageCheck className="w-4 h-4" />
+          <span>e-GP</span>
         </button>
         <button
           type="button"
-          onClick={() => setMobileDrawerOpen(true)}
-          className="flex flex-col items-center py-1 rounded-xl text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
+          onClick={() => onNavigate('/innovation/projects')}
+          className={`flex flex-col items-center py-1 rounded-xl text-[10.5px] font-bold cursor-pointer relative ${
+            currentRoute.startsWith('/innovation') ? 'text-violet-600' : 'text-slate-500'
+          }`}
         >
-          <Menu className="w-4 h-4" />
-          <span>เมนูทั้งหมด</span>
+          <span className="px-1 rounded bg-rose-500 text-white text-[8px] font-black -mt-1 mb-0.5">
+            AI
+          </span>
+          <Lightbulb className="w-4 h-4" />
+          <span>นวัตกรรม</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setQuickCreateOpen(true)}
+          className="flex flex-col items-center justify-center py-2 px-1 rounded-2xl bg-gradient-to-r from-fuchsia-600 via-pink-500 to-[#FF5200] text-white text-[10px] font-extrabold shadow-md cursor-pointer"
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>สร้างด่วน</span>
         </button>
       </nav>
+
+      {/* Vibrant Teacher Pop-up Modals */}
+      <QuickCreatePopupModal
+        open={quickCreateOpen}
+        onClose={() => setQuickCreateOpen(false)}
+        onNavigate={(r) => onNavigate(r)}
+      />
+      <TeacherWelcomePopupModal
+        open={welcomePopupOpen}
+        onClose={() => setWelcomePopupOpen(false)}
+        onNavigate={(r) => onNavigate(r)}
+      />
 
       {/* Global Command Palette Modal (Cmd/Ctrl + K) */}
       {cmdOpen && (

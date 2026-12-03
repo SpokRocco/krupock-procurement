@@ -110,90 +110,94 @@ export const ProcurementAssetPage: React.FC<{ initialRoute: string }> = ({ initi
 
   return (
     <div className="space-y-5">
-      {/* Header + 5 Workbench Tabs */}
-      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 text-[11px] font-bold">
-              เสาหลักที่ 3 · งานพัสดุ e-GP 3 ส่วน &amp; ครุภัณฑ์ หค. (KRUPOCK.COM)
-            </span>
-            <h1 className="text-lg sm:text-xl font-extrabold mt-1">
-              ระบบจัดซื้อจัดจ้าง e-GP ครบวงจร · AI สแกนสมุดเลข / ใบส่งของ / ใบสั่งซื้อ สพฐ.
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              เก็บประวัติโครงการ เพิ่ม/ลบ/แก้ไข ติดตาม 8 ขั้นตอน พร้อมออกไฟล์ .DOCX (Word/Docs) และ PDF A4 ฟอนต์ TH Sarabun เลขไทยแท้
-            </p>
+      {/* Swiggy-Inspired Gradient Banner + Folder-Tab Switcher */}
+      <div className="rounded-[28px] overflow-hidden shadow-md border border-amber-500/20 bg-gradient-to-br from-[#FF5200] via-amber-500 to-orange-600 text-white">
+        <div className="p-5 sm:p-6 pb-3 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="px-3 py-0.5 rounded-full bg-white/20 backdrop-blur-xs text-white text-[11px] font-extrabold">
+                เสาหลักที่ 3 · งานพัสดุ e-GP 3 ส่วน &amp; ครุภัณฑ์ หค. (ขยายโอกาส ป.1–ม.3)
+              </span>
+              <h1 className="text-lg sm:text-xl font-extrabold mt-1.5">
+                ระบบจัดซื้อจัดจ้าง e-GP ครบวงจร · AI สแกนสมุดเลข / ใบส่งของ / ใบสั่งซื้อ สพฐ.
+              </h1>
+              <p className="text-xs text-white/90 mt-0.5">
+                เก็บประวัติโครงการ เพิ่ม/ลบ/แก้ไข ติดตาม 8 ขั้นตอน พร้อมออกไฟล์ .DOCX (Word/Docs) และ PDF A4 ฟอนต์ TH Sarabun เลขไทยแท้
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs font-extrabold">
+              <span className="px-3 py-1.5 rounded-full bg-white text-orange-700 shadow-xs">
+                {projects.length} โครงการ
+              </span>
+              <span className="px-3 py-1.5 rounded-full bg-slate-950/25 text-white border border-white/25">
+                {egpData.codes.length} รหัสในทะเบียน
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-2 text-xs font-bold">
-            <span className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200">
-              {projects.length} โครงการ
-            </span>
-            <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200">
-              {egpData.codes.length} รหัสในทะเบียน
-            </span>
+
+          {/* 5 Swiggy Folder Tabs with Micro-Badges */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-1">
+            {[
+              {
+                id: 'projects' as const,
+                title: 'ทะเบียนโครงการ & e-GP',
+                badge: '8 ขั้นตอน',
+                badgeBg: 'bg-indigo-600 text-white',
+                icon: FolderKanban,
+              },
+              {
+                id: 'part1_codes' as const,
+                title: 'ส่วนที่ 1 · สแกนสมุดเลข',
+                badge: 'AI สมุด',
+                badgeBg: 'bg-violet-600 text-white',
+                icon: BookOpen,
+              },
+              {
+                id: 'part2_items' as const,
+                title: 'ส่วนที่ 2 · สแกนใบส่งของ',
+                badge: 'แบ่ง 2 หน้า',
+                badgeBg: 'bg-blue-600 text-white',
+                icon: ScanLine,
+              },
+              {
+                id: 'part3_po' as const,
+                title: 'ส่วนที่ 3 · ใบสั่งซื้อ สพฐ.',
+                badge: '100% ฟอร์ม',
+                badgeBg: 'bg-emerald-600 text-white',
+                icon: Wand2,
+              },
+              {
+                id: 'assets' as const,
+                title: `ครุภัณฑ์ หค. (${assetData.assets.length})`,
+                badge: 'QR Scan',
+                badgeBg: 'bg-slate-900 text-white',
+                icon: QrCode,
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              const isActive = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`swiggy-folder-tab -mb-3 pb-4 pt-2.5 px-3 text-left transition cursor-pointer flex flex-col gap-1 ${
+                    isActive
+                      ? 'bg-[#F7F8FA] dark:bg-slate-950 text-slate-900 dark:text-white shadow-sm'
+                      : 'bg-white/15 hover:bg-white/25 text-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold ${item.badgeBg}`}>
+                      {item.badge}
+                    </span>
+                  </div>
+                  <div className="text-xs font-extrabold truncate">{item.title}</div>
+                </button>
+              );
+            })}
           </div>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-xl text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => setTab('projects')}
-            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
-              tab === 'projects'
-                ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700 dark:text-amber-300'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <FolderKanban className="w-3.5 h-3.5" /> ทะเบียนโครงการ &amp; สถานะ e-GP
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('part1_codes')}
-            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
-              tab === 'part1_codes'
-                ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700 dark:text-amber-300'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5" /> ส่วนที่ 1 · สแกนสมุดเลข &amp; รายงานรหัส
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('part2_items')}
-            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
-              tab === 'part2_items'
-                ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700 dark:text-amber-300'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <ScanLine className="w-3.5 h-3.5" /> ส่วนที่ 2 · สแกนใบส่งของ &amp; แบ่ง 2 หน้า
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('part3_po')}
-            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
-              tab === 'part3_po'
-                ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700 dark:text-amber-300'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <Wand2 className="w-3.5 h-3.5" /> ส่วนที่ 3 · ใบสั่งซื้อ (PO สพฐ.)
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('assets')}
-            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition ${
-              tab === 'assets'
-                ? 'bg-white dark:bg-slate-900 shadow-2xs text-amber-700 dark:text-amber-300'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <QrCode className="w-3.5 h-3.5" /> ครุภัณฑ์ หค. ({assetData.assets.length})
-          </button>
         </div>
       </div>
 

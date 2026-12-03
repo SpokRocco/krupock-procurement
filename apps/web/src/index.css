@@ -25,6 +25,44 @@
   font-family: 'Sarabun', 'TH Sarabun New', 'TH SarabunPSK', serif;
 }
 
+@keyframes krupockPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.95);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes krupockSoftPulse {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.animate-popup-spring {
+  animation: krupockPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-float-soft {
+  animation: krupockSoftPulse 3.2s ease-in-out infinite;
+}
+
+/* Swiggy-inspired folder tab cutout accent */
+.swiggy-folder-tab {
+  border-top-left-radius: 18px;
+  border-top-right-radius: 18px;
+}
+
 /* Smooth Apple/iOS Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

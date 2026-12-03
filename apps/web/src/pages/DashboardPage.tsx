@@ -19,6 +19,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Award,
+  BookOpen,
   Briefcase,
   CheckCircle2,
   CheckSquare,
@@ -30,12 +31,14 @@ import {
   History,
   Lightbulb,
   PackageCheck,
-  Printer,
+  ScanLine,
   ShieldCheck,
   Sparkles,
+  Wand2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/apiClient';
+import { TeacherWelcomePopupModal } from '../components/TeacherPopupHub';
 
 interface DashboardSummaryDto {
   ok: boolean;
@@ -118,6 +121,8 @@ export const DashboardPage: React.FC<{ onNavigate: (route: string) => void }> = 
   const { user, effectiveRole, academicTerm } = useAuth();
   const qc = useQueryClient();
   const [chartTab, setChartTab] = useState<'attendance' | 'budget' | 'assets'>('attendance');
+  const [schoolBand, setSchoolBand] = useState<'ALL' | 'PRIMARY' | 'JUNIOR_HIGH'>('ALL');
+  const [guideModalOpen, setGuideModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -205,61 +210,190 @@ export const DashboardPage: React.FC<{ onNavigate: (route: string) => void }> = 
         </div>
       )}
 
-      {/* Row 1 — Context Banner (col-span-full) */}
-      <section className="col-span-full rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800 text-[11px] font-bold">
-              {BRAND_CREATOR_INFO.brandName} · {academicTerm}
-            </span>
-            <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${ROLE_METADATA[effectiveRole].pillClass}`}>
-              {ROLE_METADATA[effectiveRole].labelTh}
-            </span>
-            {!data.settings.directorName && (
-              <span className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-medium">
-                ชื่อผู้อำนวยการ: เว้นว่างไว้กรอกภายหลัง
-              </span>
-            )}
-          </div>
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-            สวัสดีค่ะ/ครับ, {user?.fullName || BRAND_CREATOR_INFO.creatorName}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {user?.position || BRAND_CREATOR_INFO.creatorPosition} · {data.settings.schoolName} ({BRAND_CREATOR_INFO.schoolAffiliation})
-          </p>
-        </div>
+      {/* Row 1 — Swiggy-Inspired Vibrant Hero Banner + Folder Tabs (col-span-full) */}
+      <section className="col-span-full rounded-[28px] overflow-hidden shadow-md border border-violet-500/20 bg-gradient-to-br from-[#2B064D] via-indigo-900 to-[#581C87] text-white">
+        <div className="p-5 sm:p-6 space-y-5">
+          {/* Header Greeting + Extended-School Level Switcher */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 rounded-full bg-gradient-to-r from-[#FF5200] to-amber-500 text-white text-[11px] font-extrabold shadow-xs">
+                  {BRAND_CREATOR_INFO.brandName} · ขยายโอกาส ป.1–ป.6 &amp; ม.1–ม.3
+                </span>
+                <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${ROLE_METADATA[effectiveRole].pillClass}`}>
+                  {ROLE_METADATA[effectiveRole].labelTh}
+                </span>
+                {!data.settings.directorName && (
+                  <span className="px-2.5 py-1 rounded-full bg-white/15 text-white/90 text-[11px] font-medium">
+                    ชื่อผู้อำนวยการ: เว้นว่างไว้กรอกภายหลัง
+                  </span>
+                )}
+              </div>
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+                สวัสดีค่ะ/ครับ, {user?.fullName || BRAND_CREATOR_INFO.creatorName}
+              </h1>
+              <p className="text-xs sm:text-sm text-white/80">
+                {user?.position || BRAND_CREATOR_INFO.creatorPosition} · {data.settings.schoolName} ({academicTerm})
+              </p>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('/classroom/attendance')}
-            className="px-3.5 py-2 rounded-full bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-800 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <CheckSquare className="w-3.5 h-3.5" /> เช็คชื่อวันนี้
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('/innovation/projects')}
-            className="px-3.5 py-2 rounded-full bg-violet-50 hover:bg-violet-100 dark:bg-violet-950/60 dark:hover:bg-violet-900/70 text-violet-700 dark:text-violet-200 border border-violet-200/80 dark:border-violet-800 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <Lightbulb className="w-3.5 h-3.5" /> เพิ่มนวัตกรรม
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('/procurement/requests')}
-            className="px-3.5 py-2 rounded-full bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/70 text-amber-800 dark:text-amber-200 border border-amber-200/80 dark:border-amber-800 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <PackageCheck className="w-3.5 h-3.5" /> เบิก/ยืมพัสดุ
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('/reports')}
-            className="px-3.5 py-2 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" /> ออกรายงาน สพฐ.
-          </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex bg-white/10 p-1 rounded-full text-[11px] font-bold backdrop-blur-xs">
+                {[
+                  { id: 'ALL' as const, label: 'ทั้งโรงเรียน (ป.1–ม.3)' },
+                  { id: 'PRIMARY' as const, label: 'ประถม ป.1–ป.6' },
+                  { id: 'JUNIOR_HIGH' as const, label: 'มัธยม ม.1–ม.3' },
+                ].map((lv) => (
+                  <button
+                    key={lv.id}
+                    type="button"
+                    onClick={() => setSchoolBand(lv.id)}
+                    className={`px-3 py-1.5 rounded-full transition cursor-pointer ${
+                      schoolBand === lv.id
+                        ? 'bg-white text-slate-950 font-extrabold shadow-2xs'
+                        : 'text-white/85 hover:text-white'
+                    }`}
+                  >
+                    {lv.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setGuideModalOpen(true)}
+                className="px-3.5 py-2 rounded-full bg-gradient-to-r from-[#FF5200] to-amber-500 hover:brightness-105 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer animate-float-soft"
+              >
+                <Sparkles className="w-3.5 h-3.5" /> เมนูลัดครู (ป๊อปอัพ)
+              </button>
+            </div>
+          </div>
+
+          {/* 4 Swiggy Folder-Tab Navigation Tiles */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {[
+              {
+                title: 'ธุรการชั้นเรียน ปพ.5',
+                badge: schoolBand === 'JUNIOR_HIGH' ? 'ม.1–ม.3' : schoolBand === 'PRIMARY' ? 'ป.1–ป.6' : 'เช็กชื่อวันนี้',
+                badgeColor: 'bg-indigo-500 text-white',
+                icon: GraduationCap,
+                route: '/classroom/attendance',
+                activeBorder: 'border-indigo-300/60',
+              },
+              {
+                title: 'นวัตกรรม & น้องลิ้นจี่',
+                badge: 'AI & STEM',
+                badgeColor: 'bg-violet-500 text-white',
+                icon: Lightbulb,
+                route: '/innovation/projects',
+                activeBorder: 'border-violet-300/60',
+              },
+              {
+                title: 'พัสดุ e-GP & ครุภัณฑ์ หค.',
+                badge: '3 ส่วน + Scan',
+                badgeColor: 'bg-[#FF5200] text-white',
+                icon: PackageCheck,
+                route: '/procurement/requests',
+                activeBorder: 'border-amber-300/60',
+              },
+              {
+                title: 'งานอื่นๆ & Sony TFP',
+                badge: 'สพฐ. 3 ด้าน',
+                badgeColor: 'bg-emerald-500 text-white',
+                icon: Briefcase,
+                route: '/general/projects',
+                activeBorder: 'border-emerald-300/60',
+              },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.title}
+                  type="button"
+                  onClick={() => onNavigate(tab.route)}
+                  className={`swiggy-folder-tab rounded-b-2xl bg-white/12 hover:bg-white/20 backdrop-blur-md border ${tab.activeBorder} p-3 text-left transition cursor-pointer flex items-center justify-between gap-2 group`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-white text-slate-900 flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition">
+                      <Icon className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${tab.badgeColor}`}>
+                        {tab.badge}
+                      </span>
+                      <div className="text-xs font-extrabold truncate mt-0.5">{tab.title}</div>
+                    </div>
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-white/70 shrink-0" />
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 4 Vibrant Spotlight Pop Cards (Swiggy Deal Strip Style) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+            {[
+              {
+                tag: 'ป.1–ป.6 · ม.1–ม.3',
+                title: 'เช็กชื่อ & ประเมิน ปพ.5',
+                desc: `วันนี้มาเรียน ${data.kpis.classroom.attendancePct}%`,
+                icon: CheckSquare,
+                gradient: 'from-indigo-500/90 to-blue-600/90',
+                route: '/classroom/attendance',
+              },
+              {
+                tag: 'ส่วนที่ 1–2',
+                title: 'สแกนสมุดเลข & ใบส่งของ',
+                desc: 'TH Sarabun เลขไทย แบ่ง 2 หน้า',
+                icon: ScanLine,
+                gradient: 'from-[#FF5200]/90 to-amber-500/90',
+                route: '/procurement/requests',
+              },
+              {
+                tag: 'ส่วนที่ 3 e-GP',
+                title: 'ใบสั่งซื้อ สพฐ. 100%',
+                desc: 'วางข้อความเว็บ ปรับเข้าฟอร์มเป๊ะ',
+                icon: Wand2,
+                gradient: 'from-violet-600/90 to-fuchsia-600/90',
+                route: '/procurement/requests',
+              },
+              {
+                tag: 'พร้อมพิมพ์',
+                title: 'รายงาน สพฐ. (.DOCX / PDF)',
+                desc: 'ครุภัณฑ์ หค. · รายงานเลขรหัส',
+                icon: BookOpen,
+                gradient: 'from-emerald-500/90 to-teal-600/90',
+                route: '/reports',
+              },
+            ].map((card) => {
+              const Icon = card.icon;
+              return (
+                <button
+                  key={card.title}
+                  type="button"
+                  onClick={() => onNavigate(card.route)}
+                  className={`rounded-2xl bg-gradient-to-br ${card.gradient} p-3.5 text-left border border-white/20 hover:scale-[1.02] transition cursor-pointer shadow-sm`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2 py-0.5 rounded-full bg-white/25 text-white text-[10px] font-extrabold">
+                      {card.tag}
+                    </span>
+                    <Icon className="w-4 h-4 text-white/90" />
+                  </div>
+                  <div className="text-xs sm:text-sm font-extrabold mt-2">{card.title}</div>
+                  <div className="text-[11px] text-white/85 mt-0.5">{card.desc}</div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
+
+      <TeacherWelcomePopupModal
+        open={guideModalOpen}
+        onClose={() => setGuideModalOpen(false)}
+        onNavigate={onNavigate}
+      />
 
       {/* Row 2 — 4-Pillar KPI Bento Row (4 x xl:col-span-3 md:col-span-3) */}
       {/* 1. Classroom Admin (Indigo) */}

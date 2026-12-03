@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   EGP_WORKFLOW_STEPS,
@@ -18,6 +18,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/apiClient';
@@ -89,6 +90,20 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
   const [newVarKey, setNewVarKey] = useState('');
   const [newVarLabel, setNewVarLabel] = useState('');
   const [newVarSection, setNewVarSection] = useState('ใบสั่งซื้อ / บันทึกข้อความ');
+  const [confirmCelebrationProject, setConfirmCelebrationProject] =
+    useState<ProcurementProjectDto | null>(null);
+
+  useEffect(() => {
+    if (!showEditor && !confirmCelebrationProject) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowEditor(false);
+        setConfirmCelebrationProject(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showEditor, confirmCelebrationProject]);
 
   const canCreate = hasPermission(effectiveRole, 'PROCUREMENT', 'create');
   const canUpdate = hasPermission(effectiveRole, 'PROCUREMENT', 'update');
@@ -183,7 +198,7 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
     onSuccess: (res) => {
       invalidateAll();
       if (res?.project) {
-        onOpenDocPreview(res.project, 'FULL_EGP_BUNDLE');
+        setConfirmCelebrationProject(res.project);
       }
     },
   });
@@ -480,144 +495,252 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
         </div>
       )}
 
-      {/* Add / Edit Project Modal */}
+      {/* Add / Edit Project Swiggy-Style Spring Pop-up Modal */}
       {showEditor && (
-        <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 p-5 space-y-4 text-xs shadow-lg">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold">
-              {form.id ? `แก้ไขโครงการลำดับที่ ${form.sequenceNo} (${form.poNumber})` : 'เพิ่มโครงการจัดซื้อจัดจ้างเข้าฐานข้อมูล'}
-            </h3>
-            <button type="button" onClick={() => setShowEditor(false)} className="text-slate-400 hover:text-slate-700 font-bold cursor-pointer">
-              ปิดหน้าต่าง
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <label className="space-y-1">
-              <span className="font-bold">ลำดับที่โครงการ</span>
-              <input type="number" value={form.sequenceNo} onChange={(e) => setForm({ ...form, sequenceNo: Number(e.target.value) })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">เลขใบสั่งซื้อ (PO)</span>
-              <input value={form.poNumber} onChange={(e) => setForm({ ...form, poNumber: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">เลขบันทึกข้อความ (4 ฉบับ)</span>
-              <input value={form.memoSeries} onChange={(e) => setForm({ ...form, memoSeries: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">เลขคำสั่ง (2 ฉบับ)</span>
-              <input value={form.orderSeries} onChange={(e) => setForm({ ...form, orderSeries: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">เล่มที่ / หน้าเอกสาร</span>
-              <div className="flex gap-1.5">
-                <input value={form.bookVolume} onChange={(e) => setForm({ ...form, bookVolume: e.target.value })} placeholder="01/2570" className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-2" />
-                <input value={form.pageRange} onChange={(e) => setForm({ ...form, pageRange: e.target.value })} placeholder="1-10" className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-2" />
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+          onClick={() => setShowEditor(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl rounded-t-[30px] sm:rounded-[28px] bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-800/70 shadow-2xl overflow-hidden animate-popup-spring my-auto"
+          >
+            <div className="bg-gradient-to-r from-[#FF5200] via-amber-500 to-orange-500 text-white px-5 py-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center shrink-0">
+                  <Sparkles className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold tracking-tight">
+                    {form.id
+                      ? `แก้ไขโครงการลำดับที่ ${form.sequenceNo} (${form.poNumber})`
+                      : 'เพิ่มโครงการจัดซื้อจัดจ้างเข้าฐานข้อมูล'}
+                  </h3>
+                  <p className="text-[11px] text-white/90">
+                    ฐานข้อมูลโครงการ e-GP สพฐ. · โรงเรียนขยายโอกาส (ป.1–ม.3) · เชื่อมเอกสาร Doc/PDF
+                  </p>
+                </div>
               </div>
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">เลขโครงการ e-GP</span>
-              <input value={form.egpProjectNo} onChange={(e) => setForm({ ...form, egpProjectNo: e.target.value })} placeholder="6911..." className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">เลขคุมสัญญา e-GP</span>
-              <input value={form.egpContractControlNo} onChange={(e) => setForm({ ...form, egpContractControlNo: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">สถานะขั้นตอนปัจจุบัน (1–8)</span>
-              <select value={form.egpStep} onChange={(e) => setForm({ ...form, egpStep: e.target.value as EgpWorkflowStep })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2">
-                {EGP_WORKFLOW_STEPS.map((st) => (
-                  <option key={st.code} value={st.code}>{st.labelTh}</option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1 sm:col-span-2">
-              <span className="font-bold">ชื่อโครงการ / รายการที่จัดซื้อ</span>
-              <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">ร้านค้า / ผู้ขาย</span>
-              <input value={form.vendorName} onChange={(e) => setForm({ ...form, vendorName: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">เลขผู้เสียภาษี / วันที่ไทย</span>
-              <div className="flex gap-1.5">
-                <input value={form.vendorTaxId} onChange={(e) => setForm({ ...form, vendorTaxId: e.target.value })} placeholder="เลข 13 หลัก" className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-2" />
-                <input value={form.docDateTh} onChange={(e) => setForm({ ...form, docDateTh: e.target.value })} placeholder="วันที่ไทย" className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-2" />
-              </div>
-            </label>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-bold">รายการสินค้าในโครงการ ({form.itemsJson.length} รายการ)</span>
               <button
                 type="button"
-                onClick={() =>
-                  setForm({
-                    ...form,
-                    itemsJson: [...form.itemsJson, { itemName: '', specification: '', brandModel: '', qty: 1, unit: 'ชิ้น', unitPrice: 0 }],
-                  })
-                }
-                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                aria-label="ปิดหน้าต่าง"
+                onClick={() => setShowEditor(false)}
+                className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center transition cursor-pointer shrink-0"
               >
-                + เพิ่มแถวสินค้า
+                <X className="w-4 h-4" />
               </button>
             </div>
-            {form.itemsJson.map((it, i) => (
-              <div key={i} className="grid grid-cols-12 gap-1.5 items-center">
-                <input value={it.itemName} onChange={(e) => {
-                  const next = [...form.itemsJson];
-                  next[i] = { ...next[i], itemName: e.target.value };
-                  setForm({ ...form, itemsJson: next });
-                }} placeholder="ชื่อรายการ" className="col-span-4 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5" />
-                <input value={it.specification} onChange={(e) => {
-                  const next = [...form.itemsJson];
-                  next[i] = { ...next[i], specification: e.target.value };
-                  setForm({ ...form, itemsJson: next });
-                }} placeholder="คุณลักษณะ/รุ่น" className="col-span-3 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5" />
-                <input type="number" value={it.qty} onChange={(e) => {
-                  const next = [...form.itemsJson];
-                  next[i] = { ...next[i], qty: Number(e.target.value) || 1 };
-                  setForm({ ...form, itemsJson: next });
-                }} placeholder="จำนวน" className="col-span-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1.5 text-center" />
-                <input value={it.unit} onChange={(e) => {
-                  const next = [...form.itemsJson];
-                  next[i] = { ...next[i], unit: e.target.value };
-                  setForm({ ...form, itemsJson: next });
-                }} placeholder="หน่วย" className="col-span-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1.5 text-center" />
-                <input type="number" value={it.unitPrice} onChange={(e) => {
-                  const next = [...form.itemsJson];
-                  next[i] = { ...next[i], unitPrice: Number(e.target.value) || 0 };
-                  setForm({ ...form, itemsJson: next });
-                }} placeholder="ราคา/หน่วย" className="col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1.5 text-right" />
+
+            <div className="p-5 space-y-4 text-xs max-h-[75vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">ลำดับที่โครงการ</span>
+                  <input type="number" value={form.sequenceNo} onChange={(e) => setForm({ ...form, sequenceNo: Number(e.target.value) })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 focus:outline-none focus:border-[#FF5200]" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">เลขใบสั่งซื้อ (PO)</span>
+                  <input value={form.poNumber} onChange={(e) => setForm({ ...form, poNumber: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 focus:outline-none focus:border-[#FF5200]" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">เลขบันทึกข้อความ (4 ฉบับ)</span>
+                  <input value={form.memoSeries} onChange={(e) => setForm({ ...form, memoSeries: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 focus:outline-none focus:border-[#FF5200]" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">เลขคำสั่ง (2 ฉบับ)</span>
+                  <input value={form.orderSeries} onChange={(e) => setForm({ ...form, orderSeries: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 focus:outline-none focus:border-[#FF5200]" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">เล่มที่ / หน้าเอกสาร</span>
+                  <div className="flex gap-1.5">
+                    <input value={form.bookVolume} onChange={(e) => setForm({ ...form, bookVolume: e.target.value })} placeholder="01/2570" className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 focus:outline-none focus:border-[#FF5200]" />
+                    <input value={form.pageRange} onChange={(e) => setForm({ ...form, pageRange: e.target.value })} placeholder="1-10" className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 focus:outline-none focus:border-[#FF5200]" />
+                  </div>
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">เลขโครงการ e-GP</span>
+                  <input value={form.egpProjectNo} onChange={(e) => setForm({ ...form, egpProjectNo: e.target.value })} placeholder="6911..." className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 focus:outline-none focus:border-[#FF5200]" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">เลขคุมสัญญา e-GP</span>
+                  <input value={form.egpContractControlNo} onChange={(e) => setForm({ ...form, egpContractControlNo: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 focus:outline-none focus:border-[#FF5200]" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">สถานะขั้นตอนปัจจุบัน (1–8)</span>
+                  <select value={form.egpStep} onChange={(e) => setForm({ ...form, egpStep: e.target.value as EgpWorkflowStep })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 focus:outline-none focus:border-[#FF5200]">
+                    {EGP_WORKFLOW_STEPS.map((st) => (
+                      <option key={st.code} value={st.code}>{st.labelTh}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">ชื่อโครงการ / รายการที่จัดซื้อ</span>
+                  <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 focus:outline-none focus:border-[#FF5200]" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">ร้านค้า / ผู้ขาย</span>
+                  <input value={form.vendorName} onChange={(e) => setForm({ ...form, vendorName: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 focus:outline-none focus:border-[#FF5200]" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">เลขผู้เสียภาษี / วันที่ไทย</span>
+                  <div className="flex gap-1.5">
+                    <input value={form.vendorTaxId} onChange={(e) => setForm({ ...form, vendorTaxId: e.target.value })} placeholder="เลข 13 หลัก" className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 focus:outline-none focus:border-[#FF5200]" />
+                    <input value={form.docDateTh} onChange={(e) => setForm({ ...form, docDateTh: e.target.value })} placeholder="วันที่ไทย" className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 focus:outline-none focus:border-[#FF5200]" />
+                  </div>
+                </label>
+              </div>
+
+              <div className="space-y-2 rounded-2xl bg-amber-50/60 dark:bg-slate-800/50 p-3.5 border border-amber-200/70 dark:border-slate-700">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-amber-900 dark:text-amber-300">รายการสินค้าในโครงการ ({form.itemsJson.length} รายการ)</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        itemsJson: [...form.itemsJson, { itemName: '', specification: '', brandModel: '', qty: 1, unit: 'ชิ้น', unitPrice: 0 }],
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-full bg-white dark:bg-slate-800 border border-amber-200 dark:border-slate-600 text-amber-700 dark:text-amber-300 font-bold cursor-pointer hover:bg-amber-100/70 transition"
+                  >
+                    + เพิ่มแถวสินค้า
+                  </button>
+                </div>
+                {form.itemsJson.map((it, i) => (
+                  <div key={i} className="grid grid-cols-12 gap-1.5 items-center">
+                    <input value={it.itemName} onChange={(e) => {
+                      const next = [...form.itemsJson];
+                      next[i] = { ...next[i], itemName: e.target.value };
+                      setForm({ ...form, itemsJson: next });
+                    }} placeholder="ชื่อรายการ" className="col-span-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5" />
+                    <input value={it.specification} onChange={(e) => {
+                      const next = [...form.itemsJson];
+                      next[i] = { ...next[i], specification: e.target.value };
+                      setForm({ ...form, itemsJson: next });
+                    }} placeholder="คุณลักษณะ/รุ่น" className="col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5" />
+                    <input type="number" value={it.qty} onChange={(e) => {
+                      const next = [...form.itemsJson];
+                      next[i] = { ...next[i], qty: Number(e.target.value) || 1 };
+                      setForm({ ...form, itemsJson: next });
+                    }} placeholder="จำนวน" className="col-span-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-center" />
+                    <input value={it.unit} onChange={(e) => {
+                      const next = [...form.itemsJson];
+                      next[i] = { ...next[i], unit: e.target.value };
+                      setForm({ ...form, itemsJson: next });
+                    }} placeholder="หน่วย" className="col-span-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-center" />
+                    <input type="number" value={it.unitPrice} onChange={(e) => {
+                      const next = [...form.itemsJson];
+                      next[i] = { ...next[i], unitPrice: Number(e.target.value) || 0 };
+                      setForm({ ...form, itemsJson: next });
+                    }} placeholder="ราคา/หน่วย" className="col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-right" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (form.itemsJson.length <= 1) return;
+                        setForm({ ...form, itemsJson: form.itemsJson.filter((_, idx) => idx !== i) });
+                      }}
+                      className="col-span-1 text-rose-500 font-bold text-center cursor-pointer hover:text-rose-700"
+                    >
+                      ลบ
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowEditor(false)}
+                className="px-4 py-2 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold cursor-pointer hover:bg-slate-100 transition"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={!form.title.trim() || saveProjectMutation.isPending}
+                onClick={() => saveProjectMutation.mutate()}
+                className="px-6 py-2 rounded-full bg-gradient-to-r from-[#FF5200] to-amber-500 hover:brightness-105 text-white text-xs font-extrabold shadow-md shadow-orange-500/25 cursor-pointer disabled:opacity-50 transition"
+              >
+                {saveProjectMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกข้อมูลโครงการ'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Celebratory Confirmation Pop-up Modal */}
+      {confirmCelebrationProject && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setConfirmCelebrationProject(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-[28px] bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 shadow-2xl overflow-hidden animate-popup-spring"
+          >
+            <div className="bg-gradient-to-r from-emerald-600 via-teal-500 to-amber-500 text-white p-5 relative">
+              <button
+                type="button"
+                aria-label="ปิดหน้าต่าง"
+                onClick={() => setConfirmCelebrationProject(null)}
+                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-7 h-7 text-white" />
+                </div>
+                <div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold tracking-wide mb-1">
+                    <Sparkles className="w-3 h-3" /> ยืนยันลงฐานข้อมูลสำเร็จ
+                  </span>
+                  <h3 className="text-base font-extrabold">
+                    พร้อมออกเอกสาร Doc / PDF A4 (TH Sarabun)
+                  </h3>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 p-3.5 space-y-1">
+                <div className="font-extrabold text-sm text-slate-900 dark:text-white">
+                  {confirmCelebrationProject.title}
+                </div>
+                <div className="text-slate-600 dark:text-slate-300 flex flex-wrap gap-x-3 gap-y-1">
+                  <span>PO: <b>{confirmCelebrationProject.poNumber}</b></span>
+                  <span>บันทึกข้อความ: <b>{confirmCelebrationProject.memoSeries}</b></span>
+                  <span>วงเงิน: <b>{formatThaiMoney(confirmCelebrationProject.totalAmount || 0)}</b></span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
-                    if (form.itemsJson.length <= 1) return;
-                    setForm({ ...form, itemsJson: form.itemsJson.filter((_, idx) => idx !== i) });
+                    const target = confirmCelebrationProject;
+                    setConfirmCelebrationProject(null);
+                    onOpenDocPreview(target, 'FULL_EGP_BUNDLE');
                   }}
-                  className="col-span-1 text-rose-500 font-bold text-center cursor-pointer"
+                  className="px-4 py-3 rounded-2xl bg-gradient-to-r from-[#FF5200] to-amber-500 text-white font-extrabold flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 cursor-pointer hover:brightness-105 transition"
                 >
-                  ลบ
+                  <FileText className="w-4 h-4" /> เปิดดู &amp; โหลด Doc / PDF
                 </button>
+                {onSelectForPart3 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = confirmCelebrationProject.id;
+                      setConfirmCelebrationProject(null);
+                      onSelectForPart3(targetId);
+                    }}
+                    className="px-4 py-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 font-bold cursor-pointer hover:bg-indigo-100 transition"
+                  >
+                    ทำใบสั่งซื้อ สพฐ. ต่อ
+                  </button>
+                )}
               </div>
-            ))}
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setShowEditor(false)} className="px-4 py-2 rounded-xl border border-slate-200 font-bold cursor-pointer">
-              ยกเลิก
-            </button>
-            <button
-              type="button"
-              disabled={!form.title.trim() || saveProjectMutation.isPending}
-              onClick={() => saveProjectMutation.mutate()}
-              className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
-            >
-              {saveProjectMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกข้อมูลโครงการ'}
-            </button>
+            </div>
           </div>
         </div>
       )}
