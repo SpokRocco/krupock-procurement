@@ -286,6 +286,186 @@ export function buildSavingsMonthlyA4LandscapeHtml(params: {
 </html>`;
 }
 
+export function buildSavingsInfographicA4Html(params: {
+  monthKey: string;
+  gradeLevel: string;
+  roomNumber: string;
+  teacherName: string;
+  schoolName: string;
+  affiliation: string;
+  directorName?: string;
+  rows: SavingsMonthlyRowDto[];
+  classCarryForward: number;
+  classMonthTotal: number;
+  classCumulativeTotal: number;
+  forWord?: boolean;
+}): string {
+  const {
+    monthKey,
+    gradeLevel,
+    roomNumber,
+    teacherName,
+    schoolName,
+    affiliation,
+    directorName,
+    rows,
+    classCarryForward,
+    classMonthTotal,
+    classCumulativeTotal,
+    forWord = false,
+  } = params;
+
+  const thaiMonth = formatThaiMonthKey(monthKey);
+  const ranked = [...rows].sort(
+    (a, b) => b.month_total - a.month_total || b.cumulative_total - a.cumulative_total
+  );
+  const top3 = ranked.slice(0, 3);
+  const maxMonth = Math.max(1, ...ranked.map((r) => r.month_total));
+  const avgPerStudent = rows.length > 0 ? Math.round(classMonthTotal / rows.length) : 0;
+
+  const medals = [
+    { icon: '🥇 อันดับ 1', bg: 'linear-gradient(135deg,#f59e0b,#d97706)', color: '#fff' },
+    { icon: '🥈 อันดับ 2', bg: 'linear-gradient(135deg,#64748b,#475569)', color: '#fff' },
+    { icon: '🥉 อันดับ 3', bg: 'linear-gradient(135deg,#ea580c,#c2410c)', color: '#fff' },
+  ];
+
+  const podiumHtml = top3
+    .map((s, i) => {
+      const m = medals[i];
+      return `<div class="podium-card" style="background:${m.bg};color:${m.color};">
+        <div class="pod-rank">${m.icon}</div>
+        <div class="pod-name">${esc(s.full_name)}</div>
+        <div class="pod-amt">ออมเดือนนี้ ${fmtMoney(s.month_total)} ฿ · สะสม ${fmtMoney(s.cumulative_total)} ฿</div>
+      </div>`;
+    })
+    .join('');
+
+  const barRowsHtml = ranked
+    .slice(0, 12)
+    .map((s, idx) => {
+      const pct = Math.max(4, Math.round((s.month_total / maxMonth) * 100));
+      const barCol = idx === 0 ? '#f59e0b' : idx === 1 ? '#0ea5e9' : idx === 2 ? '#10b981' : '#6366f1';
+      return `<div class="stu-bar-row">
+        <div class="stu-lbl"><b>${idx + 1}. ${esc(s.full_name)}</b><span>เดือนนี้ ${fmtMoney(s.month_total)} ฿ (สะสม ${fmtMoney(s.cumulative_total)} ฿)</span></div>
+        <div class="stu-track"><div class="stu-fill" style="width:${pct}%;background:${barCol};"></div></div>
+      </div>`;
+    })
+    .join('');
+
+  const directorLine = directorName?.trim()
+    ? `(${esc(directorName.trim())})`
+    : '(...........................................)';
+
+  return `<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <title>รายงานอินโฟกราฟิกการออมเงินนักเรียน ${esc(gradeLevel)}/${esc(roomNumber)}</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+    @page { size: A4 landscape; margin: 6mm 8mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
+      font-size: 14pt;
+      color: #0f172a;
+      margin: 0;
+      padding: ${forWord ? '0' : '10px'};
+      background: ${forWord ? '#fff' : '#e2e8f0'};
+    }
+    .a4-page {
+      background: #ffffff;
+      ${
+        forWord
+          ? 'width: 100%;'
+          : 'width: 297mm; min-height: 210mm; margin: 0 auto; padding: 6mm 8mm; box-shadow: 0 8px 28px rgba(15,23,42,0.16); border-radius: 3px;'
+      }
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .hero {
+      background: linear-gradient(135deg, #f59e0b 0%, #ff5200 55%, #e11d48 100%);
+      color: #fff;
+      border-radius: 12px;
+      padding: 8pt 14pt;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .hero-t { font-size: 18pt; font-weight: 700; line-height: 1.15; }
+    .hero-s { font-size: 12.5pt; opacity: 0.94; }
+    .hero-tag { background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.5); border-radius: 99px; padding: 3pt 10pt; font-size: 12pt; font-weight: 700; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8pt; margin-top: 8pt; }
+    .kpi { border-radius: 10px; padding: 6pt 10pt; color: #fff; }
+    .kpi-l { font-size: 11pt; opacity: 0.92; }
+    .kpi-v { font-size: 19pt; font-weight: 700; line-height: 1.1; }
+    .podium { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8pt; margin-top: 8pt; }
+    .podium-card { border-radius: 10px; padding: 7pt 10pt; text-align: center; }
+    .pod-rank { font-size: 12pt; font-weight: 700; opacity: 0.95; }
+    .pod-name { font-size: 14pt; font-weight: 700; margin-top: 2pt; }
+    .pod-amt { font-size: 11.5pt; opacity: 0.95; }
+    .bars-box { margin-top: 8pt; border: 1pt solid #e2e8f0; border-radius: 10px; padding: 7pt 10pt; background: #f8fafc; }
+    .bars-title { font-size: 13pt; font-weight: 700; margin-bottom: 4pt; }
+    .bars-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4pt 14pt; }
+    .stu-bar-row { margin-bottom: 2pt; }
+    .stu-lbl { display: flex; justify-content: space-between; font-size: 10.5pt; }
+    .stu-track { height: 6pt; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-top: 1pt; }
+    .stu-fill { height: 100%; border-radius: 99px; }
+    table.sig-table { width: 100%; border-collapse: collapse; margin-top: 8pt; }
+    table.sig-table td { border: none; text-align: center; font-size: 12.5pt; line-height: 1.25; width: 33.33%; }
+  </style>
+</head>
+<body data-orientation="landscape">
+  <div class="a4-page timetable-a4-landscape" data-orientation="landscape">
+    <div>
+      <div class="hero">
+        <div>
+          <div class="hero-t">รายงานอินโฟกราฟิกธนาคารโรงเรียน &amp; ประกาศผลนักออมดีเด่น Top 3</div>
+          <div class="hero-s">${esc(schoolName)} (${esc(affiliation)}) · ชั้น ${esc(gradeLevel)}/${esc(roomNumber)} · ครูประจำชั้น: ${esc(teacherName)}</div>
+        </div>
+        <div class="hero-tag">ประจำเดือน ${esc(thaiMonth)}</div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi" style="background:linear-gradient(135deg,#059669,#10b981);">
+          <div class="kpi-l">ยอดออมประจำเดือนนี้</div>
+          <div class="kpi-v">${fmtMoney(classMonthTotal)} ฿</div>
+        </div>
+        <div class="kpi" style="background:linear-gradient(135deg,#f59e0b,#ea580c);">
+          <div class="kpi-l">ยอดสะสมสุทธิทั้งห้อง</div>
+          <div class="kpi-v">${fmtMoney(classCumulativeTotal)} ฿</div>
+        </div>
+        <div class="kpi" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);">
+          <div class="kpi-l">ยอดยกมาจากเดือนก่อน</div>
+          <div class="kpi-v">${fmtMoney(classCarryForward)} ฿</div>
+        </div>
+        <div class="kpi" style="background:linear-gradient(135deg,#0284c7,#0ea5e9);">
+          <div class="kpi-l">เฉลี่ยต่อนักเรียน (${rows.length} คน)</div>
+          <div class="kpi-v">${fmtMoney(avgPerStudent)} ฿</div>
+        </div>
+      </div>
+
+      <div class="podium">${podiumHtml}</div>
+
+      <div class="bars-box">
+        <div class="bars-title">กราฟจัดลำดับยอดออมทรัพย์รายบุคคล ประจำเดือน ${esc(thaiMonth)}</div>
+        <div class="bars-grid">${barRowsHtml}</div>
+      </div>
+    </div>
+
+    <table class="sig-table">
+      <tr>
+        <td>ลงชื่อ ...........................................<br/>(${esc(teacherName)})<br/>ครูประจำชั้น ${esc(gradeLevel)}/${esc(roomNumber)}</td>
+        <td>ลงชื่อ ...........................................<br/>(...........................................)<br/>เจ้าหน้าที่ธนาคารโรงเรียน / การเงิน</td>
+        <td>ลงชื่อ ...........................................<br/>${directorLine}<br/>ผู้อำนวยการ${esc(schoolName)}</td>
+      </tr>
+    </table>
+  </div>
+</body>
+</html>`;
+}
+
 export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
   open,
   onClose,
@@ -306,26 +486,43 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [reportTemplate, setReportTemplate] = useState<'obec_grid' | 'infographic'>('obec_grid');
 
   const previewHtml = useMemo(
     () =>
-      buildSavingsMonthlyA4LandscapeHtml({
-        monthKey,
-        gradeLevel,
-        roomNumber,
-        teacherName,
-        schoolName,
-        affiliation,
-        directorName,
-        calendarDays,
-        rows,
-        dailyTotals,
-        classCarryForward,
-        classMonthTotal,
-        classCumulativeTotal,
-        forWord: false,
-      }),
+      reportTemplate === 'infographic'
+        ? buildSavingsInfographicA4Html({
+            monthKey,
+            gradeLevel,
+            roomNumber,
+            teacherName,
+            schoolName,
+            affiliation,
+            directorName,
+            rows,
+            classCarryForward,
+            classMonthTotal,
+            classCumulativeTotal,
+            forWord: false,
+          })
+        : buildSavingsMonthlyA4LandscapeHtml({
+            monthKey,
+            gradeLevel,
+            roomNumber,
+            teacherName,
+            schoolName,
+            affiliation,
+            directorName,
+            calendarDays,
+            rows,
+            dailyTotals,
+            classCarryForward,
+            classMonthTotal,
+            classCumulativeTotal,
+            forWord: false,
+          }),
     [
+      reportTemplate,
       monthKey,
       gradeLevel,
       roomNumber,
@@ -447,6 +644,32 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
+        </div>
+
+        <div className="px-5 py-2 bg-amber-50 dark:bg-slate-950 border-b border-amber-200 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-black text-amber-900 dark:text-amber-200">เลือกรูปแบบรายงาน:</span>
+          <button
+            type="button"
+            onClick={() => setReportTemplate('obec_grid')}
+            className={`px-3.5 py-1 rounded-full font-black cursor-pointer transition ${
+              reportTemplate === 'obec_grid'
+                ? 'bg-orange-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 border border-amber-300 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            1. ตารางบันทึก สพฐ. รายเดือน (วันที่ 1–31 · A4 แนวนอน)
+          </button>
+          <button
+            type="button"
+            onClick={() => setReportTemplate('infographic')}
+            className={`px-3.5 py-1 rounded-full font-black cursor-pointer transition ${
+              reportTemplate === 'infographic'
+                ? 'bg-gradient-to-r from-indigo-600 to-fuchsia-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 border border-amber-300 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            2. รีพอร์ตอินโฟกราฟิกสรุปผล &amp; ประกาศ Top 3 (A4 แนวนอน สีสันสวยงาม)
+          </button>
         </div>
 
         <div className="flex-1 bg-slate-200/80 dark:bg-slate-950 p-3 overflow-hidden">

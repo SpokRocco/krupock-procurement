@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award,
+  BarChart3,
   CalendarDays,
   CheckCircle2,
   Coins,
@@ -24,6 +25,7 @@ import {
   SavingsMonthlyA4Modal,
   SavingsMonthlyRowDto,
 } from '../components/classroom/SavingsMonthlyA4Modal';
+import { SavingsAnalyticsDashboard } from '../components/classroom/SavingsAnalyticsDashboard';
 
 interface SavingsMonthlyResponse {
   ok: boolean;
@@ -57,7 +59,7 @@ export const ClassroomSavingsPage: React.FC = () => {
     `${user?.homeroomGradeLevel || 'ม.1'}__${user?.homeroomRoomNumber || '1'}`
   );
   const [monthKey, setMonthKey] = useState('2569-12');
-  const [viewMode, setViewMode] = useState<'daily' | 'matrix'>('daily');
+  const [viewMode, setViewMode] = useState<'dashboard' | 'daily' | 'matrix'>('dashboard');
   const [activeDay, setActiveDay] = useState(4);
   const [dayDraft, setDayDraft] = useState<Record<string, string>>({});
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
@@ -216,6 +218,17 @@ export const ClassroomSavingsPage: React.FC = () => {
         <div className="flex flex-wrap gap-2 pt-1">
           <button
             type="button"
+            onClick={() => setViewMode('dashboard')}
+            className={`px-4 py-2 rounded-full font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
+              viewMode === 'dashboard'
+                ? 'bg-white text-slate-900 shadow-md'
+                : 'bg-white/20 hover:bg-white/30 text-white'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" /> แดชบอร์ดการออม &amp; สุ่มรางวัล Top 3
+          </button>
+          <button
+            type="button"
             onClick={() => setViewMode('daily')}
             className={`px-4 py-2 rounded-full font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
               viewMode === 'daily'
@@ -319,6 +332,20 @@ export const ClassroomSavingsPage: React.FC = () => {
           <div className="text-[11px] opacity-90 mt-0.5">เริ่มสะสมตั้งแต่ พ.ย. 2569</div>
         </div>
       </div>
+
+      {/* =================================================================== */}
+      {/* MODE 0: COLORFUL SAVINGS DASHBOARD + TOP 3 + LUCKY DRAW              */}
+      {/* =================================================================== */}
+      {viewMode === 'dashboard' && (
+        <SavingsAnalyticsDashboard
+          monthKey={monthKey}
+          selectedGrade={gradeLevel}
+          selectedRoom={roomNumber}
+          availableClasses={data?.availableClasses || []}
+          onSelectClass={(g, r) => setSelectedClassKey(`${g}__${r}`)}
+          onOpenInfographicReport={() => setPdfModalOpen(true)}
+        />
+      )}
 
       {/* =================================================================== */}
       {/* MODE 1: FAST DAILY SAVINGS ENTRY (จิ้มเหรียญเร็วรายวัน)              */}

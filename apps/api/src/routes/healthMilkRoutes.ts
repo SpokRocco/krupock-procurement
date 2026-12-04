@@ -12,6 +12,12 @@ import {
   type SchoolLevelGroupKey,
 } from '../store/healthMilkDefaults.js';
 import { SCHOOL_GRADE_LEVELS } from '../store/timetableRosterDefaults.js';
+import {
+  gradeToDivisionKey,
+  resolveTeacherAccessScope,
+  SCHOOL_DIVISIONS,
+  type SchoolDivisionKey,
+} from '../utils/levelScopeHelper.js';
 import type {
   DailyMilkLogEntity,
   MilkIntakeStatus,
@@ -34,18 +40,38 @@ function pct(num: number, den: number): number {
 // 1. SPIDER WEB HEALTH & NUTRITION ANALYTICS DASHBOARD
 //    Supports 3-Level Drill-Down: class | level | school
 // ============================================================================
-healthMilkRouter.get('/dashboard', authenticateJwt, (req, res) => {
+healthMilkRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res) => {
   const db = getDb();
-  const scope = String(req.query.scope || 'school') as 'class' | 'level' | 'school';
-  const gradeLevel = String(req.query.grade_level || 'ม.1').trim();
-  const roomNumber = String(req.query.room_number || '1').trim();
-  const levelGroup = String(req.query.level_group || 'LOWER_SECONDARY') as SchoolLevelGroupKey;
+  const access = resolveTeacherAccessScope(req, db);
+  const requestedScope = String(req.query.scope || (access.isAdmin ? 'school' : 'level')) as
+    | 'class'
+    | 'level'
+    | 'division'
+    | 'school';
+  const scope: 'class' | 'level' | 'division' | 'school' =
+    !access.isAdmin && (requestedScope === 'school' || requestedScope === 'division')
+      ? 'level'
+      : requestedScope;
+
+  const rawGrade = String(req.query.grade_level || access.homeroomGrade).trim();
+  const gradeLevel = access.allowedGradeSet.has(rawGrade) ? rawGrade : access.homeroomGrade;
+  const roomNumber = String(req.query.room_number || access.homeroomRoom).trim();
+  const levelGroup = (
+    access.isAdmin
+      ? String(req.query.level_group || access.homeroomLevelGroup)
+      : access.homeroomLevelGroup
+  ) as SchoolLevelGroupKey;
+  const divisionKey = String(req.query.division || 'PRIMARY') as SchoolDivisionKey;
   const monthKey = String(req.query.month_key || '2569-12').trim();
 
-  const allActive = (db.schoolMasterStudents || []).filter((s) => s.status === 'ACTIVE');
+  const allActive = (db.schoolMasterStudents || []).filter(
+    (s) => s.status === 'ACTIVE' && access.allowedGradeSet.has(s.grade_level)
+  );
 
   let scopedStudents = allActive;
-  let scopeTitle = 'ภาพรวมทั้งโรงเรียน (อ.2 – ม.3)';
+  let scopeTitle = access.isAdmin
+    ? 'ภาพรวมทั้งโรงเรียน (อ.2 – ม.3)'
+    : `ช่วงชั้นที่รับผิดชอบ: ${access.homeroomLevelLabel}`;
 
   if (scope === 'class') {
     scopedStudents = allActive.filter(
@@ -56,6 +82,10 @@ healthMilkRouter.get('/dashboard', authenticateJwt, (req, res) => {
     const grp = SCHOOL_LEVEL_GROUPS.find((g) => g.key === levelGroup);
     scopedStudents = allActive.filter((s) => getLevelGroupForGrade(s.grade_level) === levelGroup);
     scopeTitle = grp ? `ช่วงชั้น: ${grp.labelTh}` : `ช่วงชั้น: ${levelGroup}`;
+  } else if (scope === 'division') {
+    const div = SCHOOL_DIVISIONS.find((d) => d.key === divisionKey);
+    scopedStudents = allActive.filter((s) => gradeToDivisionKey(s.grade_level) === divisionKey);
+    scopeTitle = div ? div.labelTh : divisionKey;
   }
 
   const scopedIds = new Set(scopedStudents.map((s) => s.id));
@@ -272,12 +302,54 @@ healthMilkRouter.get('/dashboard', authenticateJwt, (req, res) => {
     })
     .filter(Boolean);
 
+  // Division comparison (ปฐมวัย vs ประถมศึกษา ป.1–ป.6 vs มัธยมศึกษา ม.1–ม.3)
+  const divisionComparison = SCHOOL_DIVISIONS.map((div) => {
+    const divStudents = allActive.filter((s) => div.grades.includes(s.grade_level));
+    const divIds = new Set(divStudents.map((s) => s.id));
+    const recs = (db.monthlyGrowthRecords || []).filter(
+      (r) => r.month_key === monthKey && divIds.has(r.student_id)
+    );
+    const normalCnt = recs.filter((r) => r.wfh_status === 'สมส่วน').length;
+    const meetsCnt = recs.filter((r) => r.meets_moph_standard).length;
+    let dMilkFull = 0;
+    let dMilkTotal = 0;
+    for (const log of milkLogs) {
+      if (!div.grades.includes(log.grade_level)) continue;
+      for (const [stuId, st] of Object.entries(log.records || {})) {
+        if (!divIds.has(stuId) || st === 'ABSENT') continue;
+        dMilkTotal += 1;
+        if (st === 'DRANK_FULL') dMilkFull += 1;
+      }
+    }
+    return {
+      key: div.key,
+      labelTh: div.labelTh,
+      student_count: divStudents.length,
+      measured_count: recs.length,
+      normal_pct: pct(normalCnt, recs.length),
+      meets_moph_pct: pct(meetsCnt, recs.length),
+      milk_pct: pct(dMilkFull, dMilkTotal),
+    };
+  }).filter((d) => d.student_count > 0);
+
   res.json({
     ok: true,
+    accessScope: {
+      isAdmin: access.isAdmin,
+      homeroomGrade: access.homeroomGrade,
+      homeroomRoom: access.homeroomRoom,
+      homeroomLevelGroup: access.homeroomLevelGroup,
+      homeroomLevelLabel: access.homeroomLevelLabel,
+      allowedGrades: access.allowedGrades,
+    },
     scope,
     scopeTitle,
     monthKey,
-    levelGroups: SCHOOL_LEVEL_GROUPS,
+    divisions: SCHOOL_DIVISIONS,
+    divisionComparison,
+    levelGroups: access.isAdmin
+      ? SCHOOL_LEVEL_GROUPS
+      : SCHOOL_LEVEL_GROUPS.filter((g) => g.key === access.homeroomLevelGroup),
     availableClasses: gradeBreakdown.map((g) => ({
       grade_level: g.grade_level,
       room_number: g.room_number,

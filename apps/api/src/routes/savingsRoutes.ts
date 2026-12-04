@@ -6,6 +6,15 @@ import {
   requirePermission,
 } from '../middleware/authRbac.js';
 import { SCHOOL_GRADE_LEVELS } from '../store/timetableRosterDefaults.js';
+import {
+  gradeToDivisionKey,
+  gradeToLevelGroupKey,
+  LEVEL_GROUP_META,
+  resolveTeacherAccessScope,
+  SCHOOL_DIVISIONS,
+  type LevelGroupKey,
+  type SchoolDivisionKey,
+} from '../utils/levelScopeHelper.js';
 import type { StudentSavingEntryEntity } from '../types/storeTypes.js';
 
 export const savingsRouter = Router();
@@ -29,11 +38,13 @@ function dateToMonthKey(isoDate: string): string {
 // ============================================================================
 // 1. GET MONTHLY SAVINGS SHEET (1 MONTH GRID FOR CLASS + CARRY FORWARD)
 // ============================================================================
-savingsRouter.get('/monthly', authenticateJwt, (req, res) => {
+savingsRouter.get('/monthly', authenticateJwt, (req: AuthenticatedRequest, res) => {
   const db = getDb();
+  const access = resolveTeacherAccessScope(req, db);
   const monthKey = String(req.query.month_key || '2569-12').trim();
-  const gradeLevel = String(req.query.grade_level || 'ม.1').trim();
-  const roomNumber = String(req.query.room_number || '1').trim();
+  const rawGrade = String(req.query.grade_level || access.homeroomGrade).trim();
+  const gradeLevel = access.allowedGradeSet.has(rawGrade) ? rawGrade : access.homeroomGrade;
+  const roomNumber = String(req.query.room_number || access.homeroomRoom).trim();
 
   const { beYear, adYear, month } = parseMonthKey(monthKey);
   const normalizedMonthKey = `${beYear}-${String(month).padStart(2, '0')}`;
@@ -52,7 +63,9 @@ savingsRouter.get('/monthly', authenticateJwt, (req, res) => {
     };
   });
 
-  const allActive = (db.schoolMasterStudents || []).filter((s) => s.status === 'ACTIVE');
+  const allActive = (db.schoolMasterStudents || []).filter(
+    (s) => s.status === 'ACTIVE' && access.allowedGradeSet.has(s.grade_level)
+  );
   const classMap = new Map<string, { grade_level: string; room_number: string; student_count: number }>();
   for (const s of allActive) {
     const k = `${s.grade_level}__${s.room_number}`;
@@ -139,6 +152,14 @@ savingsRouter.get('/monthly', authenticateJwt, (req, res) => {
 
   res.json({
     ok: true,
+    accessScope: {
+      isAdmin: access.isAdmin,
+      homeroomGrade: access.homeroomGrade,
+      homeroomRoom: access.homeroomRoom,
+      homeroomLevelGroup: access.homeroomLevelGroup,
+      homeroomLevelLabel: access.homeroomLevelLabel,
+      allowedGrades: access.allowedGrades,
+    },
     month_key: normalizedMonthKey,
     beYear,
     adYear,
@@ -289,3 +310,235 @@ savingsRouter.post(
     res.json({ ok: true, savedCount });
   }
 );
+
+// ============================================================================
+// 4. COLORFUL SAVINGS ANALYTICS DASHBOARD (DAILY, WEEKLY, TOP 3, HIGHEST/LOWEST,
+//    PRATHOM vs MATTHAYOM & LEVEL-GROUP COMPARISON, LUCKY DRAW POOL)
+// ============================================================================
+savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const access = resolveTeacherAccessScope(req, db);
+  const monthKey = String(req.query.month_key || '2569-12').trim();
+  const requestedScope = String(req.query.scope || (access.isAdmin ? 'school' : 'level')) as
+    | 'school'
+    | 'division'
+    | 'level'
+    | 'class';
+  const scope: 'school' | 'division' | 'level' | 'class' =
+    !access.isAdmin && (requestedScope === 'school' || requestedScope === 'division')
+      ? 'level'
+      : requestedScope;
+
+  const divisionKey = String(req.query.division || 'PRIMARY') as SchoolDivisionKey;
+  const levelGroup = (
+    access.isAdmin
+      ? String(req.query.level_group || access.homeroomLevelGroup)
+      : access.homeroomLevelGroup
+  ) as LevelGroupKey;
+  const rawGrade = String(req.query.grade_level || access.homeroomGrade).trim();
+  const gradeLevel = access.allowedGradeSet.has(rawGrade) ? rawGrade : access.homeroomGrade;
+  const roomNumber = String(req.query.room_number || access.homeroomRoom).trim();
+
+  const { beYear, adYear, month } = parseMonthKey(monthKey);
+  const normalizedMonthKey = `${beYear}-${String(month).padStart(2, '0')}`;
+  const daysInMonth = new Date(adYear, month, 0).getDate();
+
+  const allAllowedStudents = (db.schoolMasterStudents || []).filter(
+    (s) => s.status === 'ACTIVE' && access.allowedGradeSet.has(s.grade_level)
+  );
+
+  let scopedStudents = allAllowedStudents;
+  let scopeTitle = access.isAdmin
+    ? 'ภาพรวมทั้งโรงเรียน (อ.2 – ม.3)'
+    : `ช่วงชั้นที่รับผิดชอบ: ${access.homeroomLevelLabel}`;
+
+  if (scope === 'class') {
+    scopedStudents = allAllowedStudents.filter(
+      (s) => s.grade_level === gradeLevel && s.room_number === roomNumber
+    );
+    scopeTitle = `ระดับชั้น ${gradeLevel}/${roomNumber}`;
+  } else if (scope === 'level') {
+    scopedStudents = allAllowedStudents.filter(
+      (s) => gradeToLevelGroupKey(s.grade_level) === levelGroup
+    );
+    scopeTitle = `ช่วงชั้น: ${LEVEL_GROUP_META[levelGroup]?.labelTh || levelGroup}`;
+  } else if (scope === 'division') {
+    const div = SCHOOL_DIVISIONS.find((d) => d.key === divisionKey);
+    scopedStudents = allAllowedStudents.filter(
+      (s) => gradeToDivisionKey(s.grade_level) === divisionKey
+    );
+    scopeTitle = div?.labelTh || divisionKey;
+  }
+
+  const scopedIds = new Set(scopedStudents.map((s) => s.id));
+  const allEntries = db.studentSavingEntries || [];
+  const scopedMonthEntries = allEntries.filter(
+    (e) => scopedIds.has(e.student_id) && e.month_key === normalizedMonthKey
+  );
+
+  // Daily series (weekdays in month) & Weekly series (Weeks 1..5)
+  const dayTotalMap = new Map<number, { amount: number; savers: Set<string> }>();
+  const weekBuckets: Array<{ week: string; amount: number; count: number }> = [
+    { week: 'สัปดาห์ที่ 1 (1–7)', amount: 0, count: 0 },
+    { week: 'สัปดาห์ที่ 2 (8–14)', amount: 0, count: 0 },
+    { week: 'สัปดาห์ที่ 3 (15–21)', amount: 0, count: 0 },
+    { week: 'สัปดาห์ที่ 4 (22–28)', amount: 0, count: 0 },
+    { week: 'สัปดาห์ที่ 5 (29–31)', amount: 0, count: 0 },
+  ];
+
+  for (const e of scopedMonthEntries) {
+    const d = Number(e.date.slice(8, 10));
+    if (d < 1 || d > daysInMonth) continue;
+    const cur = dayTotalMap.get(d) || { amount: 0, savers: new Set<string>() };
+    cur.amount += e.amount;
+    if (e.amount > 0) cur.savers.add(e.student_id);
+    dayTotalMap.set(d, cur);
+
+    const wIdx = Math.min(4, Math.floor((d - 1) / 7));
+    weekBuckets[wIdx].amount += e.amount;
+    if (e.amount > 0) weekBuckets[wIdx].count += 1;
+  }
+
+  const dailySeries: Array<{ day: number; label: string; amount: number; savers: number }> = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dow = new Date(adYear, month - 1, d).getDay();
+    if (dow === 0 || dow === 6) continue;
+    const rec = dayTotalMap.get(d);
+    dailySeries.push({
+      day: d,
+      label: `วันที่ ${d}`,
+      amount: Number((rec?.amount || 0).toFixed(2)),
+      savers: rec?.savers.size || 0,
+    });
+  }
+
+  // Per-student rankings (month_total & cumulative_total)
+  const rankedStudents = scopedStudents
+    .map((stu) => {
+      const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
+      let carryForward = 0;
+      let monthTotal = 0;
+      let savingDays = 0;
+      for (const e of stuEntries) {
+        if (e.month_key < normalizedMonthKey) carryForward += e.amount;
+        else if (e.month_key === normalizedMonthKey) {
+          monthTotal += e.amount;
+          if (e.amount > 0) savingDays += 1;
+        }
+      }
+      return {
+        student_id: stu.id,
+        student_number: stu.student_number,
+        student_code: stu.student_code,
+        full_name: stu.full_name,
+        grade_level: stu.grade_level,
+        room_number: stu.room_number,
+        carry_forward: Number(carryForward.toFixed(2)),
+        month_total: Number(monthTotal.toFixed(2)),
+        cumulative_total: Number((carryForward + monthTotal).toFixed(2)),
+        saving_days: savingDays,
+      };
+    })
+    .sort((a, b) => b.month_total - a.month_total || b.cumulative_total - a.cumulative_total);
+
+  const top3Savers = rankedStudents.slice(0, 3);
+  const highestSaver = rankedStudents[0] || null;
+  const lowestSaver =
+    rankedStudents.length > 0 ? rankedStudents[rankedStudents.length - 1] : null;
+  const eligibleForDraw = rankedStudents.filter((s) => s.month_total > 0 || s.cumulative_total > 0);
+
+  // Division comparison (ปฐมวัย vs ประถมศึกษา ป.1–ป.6 vs มัธยมศึกษา ม.1–ม.3)
+  const divisionComparison = SCHOOL_DIVISIONS.map((div) => {
+    const stus = allAllowedStudents.filter((s) => div.grades.includes(s.grade_level));
+    const idSet = new Set(stus.map((s) => s.id));
+    let mTotal = 0;
+    let cTotal = 0;
+    for (const e of allEntries) {
+      if (!idSet.has(e.student_id) || e.month_key > normalizedMonthKey) continue;
+      cTotal += e.amount;
+      if (e.month_key === normalizedMonthKey) mTotal += e.amount;
+    }
+    return {
+      key: div.key,
+      labelTh: div.labelTh,
+      student_count: stus.length,
+      month_total: Number(mTotal.toFixed(2)),
+      cumulative_total: Number(cTotal.toFixed(2)),
+      avg_per_student: stus.length > 0 ? Number((mTotal / stus.length).toFixed(1)) : 0,
+    };
+  }).filter((d) => d.student_count > 0);
+
+  // Grade comparison across allowed grades
+  const gradeIdx = (g: string) => {
+    const idx = (SCHOOL_GRADE_LEVELS as readonly string[]).indexOf(g);
+    return idx === -1 ? 99 : idx;
+  };
+  const gradeSet = Array.from(new Set(allAllowedStudents.map((s) => s.grade_level))).sort(
+    (a, b) => gradeIdx(a) - gradeIdx(b)
+  );
+  const gradeComparison = gradeSet.map((g) => {
+    const stus = allAllowedStudents.filter((s) => s.grade_level === g);
+    const idSet = new Set(stus.map((s) => s.id));
+    let mTotal = 0;
+    let cTotal = 0;
+    const activeSavers = new Set<string>();
+    for (const e of allEntries) {
+      if (!idSet.has(e.student_id) || e.month_key > normalizedMonthKey) continue;
+      cTotal += e.amount;
+      if (e.month_key === normalizedMonthKey) {
+        mTotal += e.amount;
+        if (e.amount > 0) activeSavers.add(e.student_id);
+      }
+    }
+    return {
+      grade_level: g,
+      division: gradeToDivisionKey(g),
+      level_group: gradeToLevelGroupKey(g),
+      student_count: stus.length,
+      month_total: Number(mTotal.toFixed(2)),
+      cumulative_total: Number(cTotal.toFixed(2)),
+      participation_pct: stus.length > 0 ? Number(((activeSavers.size / stus.length) * 100).toFixed(1)) : 0,
+    };
+  });
+
+  const totalMonthAmount = rankedStudents.reduce((a, s) => a + s.month_total, 0);
+  const totalCumulativeAmount = rankedStudents.reduce((a, s) => a + s.cumulative_total, 0);
+
+  res.json({
+    ok: true,
+    accessScope: {
+      isAdmin: access.isAdmin,
+      homeroomGrade: access.homeroomGrade,
+      homeroomRoom: access.homeroomRoom,
+      homeroomLevelGroup: access.homeroomLevelGroup,
+      homeroomLevelLabel: access.homeroomLevelLabel,
+      allowedGrades: access.allowedGrades,
+    },
+    scope,
+    scopeTitle,
+    month_key: normalizedMonthKey,
+    divisions: SCHOOL_DIVISIONS,
+    levelGroups: access.isAdmin
+      ? Object.values(LEVEL_GROUP_META)
+      : [LEVEL_GROUP_META[access.homeroomLevelGroup]],
+    summary: {
+      studentCount: scopedStudents.length,
+      activeSaversCount: eligibleForDraw.length,
+      monthTotal: Number(totalMonthAmount.toFixed(2)),
+      cumulativeTotal: Number(totalCumulativeAmount.toFixed(2)),
+      avgPerStudent:
+        scopedStudents.length > 0
+          ? Number((totalMonthAmount / scopedStudents.length).toFixed(1))
+          : 0,
+    },
+    dailySeries,
+    weeklySeries: weekBuckets,
+    top3Savers,
+    highestSaver,
+    lowestSaver,
+    rankedStudents,
+    eligibleForDraw,
+    divisionComparison,
+    gradeComparison,
+  });
+});

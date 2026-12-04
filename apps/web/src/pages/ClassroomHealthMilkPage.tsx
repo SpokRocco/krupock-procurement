@@ -30,15 +30,34 @@ import {
 import { apiRequest } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { HomeroomSetupBar, ThaiMonthYearPicker } from '../components/classroom/HomeroomSetupBar';
+import { HealthMilkInfographicModal } from '../components/classroom/HealthMilkInfographicModal';
 
 type MilkIntakeStatus = 'DRANK_FULL' | 'DRANK_PARTIAL' | 'NOT_DRANK' | 'ABSENT';
-type HealthScope = 'class' | 'level' | 'school';
+type HealthScope = 'class' | 'level' | 'division' | 'school';
 
 interface DashboardResponse {
   ok: boolean;
+  accessScope?: {
+    isAdmin: boolean;
+    homeroomGrade: string;
+    homeroomRoom: string;
+    homeroomLevelGroup: string;
+    homeroomLevelLabel: string;
+    allowedGrades: string[];
+  };
   scope: HealthScope;
   scopeTitle: string;
   monthKey: string;
+  divisions?: Array<{ key: string; labelTh: string; grades: string[] }>;
+  divisionComparison?: Array<{
+    key: string;
+    labelTh: string;
+    student_count: number;
+    measured_count: number;
+    normal_pct: number;
+    meets_moph_pct: number;
+    milk_pct: number;
+  }>;
   levelGroups: Array<{ key: string; labelTh: string; grades: string[] }>;
   availableClasses: Array<{ grade_level: string; room_number: string; student_count: number }>;
   summary: {
@@ -187,7 +206,9 @@ export const ClassroomHealthMilkPage: React.FC = () => {
   const [selectedLevelGroup, setSelectedLevelGroup] = useState(
     user?.homeroomLevelGroup || 'LOWER_SECONDARY'
   );
+  const [selectedDivision, setSelectedDivision] = useState<'EARLY_CHILDHOOD' | 'PRIMARY' | 'SECONDARY'>('PRIMARY');
   const [monthKey, setMonthKey] = useState('2569-12');
+  const [infographicOpen, setInfographicOpen] = useState(false);
 
   useEffect(() => {
     if (user?.homeroomGradeLevel) {
@@ -220,10 +241,18 @@ export const ClassroomHealthMilkPage: React.FC = () => {
   // QUERIES
   // =========================================================================
   const dashboardQuery = useQuery({
-    queryKey: ['school-health-dashboard', scope, gradeLevel, roomNumber, selectedLevelGroup, monthKey],
+    queryKey: [
+      'school-health-dashboard',
+      scope,
+      gradeLevel,
+      roomNumber,
+      selectedLevelGroup,
+      selectedDivision,
+      monthKey,
+    ],
     queryFn: () =>
       apiRequest<DashboardResponse>(
-        `/school-health/dashboard?scope=${scope}&grade_level=${encodeURIComponent(
+        `/school-health/dashboard?scope=${scope}&division=${selectedDivision}&grade_level=${encodeURIComponent(
           gradeLevel
         )}&room_number=${encodeURIComponent(roomNumber)}&level_group=${encodeURIComponent(
           selectedLevelGroup
@@ -351,7 +380,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
   }, [milkDraft]);
 
   const handlePrintHealthReport = () => {
-    window.print();
+    setInfographicOpen(true);
   };
 
   return (
@@ -447,31 +476,78 @@ export const ClassroomHealthMilkPage: React.FC = () => {
           <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-black text-slate-700 dark:text-slate-200">มุมมองวิเคราะห์:</span>
-              {(
-                [
-                  { id: 'school', label: 'ทั้งโรงเรียน', icon: School },
-                  { id: 'level', label: 'รายช่วงชั้น', icon: Layers },
-                  { id: 'class', label: 'รายชั้น / ห้อง', icon: Users },
-                ] as const
-              ).map((s) => {
-                const Icon = s.icon;
-                const active = scope === s.id;
-                return (
+              {dash?.accessScope?.isAdmin !== false ? (
+                <>
+                  {(
+                    [
+                      { id: 'school', label: 'ทั้งโรงเรียน', icon: School },
+                      { id: 'division', label: 'ประถม vs มัธยม', icon: Activity },
+                      { id: 'level', label: 'รายช่วงชั้น', icon: Layers },
+                      { id: 'class', label: 'รายชั้น / ห้อง', icon: Users },
+                    ] as const
+                  ).map((s) => {
+                    const Icon = s.icon;
+                    const active = scope === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setScope(s.id)}
+                        className={`px-3.5 py-1.5 rounded-full font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
+                          active
+                            ? 'bg-gradient-to-r from-[#FF5200] to-rose-500 text-white shadow-sm'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{s.label}</span>
+                      </button>
+                    );
+                  })}
+
+                  {scope === 'division' && (
+                    <select
+                      value={selectedDivision}
+                      onChange={(e) =>
+                        setSelectedDivision(
+                          e.target.value as 'EARLY_CHILDHOOD' | 'PRIMARY' | 'SECONDARY'
+                        )
+                      }
+                      className="rounded-xl border-2 border-teal-300 bg-teal-50/70 dark:bg-slate-950 px-3 py-1.5 font-black text-teal-900 dark:text-teal-200"
+                    >
+                      {(dash?.divisions || []).map((div) => (
+                        <option key={div.key} value={div.key}>
+                          {div.labelTh}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 font-black">
+                    สิทธิ์ครูประจำชั้น: {dash?.accessScope?.homeroomLevelLabel}
+                  </span>
                   <button
-                    key={s.id}
                     type="button"
-                    onClick={() => setScope(s.id)}
-                    className={`px-3.5 py-1.5 rounded-full font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
-                      active
-                        ? 'bg-gradient-to-r from-[#FF5200] to-rose-500 text-white shadow-sm'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'
+                    onClick={() => setScope('level')}
+                    className={`px-3 py-1.5 rounded-full font-black cursor-pointer ${
+                      scope === 'level' ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{s.label}</span>
+                    ทั้งช่วงชั้นของฉัน
                   </button>
-                );
-              })}
+                  <button
+                    type="button"
+                    onClick={() => setScope('class')}
+                    className={`px-3 py-1.5 rounded-full font-black cursor-pointer ${
+                      scope === 'class' ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    รายชั้นในกลุ่ม
+                  </button>
+                </>
+              )}
 
               {scope === 'level' && (
                 <select
@@ -1123,6 +1199,29 @@ export const ClassroomHealthMilkPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <HealthMilkInfographicModal
+        open={infographicOpen}
+        onClose={() => setInfographicOpen(false)}
+        data={
+          dash
+            ? {
+                scopeTitle: dash.scopeTitle,
+                monthKey: dash.monthKey,
+                summary: dash.summary,
+                spiderWeb: dash.spiderWeb,
+                wfhDistribution: dash.wfhDistribution,
+                hfaDistribution: dash.hfaDistribution,
+                divisionComparison: dash.divisionComparison,
+                riskCount: dash.riskWatchlist.length,
+              }
+            : null
+        }
+        schoolName="โรงเรียนบ้านหาดเค็ด"
+        affiliation="สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1"
+        teacherName={user?.fullName || 'ครูประจำชั้น'}
+        onToast={showToast}
+      />
     </div>
   );
 };

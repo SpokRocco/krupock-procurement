@@ -15,6 +15,7 @@ import {
   computeSchoolReportMetrics,
 } from '../services/schoolReportExportService.js';
 import { SCHOOL_GRADE_LEVELS } from '../store/timetableRosterDefaults.js';
+import { resolveTeacherAccessScope } from '../utils/levelScopeHelper.js';
 import type {
   PlatformDatabase,
   SchoolCurriculumSubjectEntity,
@@ -723,9 +724,11 @@ const LEVEL_GROUP_GRADES: Record<string, { labelTh: string; grades: string[] }> 
   LOWER_SECONDARY: { labelTh: 'มัธยมศึกษาตอนต้น (ม.1–ม.3)', grades: ['ม.1', 'ม.2', 'ม.3'] },
 };
 
-curriculumAndReportRouter.get('/school-reports/level-summary', authenticateJwt, (req, res) => {
+curriculumAndReportRouter.get('/school-reports/level-summary', authenticateJwt, (req: AuthenticatedRequest, res) => {
   const db = getDb();
-  const levelGroup = String(req.query.level_group || 'LOWER_SECONDARY').trim();
+  const access = resolveTeacherAccessScope(req, db);
+  const requestedLevel = String(req.query.level_group || access.homeroomLevelGroup).trim();
+  const levelGroup = access.isAdmin ? requestedLevel : access.homeroomLevelGroup;
   const academicYear = String(
     req.query.academic_year || db.academicSchoolConfig?.academic_year || '2569'
   ).trim();
@@ -800,6 +803,11 @@ curriculumAndReportRouter.get('/school-reports/level-summary', authenticateJwt, 
 
   res.json({
     ok: true,
+    accessScope: {
+      isAdmin: access.isAdmin,
+      homeroomLevelGroup: access.homeroomLevelGroup,
+      homeroomLevelLabel: access.homeroomLevelLabel,
+    },
     level_group: levelGroup,
     level_label: meta.labelTh,
     academic_year: academicYear,
