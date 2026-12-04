@@ -30,7 +30,7 @@
         "GENERAL"
       ],
       "isActive": true,
-      "lastLoginAt": "2026-12-04T01:21:01.441Z"
+      "lastLoginAt": "2026-12-04T03:30:05.278Z"
     },
     {
       "id": "usr-executive",
@@ -1316,6 +1316,30 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "aud-1796365448752-uofz",
+      "userId": "usr-super-admin",
+      "userName": "นายปิยะพันธุ์ ขันไร่",
+      "userRole": "SUPER_ADMIN",
+      "action": "CREATE",
+      "module": "ASSET_REPORT",
+      "entityType": "AssetReportSnapshot",
+      "entityId": "arpt-mx8llv6z",
+      "summary": "บันทึกรีพอร์ตครุภัณฑ์ A4 แนวตั้งลงฐานข้อมูล: หค.พด.002/2569 (41 รายการ)",
+      "createdAt": "2026-12-04T06:24:08.752Z"
+    },
+    {
+      "id": "aud-1796355005281-mjxv",
+      "userId": "usr-super-admin",
+      "userName": "นายปิยะพันธุ์ ขันไร่",
+      "userRole": "SUPER_ADMIN",
+      "action": "LOGIN",
+      "module": "AUTH",
+      "entityType": "UserSession",
+      "entityId": "usr-super-admin",
+      "summary": "นายปิยะพันธุ์ ขันไร่ เข้าสู่ระบบ KRUPOCK.COM ด้วยสิทธิ์ SUPER_ADMIN",
+      "createdAt": "2026-12-04T03:30:05.281Z"
+    },
     {
       "id": "aud-1796347261445-uwfl",
       "userId": "usr-super-admin",
@@ -13730,6 +13754,3759 @@
       "note": "ออมทรัพย์ประจำวัน",
       "recorded_by": "usr-admin",
       "updated_at": "2026-12-04T01:20:03.998Z"
+    }
+  ],
+  "assetIntegrationConfig": {
+    "googleSpreadsheetId": "1f-k4T2_tn6oxHP-vIhrGJ27RpAAN-gjr2_Nd9vKYSbo",
+    "driveFolderId": "1oCcs8Gxs6EyFdHKJUNvsnYF_E2SBXaQG",
+    "appsScriptWebAppUrl": "https://script.google.com/macros/s/AKfycbxU_S5pTYwN-WhJcklsPjRyohoUa4uJkNqWJxoiqDOkdIBKf5IDWX-PwFirODq_VyWkQQ/exec",
+    "slideTemplateId": "1azxvGKDZdZLnp1C7aQ4KFYuvtafoilwIzZEWRXNdzaw",
+    "assetCodePrefix": "หค.",
+    "organizationName": "โรงเรียนบ้านหาดเค็ด",
+    "logoUrl": "https://img2.pic.in.th/pic/-195a19bf40cbdbe13.png"
+  },
+  "assetTypes": [
+    {
+      "id": "12",
+      "name": "อุปกรณ์ควบคุมการยิง"
+    },
+    {
+      "id": "23",
+      "name": "อุปกรณ์เสริมยานพาหนะพื้นดิน"
+    },
+    {
+      "id": "28",
+      "name": "เครื่องยนต์ เทอร์ไบน์ และส่วนประกอบ"
+    },
+    {
+      "id": "32",
+      "name": "อุปกรณ์และเครื่องจักรงานไม้"
+    },
+    {
+      "id": "34",
+      "name": "เครื่องจักรงานโลหะ"
+    },
+    {
+      "id": "35",
+      "name": "อุปกรณ์การบริการ"
+    },
+    {
+      "id": "36",
+      "name": "เครื่องจักรกลอุตสาหกรรม"
+    },
+    {
+      "id": "37",
+      "name": "เครื่องจักรและอุปกรณ์การเกษตร"
+    },
+    {
+      "id": "38",
+      "name": "อุปกรณ์ก่อสร้าง"
+    },
+    {
+      "id": "39",
+      "name": "อุปกรณ์การขนยกพัสดุ"
+    },
+    {
+      "id": "41",
+      "name": "เครื่องทำความเย็นทุกประเภท"
+    },
+    {
+      "id": "42",
+      "name": "อุปกรณ์ผจญเพลิง เครื่องช่วยชีวิต และความปลอดภัย"
+    },
+    {
+      "id": "43",
+      "name": "เครื่องสูบและเครื่องอัด"
+    },
+    {
+      "id": "44",
+      "name": "เตาหลอมโรงไอน้ำ , อุปกรณ์ทำให้แห้ง , ปฏิกรณ์นิวเคลียร์"
+    },
+    {
+      "id": "45",
+      "name": "อุปกรณ์สุขภัณฑ์ เครื่องให้ความร้อน และการสุขาภิบาล"
+    },
+    {
+      "id": "46",
+      "name": "เครื่องกรองน้ำและกำจัดสิ่งโสโครก"
+    },
+    {
+      "id": "49",
+      "name": "อุปกรณ์การซ่อมบำรุงและโรงงานซ่อม"
+    },
+    {
+      "id": "51",
+      "name": "เครื่องมือ"
+    },
+    {
+      "id": "52",
+      "name": "เครื่องวัด"
+    },
+    {
+      "id": "54",
+      "name": "โครงสร้างถอดประกอบได้"
+    },
+    {
+      "id": "58",
+      "name": "อุปกรณ์คมนาคม การค้นหา และการกระจายคลื่น"
+    },
+    {
+      "id": "59",
+      "name": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค"
+    },
+    {
+      "id": "61",
+      "name": "สายไฟ , เครื่องกำเนิดไฟฟ้า และอุปกรณ์จ่ายไฟฟ้า"
+    },
+    {
+      "id": "62",
+      "name": "หลอดไฟ และอุปกรณ์ติดตั้งเครื่องให้แสงสว่าง"
+    },
+    {
+      "id": "63",
+      "name": "ระบบเตือนภัยและสัญญาณ"
+    },
+    {
+      "id": "65",
+      "name": "อุปกรณ์และเครื่องใช้ทางการแพทย์ , ทันตแพทย์ , สัตวแพทย์"
+    },
+    {
+      "id": "66",
+      "name": "เครื่องมือและอุปกรณ์ห้องปฏิบัติการ (ทดลอง)"
+    },
+    {
+      "id": "67",
+      "name": "อุปกรณ์การภาพ"
+    },
+    {
+      "id": "71-1",
+      "name": "เครื่องตกแต่งประเภทม้านั่ง"
+    },
+    {
+      "id": "71-2",
+      "name": "เครื่องตกแต่งประเภทเตียงนอน"
+    },
+    {
+      "id": "71-3",
+      "name": "เครื่องตกแต่งประเภทเก้าอี้"
+    },
+    {
+      "id": "71-4",
+      "name": "เครื่องตกแต่งประเภทโต๊ะ"
+    },
+    {
+      "id": "71-5",
+      "name": "เครื่องตกแต่งประเภทตู้เก็บเอกสารหรือหนังสือ"
+    },
+    {
+      "id": "71-6",
+      "name": "เครื่องตกแต่งประเภทตู้ หีบ ช่องเก็บของ หิ้งเก็บของ"
+    },
+    {
+      "id": "71-7",
+      "name": "เครื่องตกแต่งประเภทอื่น ๆ"
+    },
+    {
+      "id": "73",
+      "name": "อุปกรณ์ประกอบอาหารและเลี้ยงดู"
+    },
+    {
+      "id": "74",
+      "name": "เครื่องจักรประจำสำนักงาน , อุปกรณ์บันทึกวิธีข้อมูล"
+    },
+    {
+      "id": "77",
+      "name": "ประเภทเครื่องเล่นแผ่นเสียง วิทยุ และโทรทัศน์ใช้ในบ้าน"
+    },
+    {
+      "id": "78",
+      "name": "อุปกรณ์สันทนาการและการกีฬา"
+    },
+    {
+      "id": "79",
+      "name": "เครื่องมือและอุปกรณ์ทำความสะอาด"
+    },
+    {
+      "id": "83",
+      "name": "สิ่งถักทอ , หนัง , ขนสัตว์ , เครื่องตกแต่ง , กระโจม และธง"
+    },
+    {
+      "id": "99",
+      "name": "เบ็ดเตล็ด"
+    }
+  ],
+  "assetLocations": [
+    {
+      "id": "hk-p001",
+      "name": "ชั้นประถมศึกษาปีที่ 1",
+      "description": ""
+    },
+    {
+      "id": "hk-p002",
+      "name": "ชั้นประถมศึกษาปีที่ 2",
+      "description": ""
+    },
+    {
+      "id": "hk-p003",
+      "name": "ชั้นประถมศึกษาปีที่ 3",
+      "description": ""
+    },
+    {
+      "id": "hk-p004",
+      "name": "ชั้นประถมศึกษาปีที่ 4",
+      "description": ""
+    },
+    {
+      "id": "hk-p005",
+      "name": "ชั้นประถมศึกษาปีที่ 5",
+      "description": ""
+    },
+    {
+      "id": "hk-p006",
+      "name": "ชั้นประถมศึกษาปีที่ 6",
+      "description": ""
+    },
+    {
+      "id": "hk-p100",
+      "name": "ห้องอนามัย",
+      "description": ""
+    },
+    {
+      "id": "hk-p101",
+      "name": "ห้องประชุม",
+      "description": ""
+    },
+    {
+      "id": "hk-p102",
+      "name": "ห้องภาษาต่างประเทศ",
+      "description": ""
+    },
+    {
+      "id": "hk-p103",
+      "name": "ห้องคอมพิวเตอร์",
+      "description": ""
+    },
+    {
+      "id": "hk-p104",
+      "name": "ห้องวิทยาศาสตร์",
+      "description": ""
+    },
+    {
+      "id": "hk-1100",
+      "name": "ห้องครัวและโรงอาหาร",
+      "description": ""
+    },
+    {
+      "id": "hk-a001",
+      "name": "ห้องสมุด",
+      "description": ""
+    },
+    {
+      "id": "hk-a002",
+      "name": "ห้องอนุบาล",
+      "description": ""
+    },
+    {
+      "id": "hk-a003",
+      "name": "ห้อง Smart Learning Center",
+      "description": ""
+    },
+    {
+      "id": "hk-b001",
+      "name": "ห้องเรียนเด็กพิเศษ",
+      "description": ""
+    },
+    {
+      "id": "hk-b002",
+      "name": "ห้องเรียนพลศึกษา",
+      "description": ""
+    },
+    {
+      "id": "hk-b003",
+      "name": "ห้องงานไม้",
+      "description": ""
+    },
+    {
+      "id": "hk-b004",
+      "name": "ห้องดนตรี",
+      "description": ""
+    },
+    {
+      "id": "hk-b005",
+      "name": "ห้องกลุ่มสังคม",
+      "description": ""
+    },
+    {
+      "id": "hk-b100",
+      "name": "ห้องธุรการ",
+      "description": ""
+    },
+    {
+      "id": "hk-b101",
+      "name": "ห้องคณิตศาสตร์",
+      "description": ""
+    },
+    {
+      "id": "hk-b102",
+      "name": "ห้องมัธยมศึกษาปีที่ 1",
+      "description": ""
+    },
+    {
+      "id": "hk-b103",
+      "name": "ห้องมัธยมศึกษาปีที่ 2",
+      "description": ""
+    },
+    {
+      "id": "hk-b104",
+      "name": "ห้องมัธยมศึกษาปีที่ 3",
+      "description": ""
+    },
+    {
+      "id": "hk-c100",
+      "name": "ฝั่งประตูทางออก",
+      "description": ""
+    }
+  ],
+  "assetInspectionPeriods": [
+    {
+      "id": "hk-2567",
+      "year": "2567",
+      "startDate": "2023-10-01",
+      "endDate": "2024-09-30"
+    },
+    {
+      "id": "hk-2568",
+      "year": "2568",
+      "startDate": "2024-10-01",
+      "endDate": "2025-09-30"
+    },
+    {
+      "id": "hk-2569",
+      "year": "2569",
+      "startDate": "2025-10-01",
+      "endDate": "2026-09-30"
+    }
+  ],
+  "assetRepairRequests": [
+    {
+      "id": "RR-sample001",
+      "assetId": "หค.7440-0101-011/2568",
+      "reporter": "มานะ อดทน",
+      "description": "พิมพ์ไม่ออก",
+      "dateReported": "2024-03-14",
+      "status": "กำลังดำเนินการ",
+      "images": []
+    },
+    {
+      "id": "RE-mcokzgfqkvgg2",
+      "assetId": "หค.6730-0100-001/2562",
+      "reporter": "ผู้ดูแลระบบ",
+      "description": "เปิดไม่ติด / หลอดภาพเสื่อม",
+      "dateReported": "2025-07-04",
+      "status": "รอดำเนินการ",
+      "images": []
+    }
+  ],
+  "assetInspectionLogs": [
+    {
+      "id": "IN-2569-001",
+      "assetCode": "หค.7440-0101-011/2568",
+      "periodId": "hk-2569",
+      "status": "ปกติ/ใช้อยู่",
+      "inspector": "นายปิยะพันธุ์ ขันไร่",
+      "date": "2025-10-15",
+      "damageDescription": "",
+      "notes": "ตรวจนับประจำปีงบประมาณ 2569 ครบถ้วน"
+    },
+    {
+      "id": "IN-2569-002",
+      "assetCode": "หค.3220-0301-001/2568",
+      "periodId": "hk-2569",
+      "status": "ปกติ/ใช้อยู่",
+      "inspector": "นายจักรกฤษณ์ เพชรไชย",
+      "date": "2025-11-26",
+      "damageDescription": "",
+      "notes": "รับบริจาค SCG ใช้งานปกติ"
+    }
+  ],
+  "assetRegistryItems": [
+    {
+      "id": "IT-mhuo4zav8sda8",
+      "assetCode": "หค.6730-0100-001/2562",
+      "assetName": "โปรเจคเตอร์",
+      "modelBrand": "Viewsonics",
+      "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+      "assetAcquisitionDate": "2019-01-30",
+      "assetPrice": 12000,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องคอมพิวเตอร์",
+      "assetCustodian": "นายปิยะพันธุ์ ขันไร่",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 1,
+      "amount": 1,
+      "unit": "ห้องคอมพิวเตอร์",
+      "specifications": "รุ่น : PA503W / S/N : V0T180101497",
+      "transferLogs": [],
+      "images": [],
+      "sellerName": "",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mhvd0l90b2cyj",
+      "assetCode": "หค.7440-0101-011/2568",
+      "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+      "modelBrand": "Asus",
+      "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+      "assetAcquisitionDate": "2025-09-27",
+      "assetPrice": 15990,
+      "purchaseFundType": "เงินงบประมาณ",
+      "assetLocation": "ชั้นประถมศึกษาปีที่ 1",
+      "assetCustodian": "นางเบญจววรณ อุ่นกาศ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "ห้องเรียน",
+      "specifications": "",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1pAgJUdSWnzPfMF1o322dKqSZ8UMIYn9_"
+      ],
+      "sellerName": "บริษัท ยูนิตี้ ไอที ซีสเต็ม จำกัด",
+      "sellerAddress": "92/1 (แยกอรัญญาวาส ถ.สุมมเทวราช ต.ในเวียง อ.เมือง จ.น่าน) 55000",
+      "sellerPhone": "857148282",
+      "acquisitionMethod": "ตกลงราคา",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mhvd7kapqbsxq",
+      "assetCode": "หค.7440-0101-012/2568",
+      "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+      "modelBrand": "Asus",
+      "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+      "assetAcquisitionDate": "2025-09-28",
+      "assetPrice": 15990,
+      "purchaseFundType": "เงินงบประมาณ",
+      "assetLocation": "ชั้นประถมศึกษาปีที่ 2",
+      "assetCustodian": "นางวาสนา ไชยเลิศ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "ห้องเรียน",
+      "specifications": "",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1XeVFJdEgGQPwRuKxcNHPv0dLiI24UB2g"
+      ],
+      "sellerName": "บริษัท ยูนิตี้ ไอที ซีสเต็ม จำกัด",
+      "sellerAddress": "92/1 (แยกอรัญญาวาส ถ.สุมมเทวราช ต.ในเวียง อ.เมือง จ.น่าน) 55000",
+      "sellerPhone": "857148282",
+      "acquisitionMethod": "ตกลงราคา",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mhvdb2glshfle",
+      "assetCode": "หค.7440-0101-013/2568",
+      "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+      "modelBrand": "Asus",
+      "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+      "assetAcquisitionDate": "2025-09-28",
+      "assetPrice": 15990,
+      "purchaseFundType": "เงินงบประมาณ",
+      "assetLocation": "ชั้นประถมศึกษาปีที่ 3",
+      "assetCustodian": "นางสาวชุติกานต์ ไทยนอ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "ห้องเรียน",
+      "specifications": "",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1XF939gMexhlb78F5REfIegmSxRRV2gC9"
+      ],
+      "sellerName": "บริษัท ยูนิตี้ ไอที ซีสเต็ม จำกัด",
+      "sellerAddress": "92/1 (แยกอรัญญาวาส ถ.สุมมเทวราช ต.ในเวียง อ.เมือง จ.น่าน) 55000",
+      "sellerPhone": "857148282",
+      "acquisitionMethod": "ตกลงราคา",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-midznt37dq687",
+      "assetCode": "หค.3220-0301-001/2568",
+      "assetName": "เลื่อยวงเดือนไฟฟ้า 7 นิ้ว",
+      "modelBrand": "Makita",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 2294,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "M5801B",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/19FNOS_UYX9zlqMZL-ZpC4BOuaSbE7aXK"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie04aykg0gn8",
+      "assetCode": "หค.3220-0301-002/2568",
+      "assetName": "เครื่องตัดโลหะ",
+      "modelBrand": "Bosch",
+      "assetType": "เครื่องจักรงานโลหะ",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 4490,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "GCO 230 Professional กำลังไฟ 2,300 W ความเร็วรอบ 4,100 รอบ/นาที น้ำหนัก 13.5 กก.",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/15R801_9i0AQP0Alk6HPBZREypWukhPLm"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie0flrnjz6ad",
+      "assetCode": "หค.3220-0301-003/2568",
+      "assetName": "MAKITA เลื่อยจิ๊กซอว์ 450W",
+      "modelBrand": "Makita",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 1580,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "MAKITA เลื่อยจิ๊กซอว์ 450W รุ่น M4301B น้ำหนัก 1.9 KG ตัดไม้ 65 มม.",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1E5O7sK5oQ0gyzOgUipNPZYtsJniR5YAn"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie0mcxn4tuwz",
+      "assetCode": "หค.3220-0301-004/2568",
+      "assetName": "MAKITA เลื่อยจิ๊กซอว์ 450W",
+      "modelBrand": "MAKITA",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 1580,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "MAKITA เลื่อยจิ๊กซอว์ 450W รุ่น M4301B",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1xxBcuMGbWAFpX3gDU-q8iFJ6FIcfY8Mj"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie0v89ceqif8",
+      "assetCode": "หค.3220-0301-005/2568",
+      "assetName": "MAKITA M3600B เครื่องเร้าเตอร์ 1/2\"",
+      "modelBrand": "MAKITA",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 4890,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "เส้นผ่านศูนย์กลางฐาน 160x148 มม. ความยาวสายไฟ 2 เมตร ถ่าน 203A",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/16GzNwmK1piSe8c9iJKZH8pd0F7OWiyDY"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie12odk1m8u7",
+      "assetCode": "หค.3220-0801-001/2568",
+      "assetName": "MAKITA เครื่องเจียร์ 4 นิ้ว 850 วัตต์",
+      "modelBrand": "MAKITA",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 1210,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "รุ่น M9513B กำลังไฟฟ้า 850 วัตต์ ขนาดแผ่นเจียร์ 100 มม. (4 นิ้ว)",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1O8w46D2Q31lqb7qLpsCMbAsqhZWDyctm"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie18va3jzy1m",
+      "assetCode": "หค.3220-0801-002/2568",
+      "assetName": "MAKITA เครื่องเจียร์ 4 นิ้ว 850 วัตต์",
+      "modelBrand": "MAKITA",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 1210,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "รุ่น M9513B กำลังไฟฟ้า 850 วัตต์ ขนาดแผ่นเจียร์ 100 มม. (4 นิ้ว)",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1CJEXfhKplMbBGu3BceByy8yK3axU9pxE"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie1l26q2q8m8",
+      "assetCode": "หค.3220-0602-001/2568",
+      "assetName": "MAKITA กบไสไม้ไฟฟ้า ขนาด 3-1/4 นิ้ว (82 มม.)",
+      "modelBrand": "MAKITA",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 3100,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "กำลังไฟ 500 วัตต์ รุ่น M1901B กบกินเนื้อไม้ลึก 2 มม.",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1LGGI8J_tyTZtDCOvf4lHqgZWeWSc0y1h"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie1sgsnpngu6",
+      "assetCode": "หค.3220-0302-001/2568",
+      "assetName": "MAKITA สว่านไฟฟ้า 3/8 นิ้ว",
+      "modelBrand": "MAKITA",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 1285,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "รุ่น M6001B ผลิตจากพลาสติกคุณภาพดีไม่ลามไฟทนความร้อนสูง",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1aF4cadG9cwue8XmRqsjY80mX-l_Qm5-Q"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie1yun4ww2wf",
+      "assetCode": "หค.3220-0302-002/2568",
+      "assetName": "MAKITA สว่านไฟฟ้า 3/8 นิ้ว",
+      "modelBrand": "MAKITA",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 1285,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "รุ่น M6001B ผลิตจากพลาสติกคุณภาพดีไม่ลามไฟทนความร้อนสูง",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1rAFmKO3eu1Uau6hVp3mDXEPmpHz8nWWO"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie2619fn82bs",
+      "assetCode": "หค.3431-0201-001/2568",
+      "assetName": "WELPRO ตู้เชื่อมไฟฟ้า 200A รุ่น WELARC200",
+      "modelBrand": "WELPRO",
+      "assetType": "เครื่องจักรงานโลหะ",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 15900,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "ความสามารถในการทำงาน 60% แรงดันไฟ 26.4 โวลต์ กำลังไฟ 5.3KVA",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1oMe0Wn0_1nUmc4WGWi5dVjOoncsC64i-"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie2fv0a9gcsz",
+      "assetCode": "หค.3220-0302-003/2568",
+      "assetName": "DEWALT สว่านโรตารี่ 28มม 3 ระบบ 900W",
+      "modelBrand": "DEWALT",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 5750,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "DEWALT D25143K ดอกสว่าน 4 ดอก และดอกสกัด 1 ดอก",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/12EsMuYQ4B3D2-hi0XD_6tFri5RdpGlBv"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie2q4nkeeihm",
+      "assetCode": "หค.3220-0302-004/2568",
+      "assetName": "DEWALT ไขควงกระแทกไร้สาย 20V",
+      "modelBrand": "DEWALT",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 5490,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "รุ่น DCF7871D2A แบตเตอรี่ DCB183 2.0Ah 2 ก้อน + แท่นชาร์จ DCB112 + ชุดดอกไขควง",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/17YPtE-fUpCFUmXZh04bpyV4p4w4W9zxe"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie2xsxd7vdjr",
+      "assetCode": "หค.3220-0302-005/2568",
+      "assetName": "Stanley ค้อนหงอน ด้ามไฟเบอร์ 16 ออนซ์ (450 กรัม)",
+      "modelBrand": "Stanley",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 349,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "รุ่น STHT51391",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1VZQts7sA76on7CzwUzfPX6iP030_OGUq"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie31pms8hagv",
+      "assetCode": "หค.3220-0302-006/2568",
+      "assetName": "Stanley ค้อนหงอน ด้ามไฟเบอร์ 16 ออนซ์ (450 กรัม)",
+      "modelBrand": "Stanley",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 349,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "รุ่น STHT51391",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1ThIugGFVQA_Z7tesql15dzCwTTqkJVUY"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie35jfzhutzn",
+      "assetCode": "หค.3220-0302-007/2568",
+      "assetName": "Stanley ค้อนหงอน ด้ามไฟเบอร์ 16 ออนซ์ (450 กรัม)",
+      "modelBrand": "Stanley",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 349,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "รุ่น STHT51391",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1lkLEVJwXmQGm2tKbOmeMGuQ-Mar3VxHk"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie3cr52vpkxw",
+      "assetCode": "หค.3220-0801-003/2568",
+      "assetName": "MAKITA เครื่องเจียร์ 9 นิ้ว 2000 วัตต์ รุ่น M9001B",
+      "modelBrand": "MAKITA",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-11-24",
+      "assetPrice": 3855,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "เครื่องเจียรไฟฟ้า 9 นิ้ว เหมาะสำหรับงานหนัก มอเตอร์ประสิทธิภาพสูง",
+      "transferLogs": [
+        "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1wVdfUhYsoiIMCcUB0rD0a3Iew0eVa3on"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie5ub1k95ste",
+      "assetCode": "หค.7810-1201-001/2568",
+      "assetName": "โต๊ะเทเบิลเทนนิส ขนาดมาตรฐานสากล",
+      "modelBrand": "",
+      "assetType": "อุปกรณ์สันทนาการและการกีฬา",
+      "assetAcquisitionDate": "2025-10-31",
+      "assetPrice": 5000,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องเรียนพลศึกษา",
+      "assetCustodian": "นายกิตติพงษ์ ไชยยะ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "กว้าง 1.525 ม. ยาว 2.747 ม. สูง 0.76 ม. พับเก็บได้ พร้อมล้อ PVC 2 นิ้ว",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1CQTY5RglxIjeb-ub2VMtM1rLMP3gdxD6"
+      ],
+      "sellerName": "",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mie5xx6crq5w8",
+      "assetCode": "หค.7810-1201-002/2568",
+      "assetName": "โต๊ะเทเบิลเทนนิส ขนาดมาตรฐานสากล",
+      "modelBrand": "",
+      "assetType": "อุปกรณ์สันทนาการและการกีฬา",
+      "assetAcquisitionDate": "2025-10-31",
+      "assetPrice": 5000,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องเรียนพลศึกษา",
+      "assetCustodian": "นายกิตติพงษ์ ไชยยะ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "กว้าง 1.525 ม. ยาว 2.747 ม. สูง 0.76 ม. พับเก็บได้ พร้อมล้อ PVC 2 นิ้ว",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1m5uvkFN2wAL113w9vdRgVvEnESwSFlZd"
+      ],
+      "sellerName": "",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimsvifdxn8sg",
+      "assetCode": "หค.3220-0302-004/2568",
+      "assetName": "PUMPKIN สว่านกระแทกไร้สาย 10 มม. 12V",
+      "modelBrand": "PUMPKIN",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 1540,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "แบตเตอรี่ 12V 1.5Ah แรงบิดสูงสุด 30 Nm ปรับแรงบิด 18+3 ระดับ",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1kphP3AdYTGFK1l9K5ZjfTwrnsEx6Vx7b"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimszd63pj5az",
+      "assetCode": "หค.3220-0302-005/2568",
+      "assetName": "PUMPKIN สว่านกระแทกไร้สาย 10 มม. 12V",
+      "modelBrand": "PUMPKIN",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 1540,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "แบตเตอรี่ 12V 1.5Ah แรงบิดสูงสุด 30 Nm ปรับแรงบิด 18+3 ระดับ",
+      "transferLogs": [
+        "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1Dp8FIu2yRA3sPIb_L3p652q4-f4XqrnY"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimtcqp1jwqln",
+      "assetCode": "หค.3220-0302-008/2568",
+      "assetName": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+      "modelBrand": "Pumpkin",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 185,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+      "transferLogs": [
+        "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1giY0Bchaq6efVgad8bMmGtsvpXqokp93"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimteshellt8o",
+      "assetCode": "หค.3220-0302-009/2568",
+      "assetName": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+      "modelBrand": "Pumpkin",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 185,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+      "transferLogs": [
+        "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1ti51P1LCZwBt8kRaHmWOz7dNXRMmx28i"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimtgjxn9weuu",
+      "assetCode": "หค.3220-0302-010/2568",
+      "assetName": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+      "modelBrand": "Pumpkin",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 185,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+      "transferLogs": [
+        "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1rd5EUdzA_j2DNSkg4yLQ_1yYTLkm0jz2"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimtyh4lmp4p1",
+      "assetCode": "หค.5210-1301-001/2568",
+      "assetName": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+      "modelBrand": "STANLEY",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 185,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "รุ่น STHT30496-180TH",
+      "transferLogs": [
+        "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1tFBLpVpySA7O0KVTLKruiW2u7GXBGZL2"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimu0emsfn78s",
+      "assetCode": "หค.5210-1301-002/2568",
+      "assetName": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+      "modelBrand": "STANLEY",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 185,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+      "transferLogs": [
+        "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1Ykksu-97_Fd3udfi2CeELn1FSx-lybNY"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimu29nie7i7t",
+      "assetCode": "หค.5210-1301-003/2568",
+      "assetName": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+      "modelBrand": "STANLEY",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 185,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+      "transferLogs": [
+        "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1CTxeDy1XVzHdZ9QnbtVS_ghLX39AefWR"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimu5xczjc5b2",
+      "assetCode": "หค.5210-1301-004/2568",
+      "assetName": "ตลับเมตร STANLEY PowerLock 5m",
+      "modelBrand": "STANLEY",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 260,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "ความแม่นยำ Class II โครงพลาสติก High Impact ABS ชุบโครเมียม",
+      "transferLogs": [
+        "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1-ZRbfV8nEfc2EAYlUlIZW6jE0wMdoZVd"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimu8kiymwfe9",
+      "assetCode": "หค.5210-1301-005/2568",
+      "assetName": "ตลับเมตร STANLEY PowerLock 5m",
+      "modelBrand": "STANLEY",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 260,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "ความแม่นยำ Class II โครงพลาสติก High Impact ABS ชุบโครเมียม",
+      "transferLogs": [
+        "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1MU3wWbo0-Bw7ZloizJmewtfhUFpC6z_A"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mimuat9tooug4",
+      "assetCode": "หค.5210-1301-006/2568",
+      "assetName": "ตลับเมตร STANLEY PowerLock 5m",
+      "modelBrand": "STANLEY",
+      "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+      "assetAcquisitionDate": "2025-12-01",
+      "assetPrice": 260,
+      "purchaseFundType": "เงินบริจาค",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "ความแม่นยำ Class II โครงพลาสติก High Impact ABS ชุบโครเมียม",
+      "transferLogs": [
+        "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+      ],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1Nqt40DKJcVDLvOxOysXde2fA4RacIYW_"
+      ],
+      "sellerName": "SCG",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "บริจาค",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mk4tduwuxaho7",
+      "assetCode": "หค.7440-0101-014/2568",
+      "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+      "modelBrand": "Lenovo",
+      "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+      "assetAcquisitionDate": "2025-12-31",
+      "assetPrice": 1500,
+      "purchaseFundType": "เงินงบประมาณ",
+      "assetLocation": "ห้องเรียนพลศึกษา",
+      "assetCustodian": "นายกิตติพงษ์ ไชยะ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1mFEj8DsTcVxDe6g7Nn4CIkMJrEJPlqJE"
+      ],
+      "sellerName": "",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "ตกลงราคา",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mk4tf06zk286j",
+      "assetCode": "หค.7440-0101-015/2568",
+      "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+      "modelBrand": "Lenovo",
+      "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+      "assetAcquisitionDate": "2025-12-31",
+      "assetPrice": 1500,
+      "purchaseFundType": "เงินงบประมาณ",
+      "assetLocation": "ชั้นประถมศึกษาปีที่ 5",
+      "assetCustodian": "นายปิยะพันธุ์ ขันไร่",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1jdK_GvOCmcmWYf3Cis_t-fFE5Ds0DdCX"
+      ],
+      "sellerName": "",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "ตกลงราคา",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mk4tfvfa2wxyc",
+      "assetCode": "หค.7440-0101-016/2568",
+      "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+      "modelBrand": "Lenovo",
+      "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+      "assetAcquisitionDate": "2025-12-31",
+      "assetPrice": 1500,
+      "purchaseFundType": "เงินงบประมาณ",
+      "assetLocation": "ชั้นประถมศึกษาปีที่ 6",
+      "assetCustodian": "นายปิยะพันธุ์ ขันไร่",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1uEjHa6kdSwEelzgv4juDH_9-VS-pzhTn"
+      ],
+      "sellerName": "",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "ตกลงราคา",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mk4thdwjm5lxv",
+      "assetCode": "หค.7440-0101-017/2568",
+      "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+      "modelBrand": "Lenovo",
+      "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+      "assetAcquisitionDate": "2025-12-31",
+      "assetPrice": 1500,
+      "purchaseFundType": "เงินงบประมาณ",
+      "assetLocation": "ห้องมัธยมศึกษาปีที่ 1",
+      "assetCustodian": "นายธนกฤต ปินตาสาย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1UY8PPvNY4Oq5iYNG8ldLD0fq13mQ0ATu"
+      ],
+      "sellerName": "",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "ตกลงราคา",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mk4tj4e33xnwr",
+      "assetCode": "หค.7440-0101-018/2568",
+      "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+      "modelBrand": "Lenovo",
+      "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+      "assetAcquisitionDate": "2025-12-31",
+      "assetPrice": 1500,
+      "purchaseFundType": "เงินงบประมาณ",
+      "assetLocation": "ห้องมัธยมศึกษาปีที่ 2",
+      "assetCustodian": "นายจักรกฤษ เพชรไชย",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/15Ik2aXRGiJllLAM7Ulg84-721JPBmbxM"
+      ],
+      "sellerName": "",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "ตกลงราคา",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mk4tjwu5devy1",
+      "assetCode": "หค.7440-0101-019/2568",
+      "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+      "modelBrand": "Lenovo",
+      "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+      "assetAcquisitionDate": "2025-12-31",
+      "assetPrice": 1500,
+      "purchaseFundType": "เงินงบประมาณ",
+      "assetLocation": "ห้องมัธยมศึกษาปีที่ 3",
+      "assetCustodian": "นายกิตติพงษ์ ไชยะ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 3,
+      "amount": 1,
+      "unit": "",
+      "specifications": "",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/1G2Q6hOQ75GXDXpm9tynz2O8KO-ZlhPxI"
+      ],
+      "sellerName": "",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "ตกลงราคา",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    },
+    {
+      "id": "IT-mk4trcvkb79vk",
+      "assetCode": "หค.4510-1801-001/2568",
+      "assetName": "ถังน้ำไฟเบอร์กลาส",
+      "modelBrand": "WAVE",
+      "assetType": "อุปกรณ์สุขภัณฑ์ เครื่องให้ความร้อน และการสุขาภิบาล",
+      "assetAcquisitionDate": "2026-01-04",
+      "assetPrice": 5800,
+      "purchaseFundType": "เงินงบประมาณ",
+      "assetLocation": "ห้องงานไม้",
+      "assetCustodian": "นายกิตติพงษ์ ไชยะ",
+      "assetStatus": "ใช้งานปกติ",
+      "usefulLife": 5,
+      "amount": 1,
+      "unit": "",
+      "specifications": "ผลิตจากไฟเบอร์กลาสเสริมใยแก้วคุณภาพสูง แข็งแรง ทนทาน ไม่เป็นสนิม ป้องกันตะไคร่น้ำได้ดี",
+      "transferLogs": [],
+      "images": [
+        "https://lh3.googleusercontent.com/d/18sjxp1QVHSOq02h1CLWD5aiyIbn_buUr"
+      ],
+      "sellerName": "",
+      "sellerAddress": "",
+      "sellerPhone": "",
+      "acquisitionMethod": "ตกลงราคา",
+      "updatedAt": "2026-12-04T06:22:42.417Z"
+    }
+  ],
+  "assetReportSnapshots": [
+    {
+      "id": "arpt-mx8llv6z",
+      "reportCode": "หค.พด.002/2569",
+      "reportType": "SCHOOL_OVERVIEW_A4",
+      "titleTh": "รายงานทะเบียนครุภัณฑ์ภาพรวมโรงเรียนบ้านหาดเค็ด ประจำปีงบประมาณ 2569",
+      "fiscalYear": "2569",
+      "filterSummary": "ครุภัณฑ์ทั้งหมดในโรงเรียน (41 รายการ)",
+      "totalItems": 41,
+      "totalValue": 144706,
+      "normalCount": 41,
+      "damagedCount": 0,
+      "repairingCount": 0,
+      "snapshotItems": [
+        {
+          "id": "IT-mhuo4zav8sda8",
+          "assetCode": "หค.6730-0100-001/2562",
+          "assetName": "โปรเจคเตอร์",
+          "modelBrand": "Viewsonics",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2019-01-30",
+          "assetPrice": 12000,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องคอมพิวเตอร์",
+          "assetCustodian": "นายปิยะพันธุ์ ขันไร่",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 1,
+          "amount": 1,
+          "unit": "ห้องคอมพิวเตอร์",
+          "specifications": "รุ่น : PA503W / S/N : V0T180101497",
+          "transferLogs": [],
+          "images": [],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mhvd0l90b2cyj",
+          "assetCode": "หค.7440-0101-011/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Asus",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-09-27",
+          "assetPrice": 15990,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ชั้นประถมศึกษาปีที่ 1",
+          "assetCustodian": "นางเบญจววรณ อุ่นกาศ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "ห้องเรียน",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1pAgJUdSWnzPfMF1o322dKqSZ8UMIYn9_"
+          ],
+          "sellerName": "บริษัท ยูนิตี้ ไอที ซีสเต็ม จำกัด",
+          "sellerAddress": "92/1 (แยกอรัญญาวาส ถ.สุมมเทวราช ต.ในเวียง อ.เมือง จ.น่าน) 55000",
+          "sellerPhone": "857148282",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mhvd7kapqbsxq",
+          "assetCode": "หค.7440-0101-012/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Asus",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-09-28",
+          "assetPrice": 15990,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ชั้นประถมศึกษาปีที่ 2",
+          "assetCustodian": "นางวาสนา ไชยเลิศ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "ห้องเรียน",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1XeVFJdEgGQPwRuKxcNHPv0dLiI24UB2g"
+          ],
+          "sellerName": "บริษัท ยูนิตี้ ไอที ซีสเต็ม จำกัด",
+          "sellerAddress": "92/1 (แยกอรัญญาวาส ถ.สุมมเทวราช ต.ในเวียง อ.เมือง จ.น่าน) 55000",
+          "sellerPhone": "857148282",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mhvdb2glshfle",
+          "assetCode": "หค.7440-0101-013/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Asus",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-09-28",
+          "assetPrice": 15990,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ชั้นประถมศึกษาปีที่ 3",
+          "assetCustodian": "นางสาวชุติกานต์ ไทยนอ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "ห้องเรียน",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1XF939gMexhlb78F5REfIegmSxRRV2gC9"
+          ],
+          "sellerName": "บริษัท ยูนิตี้ ไอที ซีสเต็ม จำกัด",
+          "sellerAddress": "92/1 (แยกอรัญญาวาส ถ.สุมมเทวราช ต.ในเวียง อ.เมือง จ.น่าน) 55000",
+          "sellerPhone": "857148282",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-midznt37dq687",
+          "assetCode": "หค.3220-0301-001/2568",
+          "assetName": "เลื่อยวงเดือนไฟฟ้า 7 นิ้ว",
+          "modelBrand": "Makita",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 2294,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "M5801B",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/19FNOS_UYX9zlqMZL-ZpC4BOuaSbE7aXK"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie04aykg0gn8",
+          "assetCode": "หค.3220-0301-002/2568",
+          "assetName": "เครื่องตัดโลหะ",
+          "modelBrand": "Bosch",
+          "assetType": "เครื่องจักรงานโลหะ",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 4490,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "GCO 230 Professional กำลังไฟ 2,300 W ความเร็วรอบ 4,100 รอบ/นาที น้ำหนัก 13.5 กก.",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/15R801_9i0AQP0Alk6HPBZREypWukhPLm"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie0flrnjz6ad",
+          "assetCode": "หค.3220-0301-003/2568",
+          "assetName": "MAKITA เลื่อยจิ๊กซอว์ 450W",
+          "modelBrand": "Makita",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1580,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "MAKITA เลื่อยจิ๊กซอว์ 450W รุ่น M4301B น้ำหนัก 1.9 KG ตัดไม้ 65 มม.",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1E5O7sK5oQ0gyzOgUipNPZYtsJniR5YAn"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie0mcxn4tuwz",
+          "assetCode": "หค.3220-0301-004/2568",
+          "assetName": "MAKITA เลื่อยจิ๊กซอว์ 450W",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1580,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "MAKITA เลื่อยจิ๊กซอว์ 450W รุ่น M4301B",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1xxBcuMGbWAFpX3gDU-q8iFJ6FIcfY8Mj"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie0v89ceqif8",
+          "assetCode": "หค.3220-0301-005/2568",
+          "assetName": "MAKITA M3600B เครื่องเร้าเตอร์ 1/2\"",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 4890,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "เส้นผ่านศูนย์กลางฐาน 160x148 มม. ความยาวสายไฟ 2 เมตร ถ่าน 203A",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/16GzNwmK1piSe8c9iJKZH8pd0F7OWiyDY"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie12odk1m8u7",
+          "assetCode": "หค.3220-0801-001/2568",
+          "assetName": "MAKITA เครื่องเจียร์ 4 นิ้ว 850 วัตต์",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1210,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น M9513B กำลังไฟฟ้า 850 วัตต์ ขนาดแผ่นเจียร์ 100 มม. (4 นิ้ว)",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1O8w46D2Q31lqb7qLpsCMbAsqhZWDyctm"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie18va3jzy1m",
+          "assetCode": "หค.3220-0801-002/2568",
+          "assetName": "MAKITA เครื่องเจียร์ 4 นิ้ว 850 วัตต์",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1210,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น M9513B กำลังไฟฟ้า 850 วัตต์ ขนาดแผ่นเจียร์ 100 มม. (4 นิ้ว)",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1CJEXfhKplMbBGu3BceByy8yK3axU9pxE"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie1l26q2q8m8",
+          "assetCode": "หค.3220-0602-001/2568",
+          "assetName": "MAKITA กบไสไม้ไฟฟ้า ขนาด 3-1/4 นิ้ว (82 มม.)",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 3100,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "กำลังไฟ 500 วัตต์ รุ่น M1901B กบกินเนื้อไม้ลึก 2 มม.",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1LGGI8J_tyTZtDCOvf4lHqgZWeWSc0y1h"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie1sgsnpngu6",
+          "assetCode": "หค.3220-0302-001/2568",
+          "assetName": "MAKITA สว่านไฟฟ้า 3/8 นิ้ว",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1285,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น M6001B ผลิตจากพลาสติกคุณภาพดีไม่ลามไฟทนความร้อนสูง",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1aF4cadG9cwue8XmRqsjY80mX-l_Qm5-Q"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie1yun4ww2wf",
+          "assetCode": "หค.3220-0302-002/2568",
+          "assetName": "MAKITA สว่านไฟฟ้า 3/8 นิ้ว",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1285,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น M6001B ผลิตจากพลาสติกคุณภาพดีไม่ลามไฟทนความร้อนสูง",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1rAFmKO3eu1Uau6hVp3mDXEPmpHz8nWWO"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie2619fn82bs",
+          "assetCode": "หค.3431-0201-001/2568",
+          "assetName": "WELPRO ตู้เชื่อมไฟฟ้า 200A รุ่น WELARC200",
+          "modelBrand": "WELPRO",
+          "assetType": "เครื่องจักรงานโลหะ",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 15900,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "ความสามารถในการทำงาน 60% แรงดันไฟ 26.4 โวลต์ กำลังไฟ 5.3KVA",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1oMe0Wn0_1nUmc4WGWi5dVjOoncsC64i-"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie2fv0a9gcsz",
+          "assetCode": "หค.3220-0302-003/2568",
+          "assetName": "DEWALT สว่านโรตารี่ 28มม 3 ระบบ 900W",
+          "modelBrand": "DEWALT",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 5750,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "DEWALT D25143K ดอกสว่าน 4 ดอก และดอกสกัด 1 ดอก",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/12EsMuYQ4B3D2-hi0XD_6tFri5RdpGlBv"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie2q4nkeeihm",
+          "assetCode": "หค.3220-0302-004/2568",
+          "assetName": "DEWALT ไขควงกระแทกไร้สาย 20V",
+          "modelBrand": "DEWALT",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 5490,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น DCF7871D2A แบตเตอรี่ DCB183 2.0Ah 2 ก้อน + แท่นชาร์จ DCB112 + ชุดดอกไขควง",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/17YPtE-fUpCFUmXZh04bpyV4p4w4W9zxe"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie2xsxd7vdjr",
+          "assetCode": "หค.3220-0302-005/2568",
+          "assetName": "Stanley ค้อนหงอน ด้ามไฟเบอร์ 16 ออนซ์ (450 กรัม)",
+          "modelBrand": "Stanley",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 349,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น STHT51391",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1VZQts7sA76on7CzwUzfPX6iP030_OGUq"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie31pms8hagv",
+          "assetCode": "หค.3220-0302-006/2568",
+          "assetName": "Stanley ค้อนหงอน ด้ามไฟเบอร์ 16 ออนซ์ (450 กรัม)",
+          "modelBrand": "Stanley",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 349,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น STHT51391",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1ThIugGFVQA_Z7tesql15dzCwTTqkJVUY"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie35jfzhutzn",
+          "assetCode": "หค.3220-0302-007/2568",
+          "assetName": "Stanley ค้อนหงอน ด้ามไฟเบอร์ 16 ออนซ์ (450 กรัม)",
+          "modelBrand": "Stanley",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 349,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น STHT51391",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1lkLEVJwXmQGm2tKbOmeMGuQ-Mar3VxHk"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie3cr52vpkxw",
+          "assetCode": "หค.3220-0801-003/2568",
+          "assetName": "MAKITA เครื่องเจียร์ 9 นิ้ว 2000 วัตต์ รุ่น M9001B",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 3855,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "เครื่องเจียรไฟฟ้า 9 นิ้ว เหมาะสำหรับงานหนัก มอเตอร์ประสิทธิภาพสูง",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1wVdfUhYsoiIMCcUB0rD0a3Iew0eVa3on"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie5ub1k95ste",
+          "assetCode": "หค.7810-1201-001/2568",
+          "assetName": "โต๊ะเทเบิลเทนนิส ขนาดมาตรฐานสากล",
+          "modelBrand": "",
+          "assetType": "อุปกรณ์สันทนาการและการกีฬา",
+          "assetAcquisitionDate": "2025-10-31",
+          "assetPrice": 5000,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องเรียนพลศึกษา",
+          "assetCustodian": "นายกิตติพงษ์ ไชยยะ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "กว้าง 1.525 ม. ยาว 2.747 ม. สูง 0.76 ม. พับเก็บได้ พร้อมล้อ PVC 2 นิ้ว",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1CQTY5RglxIjeb-ub2VMtM1rLMP3gdxD6"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie5xx6crq5w8",
+          "assetCode": "หค.7810-1201-002/2568",
+          "assetName": "โต๊ะเทเบิลเทนนิส ขนาดมาตรฐานสากล",
+          "modelBrand": "",
+          "assetType": "อุปกรณ์สันทนาการและการกีฬา",
+          "assetAcquisitionDate": "2025-10-31",
+          "assetPrice": 5000,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องเรียนพลศึกษา",
+          "assetCustodian": "นายกิตติพงษ์ ไชยยะ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "กว้าง 1.525 ม. ยาว 2.747 ม. สูง 0.76 ม. พับเก็บได้ พร้อมล้อ PVC 2 นิ้ว",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1m5uvkFN2wAL113w9vdRgVvEnESwSFlZd"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimsvifdxn8sg",
+          "assetCode": "หค.3220-0302-004/2568",
+          "assetName": "PUMPKIN สว่านกระแทกไร้สาย 10 มม. 12V",
+          "modelBrand": "PUMPKIN",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 1540,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "แบตเตอรี่ 12V 1.5Ah แรงบิดสูงสุด 30 Nm ปรับแรงบิด 18+3 ระดับ",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1kphP3AdYTGFK1l9K5ZjfTwrnsEx6Vx7b"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimszd63pj5az",
+          "assetCode": "หค.3220-0302-005/2568",
+          "assetName": "PUMPKIN สว่านกระแทกไร้สาย 10 มม. 12V",
+          "modelBrand": "PUMPKIN",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 1540,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "แบตเตอรี่ 12V 1.5Ah แรงบิดสูงสุด 30 Nm ปรับแรงบิด 18+3 ระดับ",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1Dp8FIu2yRA3sPIb_L3p652q4-f4XqrnY"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimtcqp1jwqln",
+          "assetCode": "หค.3220-0302-008/2568",
+          "assetName": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "modelBrand": "Pumpkin",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1giY0Bchaq6efVgad8bMmGtsvpXqokp93"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimteshellt8o",
+          "assetCode": "หค.3220-0302-009/2568",
+          "assetName": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "modelBrand": "Pumpkin",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1ti51P1LCZwBt8kRaHmWOz7dNXRMmx28i"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimtgjxn9weuu",
+          "assetCode": "หค.3220-0302-010/2568",
+          "assetName": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "modelBrand": "Pumpkin",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1rd5EUdzA_j2DNSkg4yLQ_1yYTLkm0jz2"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimtyh4lmp4p1",
+          "assetCode": "หค.5210-1301-001/2568",
+          "assetName": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น STHT30496-180TH",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1tFBLpVpySA7O0KVTLKruiW2u7GXBGZL2"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimu0emsfn78s",
+          "assetCode": "หค.5210-1301-002/2568",
+          "assetName": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1Ykksu-97_Fd3udfi2CeELn1FSx-lybNY"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimu29nie7i7t",
+          "assetCode": "หค.5210-1301-003/2568",
+          "assetName": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1CTxeDy1XVzHdZ9QnbtVS_ghLX39AefWR"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimu5xczjc5b2",
+          "assetCode": "หค.5210-1301-004/2568",
+          "assetName": "ตลับเมตร STANLEY PowerLock 5m",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 260,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "ความแม่นยำ Class II โครงพลาสติก High Impact ABS ชุบโครเมียม",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1-ZRbfV8nEfc2EAYlUlIZW6jE0wMdoZVd"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimu8kiymwfe9",
+          "assetCode": "หค.5210-1301-005/2568",
+          "assetName": "ตลับเมตร STANLEY PowerLock 5m",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 260,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "ความแม่นยำ Class II โครงพลาสติก High Impact ABS ชุบโครเมียม",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1MU3wWbo0-Bw7ZloizJmewtfhUFpC6z_A"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimuat9tooug4",
+          "assetCode": "หค.5210-1301-006/2568",
+          "assetName": "ตลับเมตร STANLEY PowerLock 5m",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 260,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "ความแม่นยำ Class II โครงพลาสติก High Impact ABS ชุบโครเมียม",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1Nqt40DKJcVDLvOxOysXde2fA4RacIYW_"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4tduwuxaho7",
+          "assetCode": "หค.7440-0101-014/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ห้องเรียนพลศึกษา",
+          "assetCustodian": "นายกิตติพงษ์ ไชยะ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1mFEj8DsTcVxDe6g7Nn4CIkMJrEJPlqJE"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4tf06zk286j",
+          "assetCode": "หค.7440-0101-015/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ชั้นประถมศึกษาปีที่ 5",
+          "assetCustodian": "นายปิยะพันธุ์ ขันไร่",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1jdK_GvOCmcmWYf3Cis_t-fFE5Ds0DdCX"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4tfvfa2wxyc",
+          "assetCode": "หค.7440-0101-016/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ชั้นประถมศึกษาปีที่ 6",
+          "assetCustodian": "นายปิยะพันธุ์ ขันไร่",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1uEjHa6kdSwEelzgv4juDH_9-VS-pzhTn"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4thdwjm5lxv",
+          "assetCode": "หค.7440-0101-017/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ห้องมัธยมศึกษาปีที่ 1",
+          "assetCustodian": "นายธนกฤต ปินตาสาย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1UY8PPvNY4Oq5iYNG8ldLD0fq13mQ0ATu"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4tj4e33xnwr",
+          "assetCode": "หค.7440-0101-018/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ห้องมัธยมศึกษาปีที่ 2",
+          "assetCustodian": "นายจักรกฤษ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/15Ik2aXRGiJllLAM7Ulg84-721JPBmbxM"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4tjwu5devy1",
+          "assetCode": "หค.7440-0101-019/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ห้องมัธยมศึกษาปีที่ 3",
+          "assetCustodian": "นายกิตติพงษ์ ไชยะ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1G2Q6hOQ75GXDXpm9tynz2O8KO-ZlhPxI"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4trcvkb79vk",
+          "assetCode": "หค.4510-1801-001/2568",
+          "assetName": "ถังน้ำไฟเบอร์กลาส",
+          "modelBrand": "WAVE",
+          "assetType": "อุปกรณ์สุขภัณฑ์ เครื่องให้ความร้อน และการสุขาภิบาล",
+          "assetAcquisitionDate": "2026-01-04",
+          "assetPrice": 5800,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายกิตติพงษ์ ไชยะ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 5,
+          "amount": 1,
+          "unit": "",
+          "specifications": "ผลิตจากไฟเบอร์กลาสเสริมใยแก้วคุณภาพสูง แข็งแรง ทนทาน ไม่เป็นสนิม ป้องกันตะไคร่น้ำได้ดี",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/18sjxp1QVHSOq02h1CLWD5aiyIbn_buUr"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        }
+      ],
+      "createdBy": "นายปิยะพันธุ์ ขันไร่",
+      "createdAt": "2026-12-04T06:24:08.747Z"
+    },
+    {
+      "id": "arpt-2569-001",
+      "reportCode": "หค.พด.01/2569",
+      "reportType": "SCHOOL_OVERVIEW_A4",
+      "titleTh": "รายงานทะเบียนครุภัณฑ์ภาพรวมโรงเรียนบ้านหาดเค็ด ประจำปีงบประมาณ 2569",
+      "fiscalYear": "2569",
+      "filterSummary": "ครุภัณฑ์ทั้งหมดในโรงเรียน (นำเข้าจากฐานข้อมูล Google Sheets เดิม)",
+      "totalItems": 41,
+      "totalValue": 144706,
+      "normalCount": 41,
+      "damagedCount": 0,
+      "repairingCount": 0,
+      "snapshotItems": [
+        {
+          "id": "IT-mhuo4zav8sda8",
+          "assetCode": "หค.6730-0100-001/2562",
+          "assetName": "โปรเจคเตอร์",
+          "modelBrand": "Viewsonics",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2019-01-30",
+          "assetPrice": 12000,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องคอมพิวเตอร์",
+          "assetCustodian": "นายปิยะพันธุ์ ขันไร่",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 1,
+          "amount": 1,
+          "unit": "ห้องคอมพิวเตอร์",
+          "specifications": "รุ่น : PA503W / S/N : V0T180101497",
+          "transferLogs": [],
+          "images": [],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mhvd0l90b2cyj",
+          "assetCode": "หค.7440-0101-011/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Asus",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-09-27",
+          "assetPrice": 15990,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ชั้นประถมศึกษาปีที่ 1",
+          "assetCustodian": "นางเบญจววรณ อุ่นกาศ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "ห้องเรียน",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1pAgJUdSWnzPfMF1o322dKqSZ8UMIYn9_"
+          ],
+          "sellerName": "บริษัท ยูนิตี้ ไอที ซีสเต็ม จำกัด",
+          "sellerAddress": "92/1 (แยกอรัญญาวาส ถ.สุมมเทวราช ต.ในเวียง อ.เมือง จ.น่าน) 55000",
+          "sellerPhone": "857148282",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mhvd7kapqbsxq",
+          "assetCode": "หค.7440-0101-012/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Asus",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-09-28",
+          "assetPrice": 15990,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ชั้นประถมศึกษาปีที่ 2",
+          "assetCustodian": "นางวาสนา ไชยเลิศ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "ห้องเรียน",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1XeVFJdEgGQPwRuKxcNHPv0dLiI24UB2g"
+          ],
+          "sellerName": "บริษัท ยูนิตี้ ไอที ซีสเต็ม จำกัด",
+          "sellerAddress": "92/1 (แยกอรัญญาวาส ถ.สุมมเทวราช ต.ในเวียง อ.เมือง จ.น่าน) 55000",
+          "sellerPhone": "857148282",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mhvdb2glshfle",
+          "assetCode": "หค.7440-0101-013/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Asus",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-09-28",
+          "assetPrice": 15990,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ชั้นประถมศึกษาปีที่ 3",
+          "assetCustodian": "นางสาวชุติกานต์ ไทยนอ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "ห้องเรียน",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1XF939gMexhlb78F5REfIegmSxRRV2gC9"
+          ],
+          "sellerName": "บริษัท ยูนิตี้ ไอที ซีสเต็ม จำกัด",
+          "sellerAddress": "92/1 (แยกอรัญญาวาส ถ.สุมมเทวราช ต.ในเวียง อ.เมือง จ.น่าน) 55000",
+          "sellerPhone": "857148282",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-midznt37dq687",
+          "assetCode": "หค.3220-0301-001/2568",
+          "assetName": "เลื่อยวงเดือนไฟฟ้า 7 นิ้ว",
+          "modelBrand": "Makita",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 2294,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "M5801B",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/19FNOS_UYX9zlqMZL-ZpC4BOuaSbE7aXK"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie04aykg0gn8",
+          "assetCode": "หค.3220-0301-002/2568",
+          "assetName": "เครื่องตัดโลหะ",
+          "modelBrand": "Bosch",
+          "assetType": "เครื่องจักรงานโลหะ",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 4490,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "GCO 230 Professional กำลังไฟ 2,300 W ความเร็วรอบ 4,100 รอบ/นาที น้ำหนัก 13.5 กก.",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/15R801_9i0AQP0Alk6HPBZREypWukhPLm"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie0flrnjz6ad",
+          "assetCode": "หค.3220-0301-003/2568",
+          "assetName": "MAKITA เลื่อยจิ๊กซอว์ 450W",
+          "modelBrand": "Makita",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1580,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "MAKITA เลื่อยจิ๊กซอว์ 450W รุ่น M4301B น้ำหนัก 1.9 KG ตัดไม้ 65 มม.",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1E5O7sK5oQ0gyzOgUipNPZYtsJniR5YAn"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie0mcxn4tuwz",
+          "assetCode": "หค.3220-0301-004/2568",
+          "assetName": "MAKITA เลื่อยจิ๊กซอว์ 450W",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1580,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "MAKITA เลื่อยจิ๊กซอว์ 450W รุ่น M4301B",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1xxBcuMGbWAFpX3gDU-q8iFJ6FIcfY8Mj"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie0v89ceqif8",
+          "assetCode": "หค.3220-0301-005/2568",
+          "assetName": "MAKITA M3600B เครื่องเร้าเตอร์ 1/2\"",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 4890,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "เส้นผ่านศูนย์กลางฐาน 160x148 มม. ความยาวสายไฟ 2 เมตร ถ่าน 203A",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/16GzNwmK1piSe8c9iJKZH8pd0F7OWiyDY"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie12odk1m8u7",
+          "assetCode": "หค.3220-0801-001/2568",
+          "assetName": "MAKITA เครื่องเจียร์ 4 นิ้ว 850 วัตต์",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1210,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น M9513B กำลังไฟฟ้า 850 วัตต์ ขนาดแผ่นเจียร์ 100 มม. (4 นิ้ว)",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1O8w46D2Q31lqb7qLpsCMbAsqhZWDyctm"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie18va3jzy1m",
+          "assetCode": "หค.3220-0801-002/2568",
+          "assetName": "MAKITA เครื่องเจียร์ 4 นิ้ว 850 วัตต์",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1210,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น M9513B กำลังไฟฟ้า 850 วัตต์ ขนาดแผ่นเจียร์ 100 มม. (4 นิ้ว)",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1CJEXfhKplMbBGu3BceByy8yK3axU9pxE"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie1l26q2q8m8",
+          "assetCode": "หค.3220-0602-001/2568",
+          "assetName": "MAKITA กบไสไม้ไฟฟ้า ขนาด 3-1/4 นิ้ว (82 มม.)",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 3100,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "กำลังไฟ 500 วัตต์ รุ่น M1901B กบกินเนื้อไม้ลึก 2 มม.",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1LGGI8J_tyTZtDCOvf4lHqgZWeWSc0y1h"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie1sgsnpngu6",
+          "assetCode": "หค.3220-0302-001/2568",
+          "assetName": "MAKITA สว่านไฟฟ้า 3/8 นิ้ว",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1285,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น M6001B ผลิตจากพลาสติกคุณภาพดีไม่ลามไฟทนความร้อนสูง",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1aF4cadG9cwue8XmRqsjY80mX-l_Qm5-Q"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie1yun4ww2wf",
+          "assetCode": "หค.3220-0302-002/2568",
+          "assetName": "MAKITA สว่านไฟฟ้า 3/8 นิ้ว",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 1285,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น M6001B ผลิตจากพลาสติกคุณภาพดีไม่ลามไฟทนความร้อนสูง",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1rAFmKO3eu1Uau6hVp3mDXEPmpHz8nWWO"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie2619fn82bs",
+          "assetCode": "หค.3431-0201-001/2568",
+          "assetName": "WELPRO ตู้เชื่อมไฟฟ้า 200A รุ่น WELARC200",
+          "modelBrand": "WELPRO",
+          "assetType": "เครื่องจักรงานโลหะ",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 15900,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "ความสามารถในการทำงาน 60% แรงดันไฟ 26.4 โวลต์ กำลังไฟ 5.3KVA",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1oMe0Wn0_1nUmc4WGWi5dVjOoncsC64i-"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie2fv0a9gcsz",
+          "assetCode": "หค.3220-0302-003/2568",
+          "assetName": "DEWALT สว่านโรตารี่ 28มม 3 ระบบ 900W",
+          "modelBrand": "DEWALT",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 5750,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "DEWALT D25143K ดอกสว่าน 4 ดอก และดอกสกัด 1 ดอก",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/12EsMuYQ4B3D2-hi0XD_6tFri5RdpGlBv"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie2q4nkeeihm",
+          "assetCode": "หค.3220-0302-004/2568",
+          "assetName": "DEWALT ไขควงกระแทกไร้สาย 20V",
+          "modelBrand": "DEWALT",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 5490,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น DCF7871D2A แบตเตอรี่ DCB183 2.0Ah 2 ก้อน + แท่นชาร์จ DCB112 + ชุดดอกไขควง",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/17YPtE-fUpCFUmXZh04bpyV4p4w4W9zxe"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie2xsxd7vdjr",
+          "assetCode": "หค.3220-0302-005/2568",
+          "assetName": "Stanley ค้อนหงอน ด้ามไฟเบอร์ 16 ออนซ์ (450 กรัม)",
+          "modelBrand": "Stanley",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 349,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น STHT51391",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1VZQts7sA76on7CzwUzfPX6iP030_OGUq"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie31pms8hagv",
+          "assetCode": "หค.3220-0302-006/2568",
+          "assetName": "Stanley ค้อนหงอน ด้ามไฟเบอร์ 16 ออนซ์ (450 กรัม)",
+          "modelBrand": "Stanley",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 349,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น STHT51391",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1ThIugGFVQA_Z7tesql15dzCwTTqkJVUY"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie35jfzhutzn",
+          "assetCode": "หค.3220-0302-007/2568",
+          "assetName": "Stanley ค้อนหงอน ด้ามไฟเบอร์ 16 ออนซ์ (450 กรัม)",
+          "modelBrand": "Stanley",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 349,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น STHT51391",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1lkLEVJwXmQGm2tKbOmeMGuQ-Mar3VxHk"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie3cr52vpkxw",
+          "assetCode": "หค.3220-0801-003/2568",
+          "assetName": "MAKITA เครื่องเจียร์ 9 นิ้ว 2000 วัตต์ รุ่น M9001B",
+          "modelBrand": "MAKITA",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-11-24",
+          "assetPrice": 3855,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายจักรกฤษณ์ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "เครื่องเจียรไฟฟ้า 9 นิ้ว เหมาะสำหรับงานหนัก มอเตอร์ประสิทธิภาพสูง",
+          "transferLogs": [
+            "2025-11-25: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1wVdfUhYsoiIMCcUB0rD0a3Iew0eVa3on"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie5ub1k95ste",
+          "assetCode": "หค.7810-1201-001/2568",
+          "assetName": "โต๊ะเทเบิลเทนนิส ขนาดมาตรฐานสากล",
+          "modelBrand": "",
+          "assetType": "อุปกรณ์สันทนาการและการกีฬา",
+          "assetAcquisitionDate": "2025-10-31",
+          "assetPrice": 5000,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องเรียนพลศึกษา",
+          "assetCustodian": "นายกิตติพงษ์ ไชยยะ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "กว้าง 1.525 ม. ยาว 2.747 ม. สูง 0.76 ม. พับเก็บได้ พร้อมล้อ PVC 2 นิ้ว",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1CQTY5RglxIjeb-ub2VMtM1rLMP3gdxD6"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mie5xx6crq5w8",
+          "assetCode": "หค.7810-1201-002/2568",
+          "assetName": "โต๊ะเทเบิลเทนนิส ขนาดมาตรฐานสากล",
+          "modelBrand": "",
+          "assetType": "อุปกรณ์สันทนาการและการกีฬา",
+          "assetAcquisitionDate": "2025-10-31",
+          "assetPrice": 5000,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องเรียนพลศึกษา",
+          "assetCustodian": "นายกิตติพงษ์ ไชยยะ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "กว้าง 1.525 ม. ยาว 2.747 ม. สูง 0.76 ม. พับเก็บได้ พร้อมล้อ PVC 2 นิ้ว",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1m5uvkFN2wAL113w9vdRgVvEnESwSFlZd"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimsvifdxn8sg",
+          "assetCode": "หค.3220-0302-004/2568",
+          "assetName": "PUMPKIN สว่านกระแทกไร้สาย 10 มม. 12V",
+          "modelBrand": "PUMPKIN",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 1540,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "แบตเตอรี่ 12V 1.5Ah แรงบิดสูงสุด 30 Nm ปรับแรงบิด 18+3 ระดับ",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1kphP3AdYTGFK1l9K5ZjfTwrnsEx6Vx7b"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimszd63pj5az",
+          "assetCode": "หค.3220-0302-005/2568",
+          "assetName": "PUMPKIN สว่านกระแทกไร้สาย 10 มม. 12V",
+          "modelBrand": "PUMPKIN",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 1540,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "แบตเตอรี่ 12V 1.5Ah แรงบิดสูงสุด 30 Nm ปรับแรงบิด 18+3 ระดับ",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1Dp8FIu2yRA3sPIb_L3p652q4-f4XqrnY"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimtcqp1jwqln",
+          "assetCode": "หค.3220-0302-008/2568",
+          "assetName": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "modelBrand": "Pumpkin",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1giY0Bchaq6efVgad8bMmGtsvpXqokp93"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimteshellt8o",
+          "assetCode": "หค.3220-0302-009/2568",
+          "assetName": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "modelBrand": "Pumpkin",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1ti51P1LCZwBt8kRaHmWOz7dNXRMmx28i"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimtgjxn9weuu",
+          "assetCode": "หค.3220-0302-010/2568",
+          "assetName": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "modelBrand": "Pumpkin",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "Pumpkin ค้อนหงอน ด้ามไฟเบอร์ เกรด A 27mm",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1rd5EUdzA_j2DNSkg4yLQ_1yYTLkm0jz2"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimtyh4lmp4p1",
+          "assetCode": "หค.5210-1301-001/2568",
+          "assetName": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "รุ่น STHT30496-180TH",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1tFBLpVpySA7O0KVTLKruiW2u7GXBGZL2"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimu0emsfn78s",
+          "assetCode": "หค.5210-1301-002/2568",
+          "assetName": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1Ykksu-97_Fd3udfi2CeELn1FSx-lybNY"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimu29nie7i7t",
+          "assetCode": "หค.5210-1301-003/2568",
+          "assetName": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 185,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "STANLEY ตลับเมตร โกลบอลล์เทป 180 ปี",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1CTxeDy1XVzHdZ9QnbtVS_ghLX39AefWR"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimu5xczjc5b2",
+          "assetCode": "หค.5210-1301-004/2568",
+          "assetName": "ตลับเมตร STANLEY PowerLock 5m",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 260,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "ความแม่นยำ Class II โครงพลาสติก High Impact ABS ชุบโครเมียม",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1-ZRbfV8nEfc2EAYlUlIZW6jE0wMdoZVd"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimu8kiymwfe9",
+          "assetCode": "หค.5210-1301-005/2568",
+          "assetName": "ตลับเมตร STANLEY PowerLock 5m",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 260,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "ความแม่นยำ Class II โครงพลาสติก High Impact ABS ชุบโครเมียม",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1MU3wWbo0-Bw7ZloizJmewtfhUFpC6z_A"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mimuat9tooug4",
+          "assetCode": "หค.5210-1301-006/2568",
+          "assetName": "ตลับเมตร STANLEY PowerLock 5m",
+          "modelBrand": "STANLEY",
+          "assetType": "อุปกรณ์และเครื่องจักรงานไม้",
+          "assetAcquisitionDate": "2025-12-01",
+          "assetPrice": 260,
+          "purchaseFundType": "เงินบริจาค",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายอนุพงษ์ อภัยรุณ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "ความแม่นยำ Class II โครงพลาสติก High Impact ABS ชุบโครเมียม",
+          "transferLogs": [
+            "2025-12-01: รับเข้าระบบโดย PIYAPUN KHUNRAI"
+          ],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1Nqt40DKJcVDLvOxOysXde2fA4RacIYW_"
+          ],
+          "sellerName": "SCG",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "บริจาค",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4tduwuxaho7",
+          "assetCode": "หค.7440-0101-014/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ห้องเรียนพลศึกษา",
+          "assetCustodian": "นายกิตติพงษ์ ไชยะ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1mFEj8DsTcVxDe6g7Nn4CIkMJrEJPlqJE"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4tf06zk286j",
+          "assetCode": "หค.7440-0101-015/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ชั้นประถมศึกษาปีที่ 5",
+          "assetCustodian": "นายปิยะพันธุ์ ขันไร่",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1jdK_GvOCmcmWYf3Cis_t-fFE5Ds0DdCX"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4tfvfa2wxyc",
+          "assetCode": "หค.7440-0101-016/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ชั้นประถมศึกษาปีที่ 6",
+          "assetCustodian": "นายปิยะพันธุ์ ขันไร่",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1uEjHa6kdSwEelzgv4juDH_9-VS-pzhTn"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4thdwjm5lxv",
+          "assetCode": "หค.7440-0101-017/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ห้องมัธยมศึกษาปีที่ 1",
+          "assetCustodian": "นายธนกฤต ปินตาสาย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1UY8PPvNY4Oq5iYNG8ldLD0fq13mQ0ATu"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4tj4e33xnwr",
+          "assetCode": "หค.7440-0101-018/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ห้องมัธยมศึกษาปีที่ 2",
+          "assetCustodian": "นายจักรกฤษ เพชรไชย",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/15Ik2aXRGiJllLAM7Ulg84-721JPBmbxM"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4tjwu5devy1",
+          "assetCode": "หค.7440-0101-019/2568",
+          "assetName": "คอมพิวเตอร์ตั้งโต๊ะ",
+          "modelBrand": "Lenovo",
+          "assetType": "อุปกรณ์ส่วนประกอบเครื่องไฟฟ้า , เครื่องอิเลคทรอนิค",
+          "assetAcquisitionDate": "2025-12-31",
+          "assetPrice": 1500,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ห้องมัธยมศึกษาปีที่ 3",
+          "assetCustodian": "นายกิตติพงษ์ ไชยะ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 3,
+          "amount": 1,
+          "unit": "",
+          "specifications": "",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/1G2Q6hOQ75GXDXpm9tynz2O8KO-ZlhPxI"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        },
+        {
+          "id": "IT-mk4trcvkb79vk",
+          "assetCode": "หค.4510-1801-001/2568",
+          "assetName": "ถังน้ำไฟเบอร์กลาส",
+          "modelBrand": "WAVE",
+          "assetType": "อุปกรณ์สุขภัณฑ์ เครื่องให้ความร้อน และการสุขาภิบาล",
+          "assetAcquisitionDate": "2026-01-04",
+          "assetPrice": 5800,
+          "purchaseFundType": "เงินงบประมาณ",
+          "assetLocation": "ห้องงานไม้",
+          "assetCustodian": "นายกิตติพงษ์ ไชยะ",
+          "assetStatus": "ใช้งานปกติ",
+          "usefulLife": 5,
+          "amount": 1,
+          "unit": "",
+          "specifications": "ผลิตจากไฟเบอร์กลาสเสริมใยแก้วคุณภาพสูง แข็งแรง ทนทาน ไม่เป็นสนิม ป้องกันตะไคร่น้ำได้ดี",
+          "transferLogs": [],
+          "images": [
+            "https://lh3.googleusercontent.com/d/18sjxp1QVHSOq02h1CLWD5aiyIbn_buUr"
+          ],
+          "sellerName": "",
+          "sellerAddress": "",
+          "sellerPhone": "",
+          "acquisitionMethod": "ตกลงราคา",
+          "updatedAt": "2026-12-04T06:22:42.417Z"
+        }
+      ],
+      "createdBy": "นายปิยะพันธุ์ ขันไร่",
+      "createdAt": "2026-12-04T06:22:42.417Z"
     }
   ]
 }
