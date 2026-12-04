@@ -1,7 +1,14 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { FileDown, FileText, Loader2, Printer, X } from 'lucide-react';
 import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
-import { formatThaiMonthKey } from './HomeroomSetupBar';
+import { formatThaiMonthKey, THAI_MONTHS } from './HomeroomSetupBar';
+
+export interface HomeroomTeacherSignDto {
+  id: string;
+  fullName: string;
+  position: string;
+  isPrimary: boolean;
+}
 
 export interface SavingsMonthlyRowDto {
   student_id: string;
@@ -29,6 +36,7 @@ interface SavingsMonthlyA4ModalProps {
   gradeLevel: string;
   roomNumber: string;
   teacherName: string;
+  homeroomTeachers?: HomeroomTeacherSignDto[];
   schoolName: string;
   affiliation: string;
   directorName?: string;
@@ -54,11 +62,262 @@ function fmtMoney(n: number): string {
   return Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function parseThaiMonthAndYear(monthKey: string): { monthName: string; beYear: string } {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthKey.trim());
+  const beYear = m ? m[1] : '2569';
+  const found = m ? THAI_MONTHS.find((x) => x.num === m[2]) : null;
+  return { monthName: found?.label || 'ธันวาคม', beYear };
+}
+
+/**
+ * 100% Authentic Ban Hat Khet School Physical Ledger Book Replica
+ * ("แบบบันทึกการออมทรัพย์" - A4 แนวนอน 1 เดือนต่อ 1 หน้า · วันที่ 1-31 + หมายเหตุ)
+ * Supports 1 or MULTIPLE co-homeroom teacher signatures from database.
+ */
+export function buildHadketBookFormA4LandscapeHtml(params: {
+  monthKey: string;
+  gradeLevel: string;
+  roomNumber: string;
+  homeroomTeachers?: HomeroomTeacherSignDto[];
+  schoolName: string;
+  affiliation: string;
+  rows: SavingsMonthlyRowDto[];
+  forWord?: boolean;
+}): string {
+  const {
+    monthKey,
+    gradeLevel,
+    homeroomTeachers,
+    schoolName,
+    affiliation,
+    rows,
+    forWord = false,
+  } = params;
+
+  const { monthName, beYear } = parseThaiMonthAndYear(monthKey);
+  const wordNs = forWord
+    ? 'xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"'
+    : '';
+
+  const days31 = Array.from({ length: 31 }, (_, i) => i + 1);
+  const dayHeaderCells = days31.map((d) => `<th class="day-th">${d}</th>`).join('');
+
+  // Authentic book displays at least 16 rows (matching uploaded physical sheet of 7 students + 9 blank rows)
+  const targetRows = Math.max(16, rows.length);
+  const rowHeightPx = targetRows <= 16 ? 25 : targetRows <= 22 ? 21 : 17.5;
+  const bodyFontPt = targetRows <= 18 ? 14 : 12;
+
+  const tableRowsHtml = Array.from({ length: targetRows }, (_, idx) => {
+    const stu = rows[idx];
+    if (!stu) {
+      return `<tr style="height:${rowHeightPx}px;">
+        <td class="c"></td>
+        <td class="l name-col"></td>
+        ${days31.map(() => `<td class="day-td"></td>`).join('')}
+        <td class="c"></td>
+      </tr>`;
+    }
+    const dayCells = days31
+      .map((d) => {
+        const val = stu.daily[d] || 0;
+        return `<td class="day-td">${val ? fmtMoney(val) : ''}</td>`;
+      })
+      .join('');
+    return `<tr style="height:${rowHeightPx}px;">
+      <td class="c">${stu.student_number}</td>
+      <td class="l name-col">${esc(stu.full_name)}</td>
+      ${dayCells}
+      <td class="r note-col">${stu.month_total > 0 ? `รวม ${fmtMoney(stu.month_total)}` : ''}</td>
+    </tr>`;
+  }).join('');
+
+  // Multi-homeroom teacher signature blocks (1, 2, or 3+ teachers per class!)
+  const teachers =
+    homeroomTeachers && homeroomTeachers.length > 0
+      ? homeroomTeachers
+      : [{ id: 'default', fullName: '', position: 'ครูประจำชั้น', isPrimary: true }];
+
+  const sigBlocksHtml = teachers
+    .map((t) => {
+      const nameParen = t.fullName.trim()
+        ? `(${esc(t.fullName.trim())})`
+        : '(...................................................)';
+      const posLabel = esc(t.position?.trim() || 'ครูประจำชั้น');
+      return `<div class="sig-box">
+        <div>ลงชื่อ......................................................</div>
+        <div class="sig-name">${nameParen}</div>
+        <div class="sig-role">${posLabel}</div>
+      </div>`;
+    })
+    .join('');
+
+  return `<!DOCTYPE html>
+<html lang="th" ${wordNs}>
+<head>
+  <meta charset="utf-8" />
+  <title>แบบบันทึกการออมทรัพย์ ${esc(gradeLevel)} ประจำเดือน${esc(monthName)} ${esc(beYear)}</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+    @page { size: A4 landscape; margin: 9mm 10mm 8mm 10mm; }
+    @page WordSection1 { size: 841.9pt 595.3pt; mso-page-orientation: landscape; margin: 0.9cm 1cm 0.8cm 1cm; }
+    div.WordSection1 { page: WordSection1; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
+      font-size: 16pt;
+      color: #000000;
+      margin: 0;
+      padding: ${forWord ? '0' : '12px'};
+      background: ${forWord ? '#fff' : '#e2e8f0'};
+    }
+    .a4-page {
+      background: #ffffff;
+      ${
+        forWord
+          ? 'width: 100%;'
+          : 'width: 297mm; height: 210mm; margin: 0 auto; padding: 9mm 10mm 8mm 10mm; box-shadow: 0 8px 28px rgba(15,23,42,0.18);'
+      }
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .hdr {
+      text-align: center;
+      line-height: 1.28;
+      margin-bottom: 6pt;
+    }
+    .hdr-line1 { font-size: 18pt; font-weight: 700; }
+    .hdr-line2 { font-size: 16pt; font-weight: 700; }
+    .hdr-line3 { font-size: 16pt; font-weight: 400; margin-top: 1pt; }
+    .dot-val {
+      display: inline-block;
+      border-bottom: 1px dotted #000;
+      padding: 0 12pt;
+      font-weight: 600;
+      line-height: 1.05;
+    }
+    table.book-grid {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      border: 1.1pt solid #000000;
+    }
+    table.book-grid th, table.book-grid td {
+      border: 0.75pt solid #000000;
+      padding: 1pt 1.5pt;
+      font-size: ${bodyFontPt}pt;
+      line-height: 1.1;
+      vertical-align: middle;
+      color: #000000;
+    }
+    table.book-grid thead th {
+      font-weight: 700;
+      text-align: center;
+      background: #ffffff;
+      padding: 2.5pt 1pt;
+    }
+    .month-hdr {
+      font-size: 14.5pt !important;
+      padding: 3pt 4pt !important;
+    }
+    .month-fill {
+      display: inline-block;
+      border-bottom: 1px dotted #000;
+      min-width: 130pt;
+      padding: 0 10pt;
+      font-weight: 700;
+    }
+    .day-th {
+      width: 2.15%;
+      font-size: 12pt !important;
+      font-weight: 600 !important;
+    }
+    .day-td {
+      text-align: center;
+      font-size: 12pt !important;
+      font-weight: 600;
+    }
+    .c { text-align: center; }
+    .l { text-align: left; }
+    .r { text-align: right; }
+    .name-col {
+      padding-left: 4pt !important;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: ${bodyFontPt}pt !important;
+    }
+    .note-col {
+      padding-right: 4pt !important;
+      font-size: 11pt !important;
+      color: #1f2937 !important;
+      white-space: nowrap;
+    }
+    .sig-row {
+      margin-top: 14pt;
+      display: flex;
+      justify-content: ${teachers.length === 1 ? 'flex-end' : 'space-around'};
+      gap: 24pt;
+      padding: ${teachers.length === 1 ? '0 32mm 2mm 0' : '0 10mm 2mm 10mm'};
+    }
+    .sig-box {
+      text-align: center;
+      font-size: 15pt;
+      line-height: 1.4;
+      min-width: 195pt;
+    }
+    .sig-name { margin-top: 1pt; }
+    .sig-role { margin-top: 1pt; }
+    @media print {
+      body { background: #fff !important; padding: 0 !important; }
+      .a4-page { box-shadow: none !important; margin: 0 !important; padding: 0 !important; height: auto !important; }
+    }
+  </style>
+</head>
+<body data-orientation="landscape">
+  <div class="${forWord ? 'WordSection1' : 'a4-page savings-a4-landscape'}" data-orientation="landscape">
+    <div>
+      <div class="hdr">
+        <div class="hdr-line1">แบบบันทึกการออมทรัพย์</div>
+        <div class="hdr-line2">${esc(schoolName)} สังกัด${esc(affiliation)}</div>
+        <div class="hdr-line3">
+          <b>ปีการศึกษา</b><span class="dot-val">${esc(beYear)}</span>
+          &nbsp;&nbsp;<b>ชั้น</b><span class="dot-val" style="min-width:110pt;">${esc(gradeLevel)}</span>
+        </div>
+      </div>
+
+      <table class="book-grid">
+        <thead>
+          <tr>
+            <th rowspan="2" style="width:3%;">ที่</th>
+            <th rowspan="2" style="width:18.5%;">ชื่อ - สกุล</th>
+            <th colspan="31" class="month-hdr">
+              ประจำเดือน<span class="month-fill">${esc(monthName)}</span>
+            </th>
+            <th rowspan="2" style="width:11.85%;">หมายเหตุ</th>
+          </tr>
+          <tr>${dayHeaderCells}</tr>
+        </thead>
+        <tbody>
+          ${tableRowsHtml}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sig-row">
+      ${sigBlocksHtml}
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 export function buildSavingsMonthlyA4LandscapeHtml(params: {
   monthKey: string;
   gradeLevel: string;
   roomNumber: string;
   teacherName: string;
+  homeroomTeachers?: HomeroomTeacherSignDto[];
   schoolName: string;
   affiliation: string;
   directorName?: string;
@@ -291,6 +550,7 @@ export function buildSavingsInfographicA4Html(params: {
   gradeLevel: string;
   roomNumber: string;
   teacherName: string;
+  homeroomTeachers?: HomeroomTeacherSignDto[];
   schoolName: string;
   affiliation: string;
   directorName?: string;
@@ -473,6 +733,7 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
   gradeLevel,
   roomNumber,
   teacherName,
+  homeroomTeachers,
   schoolName,
   affiliation,
   directorName,
@@ -486,11 +747,24 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
-  const [reportTemplate, setReportTemplate] = useState<'obec_grid' | 'infographic'>('obec_grid');
+  const [reportTemplate, setReportTemplate] = useState<'hadket_book' | 'obec_grid' | 'infographic'>(
+    'hadket_book'
+  );
 
   const previewHtml = useMemo(
     () =>
-      reportTemplate === 'infographic'
+      reportTemplate === 'hadket_book'
+        ? buildHadketBookFormA4LandscapeHtml({
+            monthKey,
+            gradeLevel,
+            roomNumber,
+            homeroomTeachers,
+            schoolName,
+            affiliation,
+            rows,
+            forWord: false,
+          })
+        : reportTemplate === 'infographic'
         ? buildSavingsInfographicA4Html({
             monthKey,
             gradeLevel,
@@ -527,6 +801,7 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
       gradeLevel,
       roomNumber,
       teacherName,
+      homeroomTeachers,
       schoolName,
       affiliation,
       directorName,
@@ -558,22 +833,34 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
   };
 
   const handleDownloadWord = () => {
-    const html = buildSavingsMonthlyA4LandscapeHtml({
-      monthKey,
-      gradeLevel,
-      roomNumber,
-      teacherName,
-      schoolName,
-      affiliation,
-      directorName,
-      calendarDays,
-      rows,
-      dailyTotals,
-      classCarryForward,
-      classMonthTotal,
-      classCumulativeTotal,
-      forWord: true,
-    });
+    const html =
+      reportTemplate === 'hadket_book'
+        ? buildHadketBookFormA4LandscapeHtml({
+            monthKey,
+            gradeLevel,
+            roomNumber,
+            homeroomTeachers,
+            schoolName,
+            affiliation,
+            rows,
+            forWord: true,
+          })
+        : buildSavingsMonthlyA4LandscapeHtml({
+            monthKey,
+            gradeLevel,
+            roomNumber,
+            teacherName,
+            schoolName,
+            affiliation,
+            directorName,
+            calendarDays,
+            rows,
+            dailyTotals,
+            classCarryForward,
+            classMonthTotal,
+            classCumulativeTotal,
+            forWord: true,
+          });
     const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -650,6 +937,17 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
           <span className="font-black text-amber-900 dark:text-amber-200">เลือกรูปแบบรายงาน:</span>
           <button
             type="button"
+            onClick={() => setReportTemplate('hadket_book')}
+            className={`px-3.5 py-1 rounded-full font-black cursor-pointer transition ${
+              reportTemplate === 'hadket_book'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 border border-emerald-300 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            1. ตรงรูปเล่ม ร.ร.บ้านหาดเค็ด 100% (1–31 + หมายเหตุ)
+          </button>
+          <button
+            type="button"
             onClick={() => setReportTemplate('obec_grid')}
             className={`px-3.5 py-1 rounded-full font-black cursor-pointer transition ${
               reportTemplate === 'obec_grid'
@@ -657,7 +955,7 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
                 : 'bg-white dark:bg-slate-900 border border-amber-300 text-slate-700 dark:text-slate-200'
             }`}
           >
-            1. ตารางบันทึก สพฐ. รายเดือน (วันที่ 1–31 · A4 แนวนอน)
+            2. แบบบัญชีรวมยอด (ยอดยกมา/รวมเดือน/สะสม)
           </button>
           <button
             type="button"
@@ -668,7 +966,7 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
                 : 'bg-white dark:bg-slate-900 border border-amber-300 text-slate-700 dark:text-slate-200'
             }`}
           >
-            2. รีพอร์ตอินโฟกราฟิกสรุปผล &amp; ประกาศ Top 3 (A4 แนวนอน สีสันสวยงาม)
+            3. อินโฟกราฟิกประกาศ Top 3 (สีสันสวยงาม)
           </button>
         </div>
 

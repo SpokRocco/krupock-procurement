@@ -37,6 +37,7 @@ interface SavingsMonthlyResponse {
   calendarDays: SavingsCalendarDayDto[];
   grade_level: string;
   room_number: string;
+  homeroomTeachers?: Array<{ id: string; fullName: string; position: string; isPrimary: boolean }>;
   availableClasses: Array<{ grade_level: string; room_number: string; student_count: number }>;
   summary: {
     studentCount: number;
@@ -344,6 +345,7 @@ export const ClassroomSavingsPage: React.FC = () => {
           availableClasses={data?.availableClasses || []}
           onSelectClass={(g, r) => setSelectedClassKey(`${g}__${r}`)}
           onOpenInfographicReport={() => setPdfModalOpen(true)}
+          onToast={showToast}
         />
       )}
 
@@ -592,7 +594,15 @@ export const ClassroomSavingsPage: React.FC = () => {
         monthKey={monthKey}
         gradeLevel={gradeLevel}
         roomNumber={roomNumber}
-        teacherName={user?.fullName || 'ครูประจำชั้น'}
+        teacherName={
+          (data?.homeroomTeachers || [])
+            .map((t) => t.fullName.trim())
+            .filter(Boolean)
+            .join(', ') ||
+          user?.fullName ||
+          'ครูประจำชั้น'
+        }
+        homeroomTeachers={data?.homeroomTeachers}
         schoolName="โรงเรียนบ้านหาดเค็ด"
         affiliation="สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1"
         calendarDays={data?.calendarDays || []}

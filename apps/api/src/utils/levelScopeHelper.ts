@@ -67,32 +67,55 @@ export function gradeToDivisionKey(grade: string): SchoolDivisionKey {
 }
 
 /**
- * Central DB Access Control Resolver:
- * - SUPER_ADMIN & EXECUTIVE: Full school-wide access across all 4 level groups & Prathom/Matthayom divisions.
- * - TEACHER_STAFF & MODULE_LEAD: Strictly scoped to the teacher's configured `homeroomLevelGroup`
- *   (fetching from the central school DB filtered by their assigned level group).
+ * Central DB Access Control Resolver (Strict Class/Level-Group Isolation):
+ * - SUPER_ADMIN: Full school-wide access across all 11 grades (อ.2–ม.3), all 4 level groups,
+ *   all divisions, and multi-teacher homeroom assignment administration.
+ * - Regular Teachers (TEACHER_STAFF / MODULE_LEAD / EXECUTIVE): Strictly scoped to ONLY
+ *   their assigned level group AND any specific classes where they are listed as a
+ *   co-homeroom teacher in `classHomeroomAssignments`.
  */
 export function resolveTeacherAccessScope(req: AuthenticatedRequest, db: PlatformDatabase) {
   const role = req.authUser?.effectiveRole || req.authUser?.role || 'TEACHER_STAFF';
-  const isAdmin = role === 'SUPER_ADMIN' || role === 'EXECUTIVE';
+  const isSuperAdmin = role === 'SUPER_ADMIN';
+  const isAdmin = isSuperAdmin;
   const userRec = db.users.find((u) => u.id === req.authUser?.id);
 
-  const homeroomGrade = userRec?.homeroomGradeLevel || 'ม.1';
-  const homeroomRoom = userRec?.homeroomRoomNumber || '1';
+  // Also check explicit multi-teacher homeroom assignments by userId or exact fullName
+  const assignedClasses = (db.classHomeroomAssignments || [])
+    .filter((a) =>
+      a.teachers.some(
+        (t) =>
+          (t.userId && t.userId === req.authUser?.id) ||
+          (t.fullName.trim() && userRec?.fullName && t.fullName.trim() === userRec.fullName.trim())
+      )
+    )
+    .map((a) => ({ grade_level: a.grade_level, room_number: a.room_number }));
+
+  const homeroomGrade =
+    userRec?.homeroomGradeLevel || assignedClasses[0]?.grade_level || 'ป.4';
+  const homeroomRoom =
+    userRec?.homeroomRoomNumber || assignedClasses[0]?.room_number || '1';
   const homeroomLevelGroup = (userRec?.homeroomLevelGroup ||
     gradeToLevelGroupKey(homeroomGrade)) as LevelGroupKey;
 
-  const allowedGrades = isAdmin
+  const baseLevelGrades = LEVEL_GROUP_META[homeroomLevelGroup]?.grades || [homeroomGrade];
+  const mergedTeacherGrades = Array.from(
+    new Set([...baseLevelGrades, ...assignedClasses.map((c) => c.grade_level)])
+  );
+
+  const allowedGrades = isSuperAdmin
     ? ['อ.2', 'อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3']
-    : LEVEL_GROUP_META[homeroomLevelGroup]?.grades || ['ม.1', 'ม.2', 'ม.3'];
+    : mergedTeacherGrades;
 
   return {
+    isSuperAdmin,
     isAdmin,
     role,
     homeroomGrade,
     homeroomRoom,
     homeroomLevelGroup,
     homeroomLevelLabel: LEVEL_GROUP_META[homeroomLevelGroup]?.labelTh || homeroomLevelGroup,
+    assignedClasses,
     allowedGrades,
     allowedGradeSet: new Set(allowedGrades),
   };

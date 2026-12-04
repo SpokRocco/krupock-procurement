@@ -15,9 +15,83 @@ import {
   type LevelGroupKey,
   type SchoolDivisionKey,
 } from '../utils/levelScopeHelper.js';
-import type { StudentSavingEntryEntity } from '../types/storeTypes.js';
+import type {
+  ClassHomeroomAssignmentEntity,
+  ClassHomeroomTeacherEntry,
+  StudentSavingEntryEntity,
+} from '../types/storeTypes.js';
 
 export const savingsRouter = Router();
+
+const THAI_MONTH_SHORT: Record<string, string> = {
+  '01': 'ม.ค.',
+  '02': 'ก.พ.',
+  '03': 'มี.ค.',
+  '04': 'เม.ย.',
+  '05': 'พ.ค.',
+  '06': 'มิ.ย.',
+  '07': 'ก.ค.',
+  '08': 'ส.ค.',
+  '09': 'ก.ย.',
+  '10': 'ต.ค.',
+  '11': 'พ.ย.',
+  '12': 'ธ.ค.',
+};
+
+function formatMonthShortTh(mk: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(mk);
+  if (!m) return mk;
+  return `${THAI_MONTH_SHORT[m[2]] || m[2]} ${m[1].slice(2)}`;
+}
+
+function prevMonthKeyOf(mk: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(mk);
+  if (!m) return mk;
+  let y = Number(m[1]);
+  let mo = Number(m[2]) - 1;
+  if (mo < 1) {
+    mo = 12;
+    y -= 1;
+  }
+  return `${y}-${String(mo).padStart(2, '0')}`;
+}
+
+function calcMean(nums: number[]): number {
+  if (nums.length === 0) return 0;
+  return nums.reduce((a, b) => a + b, 0) / nums.length;
+}
+
+function calcStd(nums: number[], mean: number): number {
+  if (nums.length < 2) return 0;
+  const variance = nums.reduce((acc, x) => acc + (x - mean) ** 2, 0) / nums.length;
+  return Math.sqrt(variance);
+}
+
+function calcMedian(nums: number[]): number {
+  if (nums.length === 0) return 0;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+}
+
+function getHomeroomTeachersForClass(
+  db: ReturnType<typeof getDb>,
+  gradeLevel: string,
+  roomNumber: string
+): ClassHomeroomTeacherEntry[] {
+  const found = (db.classHomeroomAssignments || []).find(
+    (a) => a.grade_level === gradeLevel && a.room_number === roomNumber
+  );
+  if (found && found.teachers.length > 0) return found.teachers;
+  return [
+    {
+      id: `hrt-${gradeLevel}-1`,
+      fullName: '',
+      position: 'ครูประจำชั้น',
+      isPrimary: true,
+    },
+  ];
+}
 
 function parseMonthKey(monthKey: string): { beYear: number; adYear: number; month: number } {
   const m = /^(\d{4})-(\d{2})$/.exec(monthKey.trim());
@@ -150,9 +224,12 @@ savingsRouter.get('/monthly', authenticateJwt, (req: AuthenticatedRequest, res) 
     .filter((e) => e.month_key === normalizedMonthKey)
     .reduce((acc, e) => acc + e.amount, 0);
 
+  const homeroomTeachers = getHomeroomTeachersForClass(db, gradeLevel, roomNumber);
+
   res.json({
     ok: true,
     accessScope: {
+      isSuperAdmin: access.isSuperAdmin,
       isAdmin: access.isAdmin,
       homeroomGrade: access.homeroomGrade,
       homeroomRoom: access.homeroomRoom,
@@ -168,6 +245,7 @@ savingsRouter.get('/monthly', authenticateJwt, (req: AuthenticatedRequest, res) 
     calendarDays,
     grade_level: gradeLevel,
     room_number: roomNumber,
+    homeroomTeachers,
     availableClasses,
     summary: {
       studentCount: students.length,
@@ -206,6 +284,14 @@ savingsRouter.post(
     }
 
     const db = getDb();
+    const access = resolveTeacherAccessScope(req, db);
+    if (!access.isSuperAdmin && grade_level && !access.allowedGradeSet.has(grade_level)) {
+      res.status(403).json({
+        ok: false,
+        error: `คุณไม่มีสิทธิ์บันทึกข้อมูลของชั้น ${grade_level} (อนุญาตเฉพาะช่วงชั้นที่รับผิดชอบ: ${access.allowedGrades.join(', ')})`,
+      });
+      return;
+    }
     const nowIso = new Date().toISOString();
     const list = [...(db.studentSavingEntries || [])];
     const idx = list.findIndex((e) => e.student_id === student_id && e.date === date);
@@ -265,6 +351,14 @@ savingsRouter.post(
     }
 
     const db = getDb();
+    const access = resolveTeacherAccessScope(req, db);
+    if (!access.isSuperAdmin && !access.allowedGradeSet.has(grade_level)) {
+      res.status(403).json({
+        ok: false,
+        error: `คุณไม่มีสิทธิ์บันทึกข้อมูลของชั้น ${grade_level} (อนุญาตเฉพาะช่วงชั้นที่รับผิดชอบ: ${access.allowedGrades.join(', ')})`,
+      });
+      return;
+    }
     const nowIso = new Date().toISOString();
     const month_key = dateToMonthKey(date);
     const list = [...(db.studentSavingEntries || [])];
@@ -504,9 +598,434 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
   const totalMonthAmount = rankedStudents.reduce((a, s) => a + s.month_total, 0);
   const totalCumulativeAmount = rankedStudents.reduce((a, s) => a + s.cumulative_total, 0);
 
+  // ============================================================================
+  // 4B. MONTHLY TREND SERIES (เปรียบเทียบรายเดือนต่อเนื่องตั้งแต่ พ.ย. 2569)
+  // ============================================================================
+  const monthKeySet = new Set<string>(['2569-11', normalizedMonthKey]);
+  for (const e of allEntries) {
+    if (scopedIds.has(e.student_id) && /^\d{4}-\d{2}$/.test(e.month_key)) {
+      monthKeySet.add(e.month_key);
+    }
+  }
+  const sortedMonthKeys = Array.from(monthKeySet).sort();
+  const monthlySeries = sortedMonthKeys.map((mk) => {
+    const entriesInMk = allEntries.filter(
+      (e) => scopedIds.has(e.student_id) && e.month_key === mk
+    );
+    const amount = entriesInMk.reduce((sum, e) => sum + e.amount, 0);
+    const activeSet = new Set(entriesInMk.filter((e) => e.amount > 0).map((e) => e.student_id));
+    return {
+      month_key: mk,
+      label: formatMonthShortTh(mk),
+      amount: Number(amount.toFixed(2)),
+      activeSavers: activeSet.size,
+      avgPerStudent:
+        scopedStudents.length > 0 ? Number((amount / scopedStudents.length).toFixed(1)) : 0,
+    };
+  });
+
+  // ============================================================================
+  // 4C. PER-LEVEL-GROUP LEADERBOARDS (แดชบอร์ดลำดับการฝากแยกในแต่ละช่วงชั้น)
+  // ============================================================================
+  const allowedLevelGroups = access.isSuperAdmin
+    ? Object.values(LEVEL_GROUP_META)
+    : [LEVEL_GROUP_META[access.homeroomLevelGroup]];
+
+  const levelGroupLeaderboards = allowedLevelGroups.map((lg) => {
+    const stus = allAllowedStudents.filter((s) => lg.grades.includes(s.grade_level));
+    const list = stus
+      .map((stu) => {
+        const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
+        let carry = 0;
+        let mTot = 0;
+        let sDays = 0;
+        for (const e of stuEntries) {
+          if (e.month_key < normalizedMonthKey) carry += e.amount;
+          else if (e.month_key === normalizedMonthKey) {
+            mTot += e.amount;
+            if (e.amount > 0) sDays += 1;
+          }
+        }
+        return {
+          student_id: stu.id,
+          student_number: stu.student_number,
+          full_name: stu.full_name,
+          grade_level: stu.grade_level,
+          room_number: stu.room_number,
+          month_total: Number(mTot.toFixed(2)),
+          cumulative_total: Number((carry + mTot).toFixed(2)),
+          saving_days: sDays,
+        };
+      })
+      .sort((a, b) => b.month_total - a.month_total || b.cumulative_total - a.cumulative_total);
+
+    const groupMonthTotal = list.reduce((a, s) => a + s.month_total, 0);
+    const groupCumTotal = list.reduce((a, s) => a + s.cumulative_total, 0);
+    return {
+      key: lg.key,
+      labelTh: lg.labelTh,
+      grades: lg.grades,
+      student_count: stus.length,
+      active_savers: list.filter((s) => s.month_total > 0).length,
+      month_total: Number(groupMonthTotal.toFixed(2)),
+      cumulative_total: Number(groupCumTotal.toFixed(2)),
+      avg_per_student: stus.length > 0 ? Number((groupMonthTotal / stus.length).toFixed(1)) : 0,
+      rankings: list,
+    };
+  });
+
+  // ============================================================================
+  // 4D. FINANCIAL ANOMALY AUDIT ENGINE & INDIVIDUAL STUDENT PROFILES
+  //     (ออดิททางการเงินตรวจสอบขาดฝาก / ฝากเยอะผิดปกติ / ลดลงผิดปกติ / กระทบยอด)
+  // ============================================================================
+  const prevMk = prevMonthKeyOf(normalizedMonthKey);
+
+  const gradeBaselineMap = new Map<
+    string,
+    {
+      activeDays: number[];
+      meanMonthly: number;
+      stdMonthly: number;
+      medianMonthly: number;
+      meanSingle: number;
+      stdSingle: number;
+    }
+  >();
+
+  const scopedGradeKeys = Array.from(
+    new Set(scopedStudents.map((s) => `${s.grade_level}__${s.room_number}`))
+  );
+  for (const gk of scopedGradeKeys) {
+    const [g, r] = gk.split('__');
+    const gStus = scopedStudents.filter((s) => s.grade_level === g && s.room_number === r);
+    const gIds = new Set(gStus.map((s) => s.id));
+    const gEntries = allEntries.filter(
+      (e) => gIds.has(e.student_id) && e.month_key === normalizedMonthKey && e.amount > 0
+    );
+    const activeDays = Array.from(
+      new Set(gEntries.map((e) => Number(e.date.slice(8, 10))).filter((d) => d >= 1 && d <= 31))
+    ).sort((a, b) => a - b);
+
+    const monthlyTotals = gStus.map((st) =>
+      gEntries.filter((e) => e.student_id === st.id).reduce((sum, e) => sum + e.amount, 0)
+    );
+    const positiveSingleAmounts = gEntries.map((e) => e.amount);
+    const meanMonthly = calcMean(monthlyTotals);
+    const meanSingle = calcMean(positiveSingleAmounts);
+
+    gradeBaselineMap.set(gk, {
+      activeDays,
+      meanMonthly,
+      stdMonthly: calcStd(monthlyTotals, meanMonthly),
+      medianMonthly: calcMedian(monthlyTotals),
+      meanSingle,
+      stdSingle: calcStd(positiveSingleAmounts, meanSingle),
+    });
+  }
+
+  type AuditFlagType =
+    | 'MISSING_ALL'
+    | 'HIGH_SPIKE_OUTLIER'
+    | 'LOW_FREQUENCY'
+    | 'MOM_DROP'
+    | 'NORMAL_CONSISTENT';
+  type AuditSeverity = 'HIGH' | 'MEDIUM' | 'LOW' | 'OK';
+
+  const anomalies: Array<{
+    student_id: string;
+    student_number: number;
+    full_name: string;
+    grade_level: string;
+    room_number: string;
+    level_group_label: string;
+    flagType: AuditFlagType;
+    severity: AuditSeverity;
+    badgeTh: string;
+    headline: string;
+    detail: string;
+    teacherAction: string;
+    month_total: number;
+    prev_month_total: number;
+    max_single_deposit: number;
+    class_avg_monthly: number;
+    class_avg_single: number;
+    zScore: number;
+    ratioToClassAvg: number;
+    saving_days: number;
+    expected_days: number;
+    consistency_pct: number;
+  }> = [];
+
+  const individualProfiles = scopedStudents
+    .map((stu) => {
+      const gk = `${stu.grade_level}__${stu.room_number}`;
+      const base = gradeBaselineMap.get(gk) || {
+        activeDays: [],
+        meanMonthly: 0,
+        stdMonthly: 0,
+        medianMonthly: 0,
+        meanSingle: 0,
+        stdSingle: 0,
+      };
+      const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
+      let carryForward = 0;
+      let prevMonthTotal = 0;
+      let monthTotal = 0;
+      let maxSingleDeposit = 0;
+      let maxSingleDay = 0;
+      const dailyMap: Record<number, number> = {};
+      const weekTotals = [0, 0, 0, 0, 0];
+      const depositedDaySet = new Set<number>();
+      const historyByMonth = new Map<string, number>();
+
+      for (const e of stuEntries) {
+        historyByMonth.set(e.month_key, (historyByMonth.get(e.month_key) || 0) + e.amount);
+        if (e.month_key < normalizedMonthKey) carryForward += e.amount;
+        if (e.month_key === prevMk) prevMonthTotal += e.amount;
+        if (e.month_key === normalizedMonthKey) {
+          const d = Number(e.date.slice(8, 10));
+          if (d >= 1 && d <= daysInMonth) {
+            dailyMap[d] = (dailyMap[d] || 0) + e.amount;
+            const wIdx = Math.min(4, Math.floor((d - 1) / 7));
+            weekTotals[wIdx] += e.amount;
+            if (e.amount > 0) {
+              depositedDaySet.add(d);
+              if (e.amount > maxSingleDeposit) {
+                maxSingleDeposit = e.amount;
+                maxSingleDay = d;
+              }
+            }
+          }
+          monthTotal += e.amount;
+        }
+      }
+
+      const expectedDays = Math.max(1, base.activeDays.length);
+      const savingDays = depositedDaySet.size;
+      const consistencyPct =
+        base.activeDays.length > 0
+          ? Math.min(100, Math.round((savingDays / base.activeDays.length) * 100))
+          : 0;
+      const avgPerDepositDay = savingDays > 0 ? monthTotal / savingDays : 0;
+      const zScoreMonthly =
+        base.stdMonthly > 0 ? (monthTotal - base.meanMonthly) / base.stdMonthly : 0;
+      const zScoreSingle =
+        base.stdSingle > 0 && maxSingleDeposit > 0
+          ? (maxSingleDeposit - base.meanSingle) / base.stdSingle
+          : 0;
+      const ratioSingle = base.meanSingle > 0 ? maxSingleDeposit / base.meanSingle : 0;
+      const ratioMonthly = base.meanMonthly > 0 ? monthTotal / base.meanMonthly : 0;
+      const momChangePct =
+        prevMonthTotal > 0
+          ? Math.round(((monthTotal - prevMonthTotal) / prevMonthTotal) * 100)
+          : monthTotal > 0
+          ? 100
+          : 0;
+
+      const flags: Array<{
+        flagType: AuditFlagType;
+        severity: AuditSeverity;
+        badgeTh: string;
+        headline: string;
+        detail: string;
+        teacherAction: string;
+        zScore: number;
+        ratio: number;
+      }> = [];
+
+      if (base.activeDays.length > 0 && monthTotal === 0) {
+        flags.push({
+          flagType: 'MISSING_ALL',
+          severity: 'HIGH',
+          badgeTh: 'ขาดฝากตลอดเดือน',
+          headline: `ยังไม่มีการฝากเงินเลย (0 จาก ${base.activeDays.length} วันรับฝาก)`,
+          detail:
+            prevMonthTotal > 0
+              ? `เดือนก่อนฝาก ${prevMonthTotal.toLocaleString('th-TH')} บาท แต่เดือนนี้ยังไม่มียอดฝากเลย`
+              : `ยังไม่มียอดฝากในเดือนนี้ (ค่าเฉลี่ยห้อง ${base.meanMonthly.toFixed(1)} บาท)`,
+          teacherAction:
+            'ครูประจำชั้นควรพูดคุยให้กำลังใจแบบเป็นกันเอง สอบถามเหตุผล/ภาระค่าใช้จ่ายครอบครัว และตรวจว่านักเรียนขาดเรียนหรือไม่',
+          zScore: Number(zScoreMonthly.toFixed(2)),
+          ratio: 0,
+        });
+      }
+
+      if (
+        maxSingleDeposit > 0 &&
+        (ratioSingle >= 2.0 || zScoreSingle >= 1.5 || (ratioMonthly >= 2.0 && zScoreMonthly >= 1.5))
+      ) {
+        flags.push({
+          flagType: 'HIGH_SPIKE_OUTLIER',
+          severity: ratioSingle >= 3.0 || zScoreSingle >= 2.2 ? 'HIGH' : 'MEDIUM',
+          badgeTh: 'ฝากสูงผิดปกติ (Outlier)',
+          headline: `ฝากสูงสุด ${maxSingleDeposit.toLocaleString('th-TH')} ฿ (วันที่ ${maxSingleDay}) สูงกว่าค่าเฉลี่ย ${ratioSingle.toFixed(1)} เท่า`,
+          detail: `ยอดฝากรายวันเฉลี่ยห้อง ${base.meanSingle.toFixed(1)} ฿ · ยอดรวมเดือนนี้ ${monthTotal.toLocaleString('th-TH')} ฿ (Z-score = ${Math.max(zScoreSingle, zScoreMonthly).toFixed(2)})`,
+          teacherAction:
+            'ตรวจกระทบยอดใบรับฝาก/เงินสดในมือ (ป้องกันการคีย์ตัวเลขผิด เช่น 5→50) และสอบถามที่มาของเงินออม (เช่น ผู้ปกครองฝากสะสม/เงินรางวัล)',
+          zScore: Number(Math.max(zScoreSingle, zScoreMonthly).toFixed(2)),
+          ratio: Number(ratioSingle.toFixed(2)),
+        });
+      }
+
+      if (monthTotal > 0 && base.activeDays.length >= 3 && consistencyPct < 50) {
+        flags.push({
+          flagType: 'LOW_FREQUENCY',
+          severity: 'MEDIUM',
+          badgeTh: 'ขาดฝากบ่อย',
+          headline: `ฝากเพียง ${savingDays} จาก ${base.activeDays.length} วันรับฝาก (${consistencyPct}%)`,
+          detail: `ขาดฝาก ${base.activeDays.length - savingDays} วันในเดือนนี้ (ยอดเดือนนี้ ${monthTotal.toLocaleString('th-TH')} ฿)`,
+          teacherAction:
+            'ชวนตั้งเป้าหมายออมเล็กน้อยแต่สม่ำเสมอ (เช่น วันละ 2–5 บาท) เพื่อสร้างวินัยการออม',
+          zScore: Number(zScoreMonthly.toFixed(2)),
+          ratio: Number(ratioMonthly.toFixed(2)),
+        });
+      }
+
+      if (prevMonthTotal >= 15 && monthTotal > 0 && momChangePct <= -55) {
+        flags.push({
+          flagType: 'MOM_DROP',
+          severity: 'LOW',
+          badgeTh: 'ยอดลดลงเทียบเดือนก่อน',
+          headline: `ยอดฝากลดลง ${Math.abs(momChangePct)}% เทียบเดือนก่อน`,
+          detail: `เดือนก่อน ${prevMonthTotal.toLocaleString('th-TH')} ฿ → เดือนนี้ ${monthTotal.toLocaleString('th-TH')} ฿ (อาจอยู่ระหว่างต้นเดือน)`,
+          teacherAction: 'ติดตามต่อเนื่องจนครบสัปดาห์ที่ 4 เพื่อเทียบแนวโน้มปลายเดือน',
+          zScore: Number(zScoreMonthly.toFixed(2)),
+          ratio: Number((monthTotal / prevMonthTotal).toFixed(2)),
+        });
+      }
+
+      const primaryFlag = flags[0] || {
+        flagType: 'NORMAL_CONSISTENT' as AuditFlagType,
+        severity: 'OK' as AuditSeverity,
+        badgeTh: 'ออมปกติสม่ำเสมอ',
+        headline: `ฝาก ${savingDays}/${base.activeDays.length || 1} วัน (${consistencyPct}%) อยู่ในเกณฑ์ปกติ`,
+        detail: `เฉลี่ยวันละ ${avgPerDepositDay.toFixed(1)} ฿ (ค่าเฉลี่ยห้อง ${base.meanSingle.toFixed(1)} ฿)`,
+        teacherAction: 'ชมเชยและส่งเสริมให้รักษาวินัยการออมอย่างต่อเนื่อง (มีสิทธิ์ร่วมจับรางวัลประจำเดือน)',
+        zScore: Number(zScoreMonthly.toFixed(2)),
+        ratio: Number(ratioMonthly.toFixed(2)),
+      };
+
+      const lgKey = gradeToLevelGroupKey(stu.grade_level);
+      const lgLabel = LEVEL_GROUP_META[lgKey]?.labelTh || lgKey;
+
+      for (const fl of flags) {
+        anomalies.push({
+          student_id: stu.id,
+          student_number: stu.student_number,
+          full_name: stu.full_name,
+          grade_level: stu.grade_level,
+          room_number: stu.room_number,
+          level_group_label: lgLabel,
+          flagType: fl.flagType,
+          severity: fl.severity,
+          badgeTh: fl.badgeTh,
+          headline: fl.headline,
+          detail: fl.detail,
+          teacherAction: fl.teacherAction,
+          month_total: Number(monthTotal.toFixed(2)),
+          prev_month_total: Number(prevMonthTotal.toFixed(2)),
+          max_single_deposit: Number(maxSingleDeposit.toFixed(2)),
+          class_avg_monthly: Number(base.meanMonthly.toFixed(1)),
+          class_avg_single: Number(base.meanSingle.toFixed(1)),
+          zScore: fl.zScore,
+          ratioToClassAvg: fl.ratio,
+          saving_days: savingDays,
+          expected_days: base.activeDays.length,
+          consistency_pct: consistencyPct,
+        });
+      }
+
+      const studentDailySeries = Array.from({ length: daysInMonth }, (_, i) => {
+        const d = i + 1;
+        return { day: d, label: `${d}`, amount: Number((dailyMap[d] || 0).toFixed(2)) };
+      });
+
+      const studentWeeklySeries = [
+        { week: 'สัปดาห์ 1', amount: Number(weekTotals[0].toFixed(2)) },
+        { week: 'สัปดาห์ 2', amount: Number(weekTotals[1].toFixed(2)) },
+        { week: 'สัปดาห์ 3', amount: Number(weekTotals[2].toFixed(2)) },
+        { week: 'สัปดาห์ 4', amount: Number(weekTotals[3].toFixed(2)) },
+        { week: 'สัปดาห์ 5', amount: Number(weekTotals[4].toFixed(2)) },
+      ];
+
+      const studentMonthlySeries = sortedMonthKeys.map((mk) => ({
+        month_key: mk,
+        label: formatMonthShortTh(mk),
+        amount: Number((historyByMonth.get(mk) || 0).toFixed(2)),
+      }));
+
+      return {
+        student_id: stu.id,
+        student_number: stu.student_number,
+        student_code: stu.student_code,
+        full_name: stu.full_name,
+        grade_level: stu.grade_level,
+        room_number: stu.room_number,
+        level_group_label: lgLabel,
+        carry_forward: Number(carryForward.toFixed(2)),
+        prev_month_total: Number(prevMonthTotal.toFixed(2)),
+        month_total: Number(monthTotal.toFixed(2)),
+        cumulative_total: Number((carryForward + monthTotal).toFixed(2)),
+        saving_days: savingDays,
+        expected_days: expectedDays,
+        consistency_pct: consistencyPct,
+        max_single_deposit: Number(maxSingleDeposit.toFixed(2)),
+        avg_per_deposit_day: Number(avgPerDepositDay.toFixed(1)),
+        class_avg_monthly: Number(base.meanMonthly.toFixed(1)),
+        class_avg_single: Number(base.meanSingle.toFixed(1)),
+        mom_change_pct: momChangePct,
+        z_score: primaryFlag.zScore,
+        auditFlag: primaryFlag.flagType,
+        auditSeverity: primaryFlag.severity,
+        auditBadge: primaryFlag.badgeTh,
+        auditHeadline: primaryFlag.headline,
+        auditDetail: primaryFlag.detail,
+        teacherAction: primaryFlag.teacherAction,
+        allFlags: flags.map((f) => ({
+          flagType: f.flagType,
+          severity: f.severity,
+          badgeTh: f.badgeTh,
+          headline: f.headline,
+        })),
+        dailySeries: studentDailySeries,
+        weeklySeries: studentWeeklySeries,
+        monthlySeries: studentMonthlySeries,
+      };
+    })
+    .sort(
+      (a, b) =>
+        gradeIdx(a.grade_level) - gradeIdx(b.grade_level) || a.student_number - b.student_number
+    );
+
+  const severityOrder: Record<AuditSeverity, number> = { HIGH: 0, MEDIUM: 1, LOW: 2, OK: 3 };
+  anomalies.sort(
+    (a, b) =>
+      severityOrder[a.severity] - severityOrder[b.severity] ||
+      Math.abs(b.zScore) - Math.abs(a.zScore)
+  );
+
+  const sumByDays = Number(
+    Array.from(dayTotalMap.values())
+      .reduce((acc, v) => acc + v.amount, 0)
+      .toFixed(2)
+  );
+  const sumByStudents = Number(totalMonthAmount.toFixed(2));
+  const variance = Number((sumByStudents - sumByDays).toFixed(2));
+
+  const scopedMonthlyValues = individualProfiles.map((p) => p.month_total);
+  const scopedMeanMonthly = calcMean(scopedMonthlyValues);
+  const scopedSingleValues = scopedMonthEntries.filter((e) => e.amount > 0).map((e) => e.amount);
+  const scopedMeanSingle = calcMean(scopedSingleValues);
+
+  const homeroomTeachers = getHomeroomTeachersForClass(db, gradeLevel, roomNumber);
+  const allHomeroomAssignments = (db.classHomeroomAssignments || []).filter((a) =>
+    access.allowedGradeSet.has(a.grade_level)
+  );
+
   res.json({
     ok: true,
     accessScope: {
+      isSuperAdmin: access.isSuperAdmin,
       isAdmin: access.isAdmin,
       homeroomGrade: access.homeroomGrade,
       homeroomRoom: access.homeroomRoom,
@@ -517,28 +1036,137 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
     scope,
     scopeTitle,
     month_key: normalizedMonthKey,
+    homeroomTeachers,
+    homeroomAssignments: allHomeroomAssignments,
     divisions: SCHOOL_DIVISIONS,
-    levelGroups: access.isAdmin
-      ? Object.values(LEVEL_GROUP_META)
-      : [LEVEL_GROUP_META[access.homeroomLevelGroup]],
+    levelGroups: allowedLevelGroups,
     summary: {
       studentCount: scopedStudents.length,
       activeSaversCount: eligibleForDraw.length,
-      monthTotal: Number(totalMonthAmount.toFixed(2)),
+      monthTotal: sumByStudents,
       cumulativeTotal: Number(totalCumulativeAmount.toFixed(2)),
       avgPerStudent:
         scopedStudents.length > 0
-          ? Number((totalMonthAmount / scopedStudents.length).toFixed(1))
+          ? Number((sumByStudents / scopedStudents.length).toFixed(1))
           : 0,
     },
     dailySeries,
     weeklySeries: weekBuckets,
+    monthlySeries,
     top3Savers,
     highestSaver,
     lowestSaver,
     rankedStudents,
+    levelGroupLeaderboards,
+    individualProfiles,
+    financialAudit: {
+      reconciliation: {
+        sumByStudents,
+        sumByDays,
+        variance,
+        isBalanced: Math.abs(variance) < 0.01,
+      },
+      stats: {
+        meanMonthly: Number(scopedMeanMonthly.toFixed(1)),
+        stdMonthly: Number(calcStd(scopedMonthlyValues, scopedMeanMonthly).toFixed(1)),
+        medianMonthly: Number(calcMedian(scopedMonthlyValues).toFixed(1)),
+        meanSingleDeposit: Number(scopedMeanSingle.toFixed(1)),
+        stdSingleDeposit: Number(calcStd(scopedSingleValues, scopedMeanSingle).toFixed(1)),
+        totalFlagged: new Set(anomalies.map((a) => a.student_id)).size,
+        missingAllCount: anomalies.filter((a) => a.flagType === 'MISSING_ALL').length,
+        highSpikeCount: anomalies.filter((a) => a.flagType === 'HIGH_SPIKE_OUTLIER').length,
+        lowFreqCount: anomalies.filter((a) => a.flagType === 'LOW_FREQUENCY').length,
+        momDropCount: anomalies.filter((a) => a.flagType === 'MOM_DROP').length,
+        normalCount: individualProfiles.filter((p) => p.auditFlag === 'NORMAL_CONSISTENT').length,
+      },
+      anomalies,
+    },
     eligibleForDraw,
     divisionComparison,
     gradeComparison,
   });
+});
+
+// ============================================================================
+// 5. MULTI-TEACHER HOMEROOM ASSIGNMENTS PER CLASS (รองรับครูประจำชั้นหลายคน/ชั้น)
+// ============================================================================
+savingsRouter.get('/homerooms', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const access = resolveTeacherAccessScope(req, db);
+  const items = (db.classHomeroomAssignments || []).filter((a) =>
+    access.allowedGradeSet.has(a.grade_level)
+  );
+  res.json({
+    ok: true,
+    isSuperAdmin: access.isSuperAdmin,
+    allowedGrades: access.allowedGrades,
+    items,
+  });
+});
+
+savingsRouter.put('/homerooms', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const access = resolveTeacherAccessScope(req, db);
+  const b = req.body || {};
+  const grade_level = String(b.grade_level || '').trim();
+  const room_number = String(b.room_number || '1').trim();
+  const rawTeachers = Array.isArray(b.teachers) ? b.teachers : [];
+
+  if (!grade_level) {
+    res.status(400).json({ ok: false, error: 'กรุณาระบุระดับชั้น' });
+    return;
+  }
+  if (!access.isSuperAdmin && !access.allowedGradeSet.has(grade_level)) {
+    res.status(403).json({
+      ok: false,
+      error: `สงวนสิทธิ์เฉพาะ Super Admin หรือครูประจำช่วงชั้น ${grade_level} เท่านั้น`,
+    });
+    return;
+  }
+
+  const normalizedTeachers: ClassHomeroomTeacherEntry[] = rawTeachers
+    .map((t: Record<string, unknown>, idx: number) => ({
+      id: String(t.id || `hrt-${grade_level}-${Date.now().toString(36)}-${idx}`),
+      fullName: String(t.fullName || '').trim(),
+      position: String(t.position || 'ครูประจำชั้น').trim() || 'ครูประจำชั้น',
+      isPrimary: idx === 0 || Boolean(t.isPrimary),
+      userId: t.userId ? String(t.userId) : undefined,
+    }))
+    .slice(0, 5);
+
+  if (normalizedTeachers.length === 0) {
+    normalizedTeachers.push({
+      id: `hrt-${grade_level}-1`,
+      fullName: '',
+      position: 'ครูประจำชั้น',
+      isPrimary: true,
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  const list: ClassHomeroomAssignmentEntity[] = [...(db.classHomeroomAssignments || [])];
+  const idx = list.findIndex(
+    (a) => a.grade_level === grade_level && a.room_number === room_number
+  );
+  const entry: ClassHomeroomAssignmentEntity = {
+    grade_level,
+    room_number,
+    teachers: normalizedTeachers,
+    updated_at: nowIso,
+  };
+  if (idx >= 0) list[idx] = entry;
+  else list.push(entry);
+
+  db.classHomeroomAssignments = list;
+  saveDb(db);
+
+  logAudit(
+    req.authUser!,
+    'UPDATE',
+    'CLASSROOM_ADMIN',
+    'ClassHomeroomAssignment',
+    `อัปเดตรายชื่อครูประจำชั้น ${grade_level}/${room_number} (${normalizedTeachers.filter((t) => t.fullName).length} ท่าน)`
+  );
+
+  res.json({ ok: true, item: entry });
 });

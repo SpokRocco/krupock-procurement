@@ -20,17 +20,32 @@ import {
   Layers,
   Lock,
   School,
+  ShieldAlert,
   Shuffle,
   Sparkles,
   Trophy,
+  UserCheck,
+  UserSearch,
   Users,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import { formatThaiMonthKey } from './HomeroomSetupBar';
+import {
+  ClassHomeroomAssignmentDto,
+  FinancialAuditDto,
+  FinancialAuditView,
+  HomeroomTeacherDto,
+  IndividualSavingsProfileDto,
+  IndividualStudentAnalysisView,
+  LevelGroupLeaderboardDto,
+  LevelGroupLeaderboardsView,
+  MultiHomeroomTeachersPanel,
+} from './SavingsAuditAndIndividualPanel';
 
 interface SavingsDashboardDto {
   ok: boolean;
   accessScope: {
+    isSuperAdmin?: boolean;
     isAdmin: boolean;
     homeroomGrade: string;
     homeroomRoom: string;
@@ -41,6 +56,8 @@ interface SavingsDashboardDto {
   scope: 'school' | 'division' | 'level' | 'class';
   scopeTitle: string;
   month_key: string;
+  homeroomTeachers?: HomeroomTeacherDto[];
+  homeroomAssignments?: ClassHomeroomAssignmentDto[];
   divisions: Array<{ key: string; labelTh: string; grades: string[] }>;
   levelGroups: Array<{ key: string; labelTh: string; grades: string[] }>;
   summary: {
@@ -52,6 +69,10 @@ interface SavingsDashboardDto {
   };
   dailySeries: Array<{ day: number; label: string; amount: number; savers: number }>;
   weeklySeries: Array<{ week: string; amount: number; count: number }>;
+  monthlySeries?: Array<{ month_key: string; label: string; amount: number; activeSavers: number; avgPerStudent: number }>;
+  levelGroupLeaderboards?: LevelGroupLeaderboardDto[];
+  individualProfiles?: IndividualSavingsProfileDto[];
+  financialAudit?: FinancialAuditDto;
   top3Savers: Array<{
     student_id: string;
     full_name: string;
@@ -111,6 +132,7 @@ interface SavingsAnalyticsDashboardProps {
   availableClasses: Array<{ grade_level: string; room_number: string; student_count: number }>;
   onSelectClass: (grade: string, room: string) => void;
   onOpenInfographicReport: () => void;
+  onToast?: (msg: string) => void;
 }
 
 const BAR_COLORS = ['#FF5200', '#f59e0b', '#10b981', '#0ea5e9', '#6366f1', '#ec4899', '#14b8a6'];
@@ -122,11 +144,19 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
   availableClasses,
   onSelectClass,
   onOpenInfographicReport,
+  onToast,
 }) => {
+  const [dashTab, setDashTab] = useState<'overview' | 'leaderboards' | 'audit' | 'individual' | 'homerooms'>('overview');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [scope, setScope] = useState<'school' | 'division' | 'level' | 'class'>('school');
   const [division, setDivision] = useState<'EARLY_CHILDHOOD' | 'PRIMARY' | 'SECONDARY'>('PRIMARY');
-  const [levelGroup, setLevelGroup] = useState('LOWER_SECONDARY');
-  const [chartMode, setChartMode] = useState<'daily' | 'weekly'>('daily');
+  const [levelGroup, setLevelGroup] = useState('UPPER_PRIMARY');
+  const [chartMode, setChartMode] = useState<'daily' | 'weekly' | 'monthly'>('daily');
+
+  const handleInspectStudent = (stuId: string) => {
+    setSelectedStudentId(stuId);
+    setDashTab('individual');
+  };
 
   // Lucky Draw Spinner state
   const [drawPoolMode, setDrawPoolMode] = useState<'top3' | 'all_active'>('top3');
@@ -314,9 +344,96 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
           onClick={onOpenInfographicReport}
           className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
         >
-          <Sparkles className="w-3.5 h-3.5" /> รีพอร์ตอินโฟกราฟิก Top 3 (PDF)
+          <Sparkles className="w-3.5 h-3.5" /> พิมพ์แบบฟอร์ม A4 / Top 3 PDF
         </button>
       </div>
+
+      {/* 5 Analytical Dashboard Sub-Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { id: 'overview' as const, label: '1. ภาพรวม & Top 3 / สุ่มรางวัล', icon: Trophy },
+          {
+            id: 'leaderboards' as const,
+            label: `2. ลำดับการฝากแยกช่วงชั้น (${d?.levelGroupLeaderboards?.length ?? 0})`,
+            icon: Layers,
+          },
+          {
+            id: 'audit' as const,
+            label: `3. ออดิททางการเงิน (${d?.financialAudit?.anomalies.length ?? 0} แจ้งเตือน)`,
+            icon: ShieldAlert,
+            alert: (d?.financialAudit?.stats.missingAllCount ?? 0) + (d?.financialAudit?.stats.highSpikeCount ?? 0) > 0,
+          },
+          {
+            id: 'individual' as const,
+            label: `4. วิเคราะห์รายบุคคล (${d?.individualProfiles?.length ?? 0} คน)`,
+            icon: UserSearch,
+          },
+          {
+            id: 'homerooms' as const,
+            label: '5. ครูประจำชั้น (หลายคน/ชั้น)',
+            icon: UserCheck,
+          },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = dashTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setDashTab(tab.id)}
+              className={`px-3.5 py-2 rounded-2xl text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer border ${
+                active
+                  ? tab.id === 'audit'
+                    ? 'bg-rose-600 text-white border-rose-600 shadow-md'
+                    : 'bg-slate-900 text-amber-300 border-slate-900 shadow-md'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Sub-Tab 2: Level-Group Leaderboards */}
+      {dashTab === 'leaderboards' && d?.levelGroupLeaderboards && (
+        <LevelGroupLeaderboardsView
+          leaderboards={d.levelGroupLeaderboards}
+          onInspectStudent={handleInspectStudent}
+        />
+      )}
+
+      {/* Sub-Tab 3: Financial Anomaly Audit */}
+      {dashTab === 'audit' && d?.financialAudit && (
+        <FinancialAuditView
+          audit={d.financialAudit}
+          scopeTitle={d.scopeTitle}
+          onInspectStudent={handleInspectStudent}
+        />
+      )}
+
+      {/* Sub-Tab 4: Individual Student Deep-Dive Analysis */}
+      {dashTab === 'individual' && d?.individualProfiles && (
+        <IndividualStudentAnalysisView
+          profiles={d.individualProfiles}
+          selectedStudentId={selectedStudentId}
+          onSelectStudent={setSelectedStudentId}
+        />
+      )}
+
+      {/* Sub-Tab 5: Multi-Homeroom Teacher Assignments */}
+      {dashTab === 'homerooms' && d?.homeroomAssignments && (
+        <MultiHomeroomTeachersPanel
+          assignments={d.homeroomAssignments}
+          isSuperAdmin={Boolean(d.accessScope.isSuperAdmin ?? d.accessScope.isAdmin)}
+          onSaved={onToast}
+        />
+      )}
+
+      {/* Sub-Tab 1: Colorful Overview, Top 3 Podium, Lucky Draw & Daily/Weekly/Monthly Chart */}
+      {dashTab === 'overview' && (
+      <>
 
       {/* Prathom vs Matthayom Division Summary Strip (visible when Admin views multiple divisions) */}
       {(d?.divisionComparison.length ?? 0) > 1 && (
@@ -538,9 +655,15 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
               <BarChart3 className="w-4 h-4 text-[#FF5200]" />
-              กราฟเปรียบเทียบยอดฝากเงิน ({chartMode === 'daily' ? 'รายวัน' : 'รายสัปดาห์'})
+              กราฟเปรียบเทียบยอดฝากเงิน (
+              {chartMode === 'daily'
+                ? 'รายวัน'
+                : chartMode === 'weekly'
+                ? 'รายสัปดาห์'
+                : 'รายเดือน'}
+              )
             </h3>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 onClick={() => setChartMode('daily')}
@@ -550,7 +673,7 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600'
                 }`}
               >
-                เปรียบเทียบรายวัน
+                รายวัน
               </button>
               <button
                 type="button"
@@ -561,21 +684,43 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600'
                 }`}
               >
-                เปรียบเทียบรายสัปดาห์
+                รายสัปดาห์
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMode('monthly')}
+                className={`px-3 py-1 rounded-full font-black text-[11px] cursor-pointer ${
+                  chartMode === 'monthly'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600'
+                }`}
+              >
+                รายเดือน
               </button>
             </div>
           </div>
 
           <div className="w-full h-[250px]">
-            {d && (chartMode === 'daily' ? d.dailySeries.length > 0 : d.weeklySeries.length > 0) ? (
+            {d &&
+            (chartMode === 'daily'
+              ? d.dailySeries.length > 0
+              : chartMode === 'weekly'
+              ? d.weeklySeries.length > 0
+              : (d.monthlySeries?.length ?? 0) > 0) ? (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={chartMode === 'daily' ? d.dailySeries : d.weeklySeries}
+                  data={
+                    chartMode === 'daily'
+                      ? d.dailySeries
+                      : chartMode === 'weekly'
+                      ? d.weeklySeries
+                      : d.monthlySeries || []
+                  }
                   margin={{ top: 10, right: 12, left: 0, bottom: 8 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                   <XAxis
-                    dataKey={chartMode === 'daily' ? 'label' : 'week'}
+                    dataKey={chartMode === 'weekly' ? 'week' : 'label'}
                     tick={{ fontSize: 10.5, fontWeight: 700, fill: '#475569' }}
                   />
                   <YAxis tick={{ fontSize: 10.5, fill: '#64748b' }} />
@@ -584,7 +729,12 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
                     contentStyle={{ borderRadius: 12, fontSize: 12, fontWeight: 700 }}
                   />
                   <Bar dataKey="amount" radius={[8, 8, 0, 0]}>
-                    {(chartMode === 'daily' ? d.dailySeries : d.weeklySeries).map((_, i) => (
+                    {(chartMode === 'daily'
+                      ? d.dailySeries
+                      : chartMode === 'weekly'
+                      ? d.weeklySeries
+                      : d.monthlySeries || []
+                    ).map((_, i) => (
                       <Cell key={i} fill={BAR_COLORS[i % BAR_COLORS.length]} />
                     ))}
                   </Bar>
@@ -639,6 +789,8 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };

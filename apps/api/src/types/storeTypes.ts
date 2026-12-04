@@ -811,6 +811,8 @@ export interface PlatformDatabase {
   dailyMilkLogs?: DailyMilkLogEntity[];
   monthlyGrowthRecords?: MonthlyGrowthRecordEntity[];
   studentSavingEntries?: StudentSavingEntryEntity[];
+  classHomeroomAssignments?: ClassHomeroomAssignmentEntity[];
+  savingsP4AuthenticSynced?: boolean;
   assetRegistryItems?: AssetRegistryItemEntity[];
   assetTypes?: AssetTypeEntity[];
   assetLocations?: AssetLocationEntity[];
@@ -893,6 +895,21 @@ export interface IotTelemetryPointEntity {
   temperatureC: number;
   lightLux: number;
   valveStatus: 'ON' | 'OFF';
+}
+
+export interface ClassHomeroomTeacherEntry {
+  id: string;
+  fullName: string;
+  position: string;
+  isPrimary: boolean;
+  userId?: string;
+}
+
+export interface ClassHomeroomAssignmentEntity {
+  grade_level: string;
+  room_number: string;
+  teachers: ClassHomeroomTeacherEntry[];
+  updated_at: string;
 }
 
 export interface IotWateringLogEntity {
