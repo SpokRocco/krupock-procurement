@@ -819,6 +819,90 @@ export interface PlatformDatabase {
   assetInspectionLogs?: AssetInspectionLogEntity[];
   assetReportSnapshots?: AssetReportSnapshotEntity[];
   assetIntegrationConfig?: AssetIntegrationConfigEntity;
+  iotFarmProjects?: IotFarmProjectEntity[];
+  iotTelemetryPoints?: IotTelemetryPointEntity[];
+  iotWateringLogs?: IotWateringLogEntity[];
   generalTasks: GeneralTaskEntity[];
   auditLogs: AuditLogEntity[];
+}
+
+export interface IotFarmFaceplateConfig {
+  appTitle: string;
+  subtitle: string;
+  themeColor: 'emerald' | 'sky' | 'amber' | 'violet' | 'rose';
+  cropEmoji: string;
+  buttonLabelOn: string;
+  buttonLabelOff: string;
+  showSoilGauge: boolean;
+  showTempLight: boolean;
+  showQuickTimers: boolean;
+  showAutoToggle: boolean;
+  requirePin: boolean;
+  pinCode: string;
+}
+
+export interface IotFarmScheduleItem {
+  id: string;
+  label: string;
+  time: string;
+  durationSec: number;
+  enabled: boolean;
+}
+
+export interface IotFarmProjectEntity {
+  id: string;
+  shareCode: string;
+  deviceKey: string;
+  projectName: string;
+  cropType: string;
+  gradeLevel: string;
+  studentTeam: string;
+  advisorName: string;
+  boardModel: string;
+  valvePin: 'OUT1' | 'OUT2' | 'USB';
+  protocolMode: 'HTTP_POLLING_WEBHOOK' | 'MQTT_NETPIE_HIVEMQ' | 'HYBRID';
+  mqttBrokerUrl: string;
+  mqttTopic: string;
+  valveStatus: 'ON' | 'OFF';
+  controlMode: 'AUTO' | 'MANUAL';
+  autoMoistureMin: number;
+  autoMoistureMax: number;
+  defaultDurationSec: number;
+  valveExpiresAt: string | null;
+  schedules: IotFarmScheduleItem[];
+  latestTelemetry: {
+    soilMoisture: number;
+    temperatureC: number;
+    lightLux: number;
+    waterFlowLitersToday: number;
+    wifiRssi: number;
+    boardOnline: boolean;
+    lastSeenAt: string;
+  };
+  faceplate: IotFarmFaceplateConfig;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IotTelemetryPointEntity {
+  id: string;
+  projectId: string;
+  recordedAt: string;
+  timeLabel: string;
+  soilMoisture: number;
+  temperatureC: number;
+  lightLux: number;
+  valveStatus: 'ON' | 'OFF';
+}
+
+export interface IotWateringLogEntity {
+  id: string;
+  projectId: string;
+  action: 'VALVE_ON' | 'VALVE_OFF' | 'AUTO_TRIGGER' | 'WEBHOOK_SYNC';
+  source: 'WEB_DASHBOARD' | 'MOBILE_QR_APP' | 'KIDBRIGHT_AUTO' | 'WEBHOOK_API';
+  actorName: string;
+  durationSec: number;
+  soilMoistureAtTime: number;
+  notes: string;
+  createdAt: string;
 }

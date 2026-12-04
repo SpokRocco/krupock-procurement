@@ -16,6 +16,7 @@ import { ensureCurriculumReportDefaults } from './curriculumReportDefaults.js';
 import { ensureHealthMilkDefaults } from './healthMilkDefaults.js';
 import { ensureSavingsDefaults } from './savingsDefaults.js';
 import { ensureAssetRegistryDefaults } from './assetRegistryDefaults.js';
+import { ensureIotFarmDefaults } from './iotFarmDefaults.js';
 import {
   isTursoConfigured,
   loadDbFromTurso,
@@ -834,6 +835,7 @@ export async function hydrateStoreFromTursoIfNeeded(): Promise<void> {
       ensureHealthMilkDefaults(remote);
       ensureSavingsDefaults(remote);
       ensureAssetRegistryDefaults(remote);
+      ensureIotFarmDefaults(remote);
       cachedDb = remote;
       lastTursoSyncAt = Date.now();
       return;
@@ -875,6 +877,7 @@ export function getDb(): PlatformDatabase {
     ensureHealthMilkDefaults(cachedDb);
     ensureSavingsDefaults(cachedDb);
     ensureAssetRegistryDefaults(cachedDb);
+    ensureIotFarmDefaults(cachedDb);
     return cachedDb;
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -889,6 +892,7 @@ export function getDb(): PlatformDatabase {
     ensureHealthMilkDefaults(cachedDb);
     ensureSavingsDefaults(cachedDb);
     ensureAssetRegistryDefaults(cachedDb);
+    ensureIotFarmDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }
@@ -904,6 +908,7 @@ export function getDb(): PlatformDatabase {
     ensureHealthMilkDefaults(cachedDb);
     ensureSavingsDefaults(cachedDb);
     ensureAssetRegistryDefaults(cachedDb);
+    ensureIotFarmDefaults(cachedDb);
     return cachedDb;
   } catch {
     cachedDb = createInitialDb();
@@ -916,6 +921,7 @@ export function getDb(): PlatformDatabase {
     ensureHealthMilkDefaults(cachedDb);
     ensureSavingsDefaults(cachedDb);
     ensureAssetRegistryDefaults(cachedDb);
+    ensureIotFarmDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }

@@ -24,6 +24,7 @@ import { curriculumAndReportRouter } from './routes/curriculumAndReportRoutes.js
 import { healthMilkRouter } from './routes/healthMilkRoutes.js';
 import { savingsRouter } from './routes/savingsRoutes.js';
 import { assetRegistryRouter } from './routes/assetRegistryRoutes.js';
+import { iotFarmRouter } from './routes/iotFarmRoutes.js';
 
 const app = express();
 const port = Number(process.env.API_PORT || 4000);
@@ -88,6 +89,7 @@ app.use('/api/school-academic', curriculumAndReportRouter);
 app.use('/api/school-health', healthMilkRouter);
 app.use('/api/school-savings', savingsRouter);
 app.use('/api/assets-registry', assetRegistryRouter);
+app.use('/api/iot-farm', iotFarmRouter);
 app.use('/api/procurement', procurementEgpRouter);
 app.use('/api', dashboardAndMenuRouter);
 app.use('/api', pillarRouter);

@@ -4,6 +4,7 @@ import {
   Calculator,
   CheckCircle2,
   Database,
+  Download,
   ExternalLink,
   FileText,
   History,
@@ -15,6 +16,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Upload,
   Wrench,
   X,
 } from 'lucide-react';
@@ -115,7 +117,14 @@ export const AssetRegistryHub: React.FC = () => {
     specifications: '',
     sellerName: '',
     acquisitionMethod: 'ตกลงราคา',
+    assetImageUrl: '',
   });
+
+  // Native DB Management state (100% KRUPOCK.COM)
+  const [newTypeName, setNewTypeName] = useState('');
+  const [newLocationName, setNewLocationName] = useState('');
+  const [newLocationDesc, setNewLocationDesc] = useState('');
+  const [showLegacyArchive, setShowLegacyArchive] = useState(false);
 
   // Depreciation state
   const [depAssetId, setDepAssetId] = useState('');
@@ -246,6 +255,68 @@ export const AssetRegistryHub: React.FC = () => {
     onError: (e) => showToast(e instanceof Error ? e.message : 'บันทึกรีพอร์ตไม่สำเร็จ'),
   });
 
+  const addTypeMutation = useMutation({
+    mutationFn: () =>
+      apiRequest('/assets-registry/types', {
+        method: 'POST',
+        body: JSON.stringify({ name: newTypeName }),
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['asset-registry-all'] });
+      setNewTypeName('');
+      showToast('เพิ่มประเภทครุภัณฑ์ลงฐานข้อมูล KRUPOCK.COM เรียบร้อย');
+    },
+  });
+
+  const addLocationMutation = useMutation({
+    mutationFn: () =>
+      apiRequest('/assets-registry/locations', {
+        method: 'POST',
+        body: JSON.stringify({ name: newLocationName, description: newLocationDesc }),
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['asset-registry-all'] });
+      setNewLocationName('');
+      setNewLocationDesc('');
+      showToast('เพิ่มสถานที่/อาคารเรียนลงฐานข้อมูล KRUPOCK.COM เรียบร้อย');
+    },
+  });
+
+  const handleExportNativeBackup = async () => {
+    try {
+      const backup = await apiRequest<Record<string, unknown>>('/assets-registry/export-backup');
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `KRUPOCK_Asset_DB_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('ดาวน์โหลดไฟล์สำรองฐานข้อมูล KRUPOCK.COM (.json) เรียบร้อย!');
+    } catch {
+      showToast('สำรองฐานข้อมูลไม่สำเร็จ');
+    }
+  };
+
+  const handleImportNativeBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      await apiRequest('/assets-registry/import-backup', {
+        method: 'POST',
+        body: JSON.stringify(parsed),
+      });
+      await qc.invalidateQueries({ queryKey: ['asset-registry-all'] });
+      showToast('นำเข้า/กู้คืนฐานข้อมูลครุภัณฑ์เข้า KRUPOCK.COM สำเร็จ 100%!');
+    } catch {
+      showToast('ไฟล์สำรองไม่ถูกต้อง กรุณาเลือกไฟล์ .json ที่ส่งออกจากระบบ');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const d = registryQuery.data;
 
   const filteredItems = useMemo(() => {
@@ -319,7 +390,7 @@ export const AssetRegistryHub: React.FC = () => {
           <div className="space-y-1 max-w-2xl">
             <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/20 text-[11px] font-extrabold">
               <Sparkles className="w-3.5 h-3.5 text-amber-200" />
-              ผสานฐานข้อมูลทะเบียนครุภัณฑ์เดิม (Google Apps Script) + ระบบฐานข้อมูลรีพอร์ต A4 แนวตั้ง (TH Sarabun 16/18pt)
+              ฐานข้อมูล KRUPOCK.COM 100% (โอนย้ายสมบูรณ์จากระบบเดิมแล้ว · ทำงานอิสระเต็มรูปแบบ + รีพอร์ต A4 แนวตั้ง TH Sarabun 16/18pt)
             </span>
             <h2 className="text-lg sm:text-xl font-black flex items-center gap-2">
               <Package className="w-5 h-5 text-amber-300" />
@@ -359,7 +430,7 @@ export const AssetRegistryHub: React.FC = () => {
             { id: 'depreciation' as const, icon: Calculator, label: 'คำนวณค่าเสื่อมราคา & ทะเบียนคุมรายชิ้น' },
             { id: 'repairs' as const, icon: Wrench, label: `แจ้งซ่อม & ตรวจสอบประจำปี (${d?.inspections.length ?? 0})` },
             { id: 'reports_db' as const, icon: Database, label: `ฐานข้อมูลรีพอร์ต A4 แนวตั้ง (${d?.reportSnapshots.length ?? 0})` },
-            { id: 'gas_link' as const, icon: Link2, label: 'ลิงก์ Google Apps Script / Sheets เดิม' },
+            { id: 'gas_link' as const, icon: Database, label: 'จัดการฐานข้อมูล KRUPOCK.COM 100%' },
           ].map((t) => {
             const Icon = t.icon;
             const active = subTab === t.id;
@@ -774,43 +845,153 @@ export const AssetRegistryHub: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 5: ORIGINAL GOOGLE APPS SCRIPT / SHEETS LINK */}
-      {subTab === 'gas_link' && d?.integrationConfig && (
-        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
-          <h3 className="text-sm font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-            <Link2 className="w-4 h-4" />
-            การเชื่อมต่อและอ้างอิงฐานข้อมูล Google Apps Script / Google Sheets เดิม
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-              <div className="text-slate-500 font-bold">Google Spreadsheet ID</div>
-              <div className="font-mono font-black mt-0.5 break-all">
-                {d.integrationConfig.googleSpreadsheetId}
-              </div>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-              <div className="text-slate-500 font-bold">Google Drive Images Folder ID</div>
-              <div className="font-mono font-black mt-0.5 break-all">
-                {d.integrationConfig.driveFolderId}
-              </div>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 md:col-span-2 flex flex-wrap items-center justify-between gap-2">
+      {/* TAB 5: 100% NATIVE KRUPOCK.COM DATABASE MANAGEMENT */}
+      {subTab === 'gas_link' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 p-5 space-y-3 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-slate-500 font-bold">Google Apps Script Web App URL เดิม</div>
-                <div className="font-mono text-[11px] break-all mt-0.5">
-                  {d.integrationConfig.appsScriptWebAppUrl}
-                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-black">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> 100% NATIVE KRUPOCK.COM DATABASE
+                </span>
+                <h3 className="text-base font-black text-emerald-900 dark:text-emerald-200 mt-1">
+                  โอนย้ายข้อมูลทั้งหมดเข้าสู่ฐานข้อมูล KRUPOCK.COM แบบ 100% แล้ว
+                </h3>
+                <p className="text-xs text-emerald-800/80 dark:text-emerald-300/80">
+                  ระบบทำงานอิสระบนฐานข้อมูลของ KRUPOCK.COM เต็มรูปแบบ (ไม่ต้องพึ่งพา Google Apps Script หรือ Google Sheets ภายนอกอีกต่อไป)
+                </p>
               </div>
-              <a
-                href={d.integrationConfig.appsScriptWebAppUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black inline-flex items-center gap-1.5 shrink-0"
-              >
-                <ExternalLink className="w-3.5 h-3.5" /> เปิดระบบ Apps Script เดิม
-              </a>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportNativeBackup}
+                  className="px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+                >
+                  <Download className="w-3.5 h-3.5" /> สำรองฐานข้อมูล (.JSON)
+                </button>
+                <label className="px-4 py-2 rounded-full bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 font-black inline-flex items-center gap-1.5 cursor-pointer hover:bg-emerald-50">
+                  <Upload className="w-3.5 h-3.5" /> นำเข้า / กู้คืน (.JSON)
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={handleImportNativeBackup}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 pt-1">
+              {[
+                { label: 'ครุภัณฑ์ใน DB', value: `${d?.items.length ?? 0} รายการ` },
+                { label: 'ประเภท สพฐ.', value: `${d?.assetTypes.length ?? 0} ประเภท` },
+                { label: 'สถานที่/อาคาร', value: `${d?.locations.length ?? 0} แห่ง` },
+                { label: 'รอบตรวจสอบ', value: `${d?.inspectionPeriods.length ?? 0} ปีงบฯ` },
+                { label: 'แจ้งซ่อม/ตรวจนับ', value: `${(d?.repairRequests.length ?? 0) + (d?.inspections.length ?? 0)} รายการ` },
+                { label: 'รีพอร์ต A4 ใน DB', value: `${d?.reportSnapshots.length ?? 0} ฉบับ` },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="rounded-xl bg-white/90 dark:bg-slate-900/90 border border-emerald-200/80 dark:border-emerald-800/60 p-2.5 text-center"
+                >
+                  <div className="text-[10px] text-slate-500 font-bold">{stat.label}</div>
+                  <div className="text-sm font-black text-emerald-700 dark:text-emerald-300 mt-0.5">
+                    {stat.value}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Manage Asset Types directly in KRUPOCK.COM DB */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+              <h4 className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Database className="w-4 h-4 text-indigo-600" /> จัดการประเภทครุภัณฑ์ในฐานข้อมูล ({d?.assetTypes.length ?? 0})
+              </h4>
+              <div className="flex gap-2">
+                <input
+                  value={newTypeName}
+                  onChange={(e) => setNewTypeName(e.target.value)}
+                  placeholder="เพิ่มประเภทครุภัณฑ์ใหม่..."
+                  className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5"
+                />
+                <button
+                  type="button"
+                  disabled={!newTypeName.trim() || addTypeMutation.isPending}
+                  onClick={() => addTypeMutation.mutate()}
+                  className="px-4 py-1.5 rounded-xl bg-indigo-600 text-white font-black disabled:opacity-50 cursor-pointer"
+                >
+                  + เพิ่ม
+                </button>
+              </div>
+              <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-[11px]">
+                {(d?.assetTypes || []).map((t) => (
+                  <div key={t.id} className="py-1.5 flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{t.name}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Manage Locations directly in KRUPOCK.COM DB */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+              <h4 className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Database className="w-4 h-4 text-teal-600" /> จัดการสถานที่/อาคารเรียนในฐานข้อมูล ({d?.locations.length ?? 0})
+              </h4>
+              <div className="flex gap-2">
+                <input
+                  value={newLocationName}
+                  onChange={(e) => setNewLocationName(e.target.value)}
+                  placeholder="ชื่อห้อง/อาคาร..."
+                  className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5"
+                />
+                <button
+                  type="button"
+                  disabled={!newLocationName.trim() || addLocationMutation.isPending}
+                  onClick={() => addLocationMutation.mutate()}
+                  className="px-4 py-1.5 rounded-xl bg-teal-600 text-white font-black disabled:opacity-50 cursor-pointer"
+                >
+                  + เพิ่ม
+                </button>
+              </div>
+              <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-[11px]">
+                {(d?.locations || []).map((l) => (
+                  <div key={l.id} className="py-1.5 flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{l.name}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Optional Collapsed Historical Reference */}
+          {d?.integrationConfig && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-4">
+              <button
+                type="button"
+                onClick={() => setShowLegacyArchive((v) => !v)}
+                className="w-full flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-400 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5" /> ประวัติอ้างอิงแหล่งข้อมูลเดิมก่อนโอนย้าย (ปิดการพึ่งพาระบบภายนอกแล้ว)
+                </span>
+                <span>{showLegacyArchive ? 'ซ่อน ▲' : 'ดูข้อมูลอ้างอิงเดิม ▼'}</span>
+              </button>
+              {showLegacyArchive && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] mt-3">
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <div className="text-slate-400 font-bold">Original Spreadsheet ID (Archived)</div>
+                    <div className="font-mono break-all">{d.integrationConfig.googleSpreadsheetId}</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <div className="text-slate-400 font-bold">Original Drive Folder ID (Archived)</div>
+                    <div className="font-mono break-all">{d.integrationConfig.driveFolderId}</div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -900,6 +1081,32 @@ export const AssetRegistryHub: React.FC = () => {
                   onChange={(e) => setNewAsset({ ...newAsset, assetCustodian: e.target.value })}
                   className="w-full rounded-xl border border-slate-300 px-3 py-1.5"
                 />
+              </label>
+              <label className="space-y-1 col-span-2">
+                <span className="font-bold">อัปโหลดรูปภาพครุภัณฑ์ (เก็บในฐานข้อมูล KRUPOCK.COM โดยตรง)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === 'string') {
+                        setNewAsset((prev) => ({ ...prev, assetImageUrl: reader.result as string }));
+                      }
+                    };
+                    reader.readAsDataURL(f);
+                  }}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-[11px]"
+                />
+                {newAsset.assetImageUrl && (
+                  <img
+                    src={newAsset.assetImageUrl}
+                    alt="preview"
+                    className="h-20 rounded-xl border border-slate-200 object-cover mt-1"
+                  />
+                )}
               </label>
             </div>
             <div className="flex justify-end gap-2 pt-2">

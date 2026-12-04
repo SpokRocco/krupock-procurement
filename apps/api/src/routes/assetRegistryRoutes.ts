@@ -506,3 +506,95 @@ assetRegistryRouter.delete(
     res.json({ ok: true, deletedId: req.params.id });
   }
 );
+
+// ============================================================================
+// 6. 100% NATIVE KRUPOCK.COM DB MANAGEMENT (TYPES, LOCATIONS, PERIODS, BACKUP)
+// ============================================================================
+assetRegistryRouter.post('/types', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) {
+    res.status(400).json({ ok: false, error: 'กรุณาระบุชื่อประเภทครุภัณฑ์' });
+    return;
+  }
+  const db = getDb();
+  const next = { id: `atype-${Date.now().toString(36)}`, name };
+  db.assetTypes = [...(db.assetTypes || []), next];
+  saveDb(db);
+  res.status(201).json({ ok: true, item: next });
+});
+
+assetRegistryRouter.delete('/types/:id', authenticateJwt, (req, res) => {
+  const db = getDb();
+  db.assetTypes = (db.assetTypes || []).filter((t) => t.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true, deletedId: req.params.id });
+});
+
+assetRegistryRouter.post('/locations', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) {
+    res.status(400).json({ ok: false, error: 'กรุณาระบุชื่อสถานที่/อาคารเรียน' });
+    return;
+  }
+  const db = getDb();
+  const next = {
+    id: `aloc-${Date.now().toString(36)}`,
+    name,
+    description: String(req.body?.description || '').trim(),
+  };
+  db.assetLocations = [...(db.assetLocations || []), next];
+  saveDb(db);
+  res.status(201).json({ ok: true, item: next });
+});
+
+assetRegistryRouter.delete('/locations/:id', authenticateJwt, (req, res) => {
+  const db = getDb();
+  db.assetLocations = (db.assetLocations || []).filter((l) => l.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true, deletedId: req.params.id });
+});
+
+assetRegistryRouter.get('/export-backup', authenticateJwt, (_req, res) => {
+  const db = getDb();
+  res.json({
+    ok: true,
+    exportedAt: new Date().toISOString(),
+    source: 'KRUPOCK.COM 100% Native Asset Database',
+    data: {
+      items: db.assetRegistryItems || [],
+      assetTypes: db.assetTypes || [],
+      locations: db.assetLocations || [],
+      repairRequests: db.assetRepairRequests || [],
+      inspectionPeriods: db.assetInspectionPeriods || [],
+      inspections: db.assetInspectionLogs || [],
+      reportSnapshots: db.assetReportSnapshots || [],
+    },
+  });
+});
+
+assetRegistryRouter.post('/import-backup', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  const payload = req.body?.data || req.body;
+  if (!payload || !Array.isArray(payload.items)) {
+    res.status(400).json({ ok: false, error: 'ไฟล์สำรองไม่ถูกต้อง (ไม่พบรายการ items)' });
+    return;
+  }
+  const db = getDb();
+  db.assetRegistryItems = payload.items;
+  if (Array.isArray(payload.assetTypes)) db.assetTypes = payload.assetTypes;
+  if (Array.isArray(payload.locations)) db.assetLocations = payload.locations;
+  if (Array.isArray(payload.repairRequests)) db.assetRepairRequests = payload.repairRequests;
+  if (Array.isArray(payload.inspectionPeriods)) db.assetInspectionPeriods = payload.inspectionPeriods;
+  if (Array.isArray(payload.inspections)) db.assetInspectionLogs = payload.inspections;
+  if (Array.isArray(payload.reportSnapshots)) db.assetReportSnapshots = payload.reportSnapshots;
+  saveDb(db);
+
+  logAudit(
+    req.authUser!,
+    'UPDATE',
+    'ASSET_REGISTRY',
+    'AssetBackupRestore',
+    `นำเข้า/กู้คืนฐานข้อมูลครุภัณฑ์ KRUPOCK.COM (${payload.items.length} รายการ)`,
+    'native-db'
+  );
+  res.json({ ok: true, importedItems: payload.items.length });
+});

@@ -16,6 +16,8 @@ import { ClassroomHealthMilkPage } from './pages/ClassroomHealthMilkPage';
 import { ClassroomSavingsPage } from './pages/ClassroomSavingsPage';
 import { PublicSharedPp5Page } from './pages/PublicSharedPp5Page';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
+import { InnovationIotFarmPage } from './pages/InnovationIotFarmPage';
+import { PublicIotMobileAppPage } from './pages/PublicIotMobileAppPage';
 import { LycheeStudioPage } from './pages/LycheeStudioPage';
 import { ProcurementAssetPage } from './pages/ProcurementAssetPage';
 import { GeneralSonyTfpPage } from './pages/GeneralSonyTfpPage';
@@ -57,6 +59,12 @@ function MainRouter() {
       ? (rawMode as Pp5ExportMode)
       : 'FULL_PP5';
     return <PublicSharedPp5Page token={shareToken} initialMode={initialMode} />;
+  }
+
+  // Public Mobile QR Remote App for KidBright IoT Smart Farm (/iot-remote/:shareCode)
+  if (routePathOnly.startsWith('/iot-remote/')) {
+    const shareCode = routePathOnly.replace('/iot-remote/', '').replace(/\/$/, '');
+    return <PublicIotMobileAppPage shareCode={shareCode} />;
   }
 
   if (publicShowcaseOpen && !user) {
@@ -158,6 +166,9 @@ function MainRouter() {
     }
     if (basePath === '/showcase') {
       return <InnovationShowcasePage showcaseMode />;
+    }
+    if (basePath.startsWith('/innovation/iot-farm')) {
+      return <InnovationIotFarmPage />;
     }
     if (basePath.startsWith('/innovation/lychee')) {
       return <LycheeStudioPage />;
