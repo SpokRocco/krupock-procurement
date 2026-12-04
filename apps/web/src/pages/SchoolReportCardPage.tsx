@@ -24,6 +24,8 @@ import {
   SchoolStudentReportCardDto,
 } from '../lib/apiClient';
 import { generateA4PdfFromIframe, triggerBlobDownload } from '../lib/pdfGenerator';
+import { useAuth } from '../context/AuthContext';
+import { HomeroomSetupBar, LEVEL_GROUP_LABEL } from '../components/classroom/HomeroomSetupBar';
 
 interface SchoolReportCardPageProps {
   onNavigate?: (route: string) => void;
@@ -48,10 +50,62 @@ function scoreToGrade(score: number | null | undefined): number | null {
 
 export const SchoolReportCardPage: React.FC<SchoolReportCardPageProps> = ({ onNavigate }) => {
   const qc = useQueryClient();
-  const [gradeLevel, setGradeLevel] = useState('ม.1');
-  const [roomNumber, setRoomNumber] = useState('1');
+  const { user } = useAuth();
+  const [reportViewMode, setReportViewMode] = useState<'class_cards' | 'level_summary'>('class_cards');
+  const [gradeLevel, setGradeLevel] = useState(user?.homeroomGradeLevel || 'ม.1');
+  const [roomNumber, setRoomNumber] = useState(user?.homeroomRoomNumber || '1');
+  const [levelGroup, setLevelGroup] = useState(user?.homeroomLevelGroup || 'LOWER_SECONDARY');
   const [academicYear, setAcademicYear] = useState('2569');
   const [semester, setSemester] = useState('1');
+
+  useEffect(() => {
+    if (user?.homeroomGradeLevel && GRADE_LEVELS.includes(user.homeroomGradeLevel)) {
+      setGradeLevel(user.homeroomGradeLevel);
+    }
+    if (user?.homeroomRoomNumber) setRoomNumber(user.homeroomRoomNumber);
+    if (user?.homeroomLevelGroup) setLevelGroup(user.homeroomLevelGroup);
+  }, [user?.homeroomGradeLevel, user?.homeroomRoomNumber, user?.homeroomLevelGroup]);
+
+  const levelSummaryQuery = useQuery({
+    queryKey: ['school-reports-level-summary', levelGroup, academicYear, semester],
+    enabled: reportViewMode === 'level_summary',
+    queryFn: () =>
+      apiRequest<{
+        ok: boolean;
+        level_group: string;
+        level_label: string;
+        academic_year: string;
+        semester: string;
+        total_students: number;
+        classes: Array<{
+          grade_level: string;
+          student_count: number;
+          pp5_docs_count: number;
+          graded_students: number;
+          avg_gpa: number;
+          pass_pct: number;
+          students: Array<{
+            student_id: string;
+            student_number: number;
+            student_code: string;
+            full_name: string;
+            grade_level: string;
+            room_number: string;
+            scored_subjects: number;
+            total_subjects: number;
+            gpa_term1: number;
+            rtw_summary: string;
+            traits_summary: string;
+          }>;
+        }>;
+      }>(
+        `/school-academic/school-reports/level-summary?level_group=${encodeURIComponent(
+          levelGroup
+        )}&academic_year=${encodeURIComponent(academicYear)}&semester=${encodeURIComponent(
+          semester
+        )}`
+      ),
+  });
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [draftCard, setDraftCard] = useState<SchoolStudentReportCardDto | null>(null);
@@ -352,6 +406,157 @@ export const SchoolReportCardPage: React.FC<SchoolReportCardPageProps> = ({ onNa
         <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full bg-slate-900 text-white text-xs font-extrabold shadow-2xl flex items-center gap-2 animate-popup-spring">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           <span>{toast}</span>
+        </div>
+      )}
+
+      {/* Homeroom & Level-Group Assignment Bar */}
+      <HomeroomSetupBar
+        onApplied={(g, r, lvl) => {
+          if (GRADE_LEVELS.includes(g)) setGradeLevel(g);
+          setRoomNumber(r);
+          setLevelGroup(lvl);
+        }}
+        onToast={showToast}
+      />
+
+      {/* Mode Switcher: Per-Class Report Cards vs Level-Group Grade Submission */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setReportViewMode('class_cards')}
+          className={`px-4 py-2 rounded-full font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
+            reportViewMode === 'class_cards'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" /> รายงานผลรายชั้น / รายบุคคล (1 แผ่น A4)
+        </button>
+        <button
+          type="button"
+          onClick={() => setReportViewMode('level_summary')}
+          className={`px-4 py-2 rounded-full font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
+            reportViewMode === 'level_summary'
+              ? 'bg-gradient-to-r from-[#FF5200] to-rose-600 text-white shadow-sm'
+              : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+          }`}
+        >
+          <Award className="w-3.5 h-3.5" /> สรุปส่งเกรดทั้งช่วงชั้น (ปพ. ระดับช่วงชั้น)
+        </button>
+      </div>
+
+      {reportViewMode === 'level_summary' && (
+        <div className="space-y-4">
+          <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-black text-slate-800 dark:text-slate-100">เลือกช่วงชั้นส่งเกรด:</span>
+              <select
+                value={levelGroup}
+                onChange={(e) => setLevelGroup(e.target.value)}
+                className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-slate-950 px-3 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
+              >
+                {Object.entries(LEVEL_GROUP_LABEL).map(([k, lbl]) => (
+                  <option key={k} value={k}>
+                    {lbl}
+                  </option>
+                ))}
+              </select>
+              <span className="font-bold text-slate-500">
+                ภาคเรียนที่ {semester}/{academicYear} · นักเรียนทั้งช่วงชั้น{' '}
+                <b className="text-indigo-700">{levelSummaryQuery.data?.total_students ?? 0} คน</b>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" /> พิมพ์สรุปส่งเกรดทั้งช่วงชั้น (A4)
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(levelSummaryQuery.data?.classes || []).map((cls) => (
+              <div
+                key={cls.grade_level}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2 shadow-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-base font-black text-indigo-700 dark:text-indigo-300">
+                    ระดับชั้น {cls.grade_level}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (GRADE_LEVELS.includes(cls.grade_level)) setGradeLevel(cls.grade_level);
+                      setReportViewMode('class_cards');
+                    }}
+                    className="text-[11px] font-black text-orange-600 hover:underline cursor-pointer"
+                  >
+                    เปิด ปพ. รายชั้น →
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-950">
+                    <div className="text-slate-500">นักเรียนทั้งหมด</div>
+                    <div className="text-sm font-black">{cls.student_count} คน</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30">
+                    <div className="text-emerald-700">GPA เฉลี่ยชั้น</div>
+                    <div className="text-sm font-black text-emerald-800">{cls.avg_gpa.toFixed(2)}</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-sky-50 dark:bg-sky-950/30">
+                    <div className="text-sky-700">เล่ม ปพ.5 ในระบบ</div>
+                    <div className="text-sm font-black text-sky-800">{cls.pp5_docs_count} เล่ม</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/30">
+                    <div className="text-amber-800">ผ่านเกณฑ์ (GPA ≥ 1)</div>
+                    <div className="text-sm font-black text-amber-900">{cls.pass_pct}%</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-[24px] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs overflow-x-auto">
+            <h3 className="text-sm font-black text-slate-900 dark:text-white mb-2">
+              บัญชีสรุปส่งเกรดรายบุคคลทั้งช่วงชั้น — {levelSummaryQuery.data?.level_label || LEVEL_GROUP_LABEL[levelGroup]}
+            </h3>
+            <table className="w-full min-w-[680px] text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 text-[11px]">
+                  <th className="py-2 px-2">ชั้น/ห้อง</th>
+                  <th className="py-2 px-2 text-center">เลขที่</th>
+                  <th className="py-2 px-2">ชื่อ-สกุล</th>
+                  <th className="py-2 px-2 text-center">วิชาที่มีคะแนน</th>
+                  <th className="py-2 px-2 text-center">เกรดเฉลี่ย (GPA)</th>
+                  <th className="py-2 px-2 text-center">อ่านคิดวิเคราะห์</th>
+                  <th className="py-2 px-2 text-center">คุณลักษณะฯ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {(levelSummaryQuery.data?.classes || []).flatMap((cls) =>
+                  cls.students.map((stu) => (
+                    <tr key={stu.student_id}>
+                      <td className="py-2 px-2 font-black text-indigo-700">
+                        {stu.grade_level}/{stu.room_number}
+                      </td>
+                      <td className="py-2 px-2 text-center font-bold">{stu.student_number}</td>
+                      <td className="py-2 px-2 font-bold">{stu.full_name}</td>
+                      <td className="py-2 px-2 text-center font-mono">
+                        {stu.scored_subjects}/{stu.total_subjects || '-'}
+                      </td>
+                      <td className="py-2 px-2 text-center font-mono font-black text-emerald-700">
+                        {stu.gpa_term1.toFixed(2)}
+                      </td>
+                      <td className="py-2 px-2 text-center">{stu.rtw_summary}</td>
+                      <td className="py-2 px-2 text-center">{stu.traits_summary}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

@@ -99,8 +99,52 @@ function makeMasterStudent(
 }
 
 export function createDefaultMasterStudents(): SchoolMasterStudentEntity[] {
-  // Real Ban Hat Khet M.1/1 roster (matching ปพ.5 ว21201) + starter classes across extended school
+  // Complete extended-opportunity school roster across ALL 11 grades (อ.2 – ม.3)
   return [
+    // ปฐมวัย: อ.2/1 & อ.3/1
+    makeMasterStudent('ms-k2-01', 'อ.2', '1', 1, '3401', 'เด็กชายต้นกล้า น่านนคร'),
+    makeMasterStudent('ms-k2-02', 'อ.2', '1', 2, '3402', 'เด็กหญิงใบบัว หาดเค็ด'),
+    makeMasterStudent('ms-k2-03', 'อ.2', '1', 3, '3403', 'เด็กชายปุณณวิชญ์ ใจใส'),
+
+    makeMasterStudent('ms-k3-01', 'อ.3', '1', 1, '3301', 'เด็กหญิงแก้มใส สุขใจ'),
+    makeMasterStudent('ms-k3-02', 'อ.3', '1', 2, '3302', 'เด็กชายภูผา ดอยภูคา'),
+    makeMasterStudent('ms-k3-03', 'อ.3', '1', 3, '3303', 'เด็กหญิงน้ำหวาน ศรีน่าน'),
+
+    // ประถมศึกษาตอนต้น: ป.1/1 – ป.3/1
+    makeMasterStudent('ms-p1-01', 'ป.1', '1', 1, '3201', 'เด็กชายธนกฤต แสนสุข'),
+    makeMasterStudent('ms-p1-02', 'ป.1', '1', 2, '3202', 'เด็กหญิงปภาวรินท์ ชื่นใจ'),
+    makeMasterStudent('ms-p1-03', 'ป.1', '1', 3, '3203', 'เด็กชายก้องภพ พงษ์เพชร'),
+    makeMasterStudent('ms-p1-04', 'ป.1', '1', 4, '3204', 'เด็กหญิงนลินนิภา แก้วใส'),
+
+    makeMasterStudent('ms-p2-01', 'ป.2', '1', 1, '3101', 'เด็กชายพีรพัฒน์ วงศ์น่าน'),
+    makeMasterStudent('ms-p2-02', 'ป.2', '1', 2, '3102', 'เด็กหญิงศิริกัญญา ใจงาม'),
+    makeMasterStudent('ms-p2-03', 'ป.2', '1', 3, '3103', 'เด็กชายรัชชานนท์ คำดี'),
+    makeMasterStudent('ms-p2-04', 'ป.2', '1', 4, '3104', 'เด็กหญิงอัญชิสา บุญมา'),
+
+    makeMasterStudent('ms-p3-01', 'ป.3', '1', 1, '3001', 'เด็กชายวชิรวิทย์ ทองแท้'),
+    makeMasterStudent('ms-p3-02', 'ป.3', '1', 2, '3002', 'เด็กหญิงณัฐณิชา แสงจันทร์'),
+    makeMasterStudent('ms-p3-03', 'ป.3', '1', 3, '3003', 'เด็กชายจิรภัทร สุวรรณ'),
+    makeMasterStudent('ms-p3-04', 'ป.3', '1', 4, '3004', 'เด็กหญิงแพรวา มณีใส'),
+
+    // ประถมศึกษาตอนปลาย: ป.4/1 – ป.6/1
+    makeMasterStudent('ms-p4-01', 'ป.4', '1', 1, '2951', 'เด็กชายณัชพล รักเรียน'),
+    makeMasterStudent('ms-p4-02', 'ป.4', '1', 2, '2952', 'เด็กหญิงกัญญาภัค ดวงดี'),
+    makeMasterStudent('ms-p4-03', 'ป.4', '1', 3, '2953', 'เด็กชายสิรวิชญ์ ภูมิใจ'),
+    makeMasterStudent('ms-p4-04', 'ป.4', '1', 4, '2954', 'เด็กหญิงวริศรา สายธาร'),
+
+    makeMasterStudent('ms-p5-01', 'ป.5', '1', 1, '2901', 'เด็กชายพชรพล เมืองน่าน'),
+    makeMasterStudent('ms-p5-02', 'ป.5', '1', 2, '2902', 'เด็กหญิงพิชญาภา อินทร์คำ'),
+    makeMasterStudent('ms-p5-03', 'ป.5', '1', 3, '2903', 'เด็กชายธนวัฒน์ หาดสาร'),
+    makeMasterStudent('ms-p5-04', 'ป.5', '1', 4, '2904', 'เด็กหญิงชนากานต์ ปันใจ'),
+
+    // ป.6/1 sample class
+    makeMasterStudent('ms-p6-01', 'ป.6', '1', 1, '2801', 'เด็กชายกิตติภพ ใจดี'),
+    makeMasterStudent('ms-p6-02', 'ป.6', '1', 2, '2802', 'เด็กหญิงพิมพ์ชนก ศรีสุข'),
+    makeMasterStudent('ms-p6-03', 'ป.6', '1', 3, '2803', 'เด็กชายณัฐพล วงศ์คำ'),
+    makeMasterStudent('ms-p6-04', 'ป.6', '1', 4, '2804', 'เด็กหญิงปวีณา หาดเค็ด'),
+    makeMasterStudent('ms-p6-05', 'ป.6', '1', 5, '2805', 'เด็กชายภูริภัทร จันทร์แก้ว'),
+
+    // มัธยมศึกษาตอนต้น: ม.1/1 (รายชื่อจริงตรง ปพ.5 ว21201) – ม.3/1
     makeMasterStudent('ms-m1-01', 'ม.1', '1', 1, '2717', 'เด็กชายธนกร มาอินทร์'),
     makeMasterStudent('ms-m1-02', 'ม.1', '1', 2, '2718', 'เด็กชายวรวิช ใจเดช'),
     makeMasterStudent('ms-m1-03', 'ม.1', '1', 3, '2719', 'เด็กหญิงศรัญรัชย์ โรงคำ'),
@@ -111,13 +155,6 @@ export function createDefaultMasterStudents(): SchoolMasterStudentEntity[] {
     makeMasterStudent('ms-m1-08', 'ม.1', '1', 8, '2775', 'เด็กชายธนทัต อาทะ'),
     makeMasterStudent('ms-m1-09', 'ม.1', '1', 9, '2787', 'เด็กหญิงกัญญรัตน์ ดำจ่า'),
     makeMasterStudent('ms-m1-10', 'ม.1', '1', 10, '2789', 'เด็กหญิงมีนา ศาสตร์กระจ่าง'),
-
-    // ป.6/1 sample class
-    makeMasterStudent('ms-p6-01', 'ป.6', '1', 1, '2801', 'เด็กชายกิตติภพ ใจดี'),
-    makeMasterStudent('ms-p6-02', 'ป.6', '1', 2, '2802', 'เด็กหญิงพิมพ์ชนก ศรีสุข'),
-    makeMasterStudent('ms-p6-03', 'ป.6', '1', 3, '2803', 'เด็กชายณัฐพล วงศ์คำ'),
-    makeMasterStudent('ms-p6-04', 'ป.6', '1', 4, '2804', 'เด็กหญิงปวีณา หาดเค็ด'),
-    makeMasterStudent('ms-p6-05', 'ป.6', '1', 5, '2805', 'เด็กชายภูริภัทร จันทร์แก้ว'),
 
     // ม.2/1 sample class
     makeMasterStudent('ms-m2-01', 'ม.2', '1', 1, '2601', 'เด็กชายปฏิภาณ สายใจ'),
@@ -320,8 +357,16 @@ export function createDefaultAcademicSchoolConfig(
 }
 
 export function ensureTimetableRosterDefaults(db: PlatformDatabase): void {
+  const defaults = createDefaultMasterStudents();
   if (!Array.isArray(db.schoolMasterStudents) || db.schoolMasterStudents.length === 0) {
-    db.schoolMasterStudents = createDefaultMasterStudents();
+    db.schoolMasterStudents = defaults;
+  } else {
+    // Ensure every grade อ.2 – ม.3 has starter students without overwriting existing grades
+    const existingGrades = new Set(db.schoolMasterStudents.map((s) => s.grade_level));
+    const missing = defaults.filter((s) => !existingGrades.has(s.grade_level));
+    if (missing.length > 0) {
+      db.schoolMasterStudents = [...db.schoolMasterStudents, ...missing];
+    }
   }
   if (!Array.isArray(db.teacherTimetableSlots)) {
     db.teacherTimetableSlots = createDefaultTimetableSlots();

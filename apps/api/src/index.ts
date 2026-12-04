@@ -22,6 +22,7 @@ import { academicDocRouter } from './routes/academicDocRoutes.js';
 import { timetableRosterRouter } from './routes/timetableRosterRoutes.js';
 import { curriculumAndReportRouter } from './routes/curriculumAndReportRoutes.js';
 import { healthMilkRouter } from './routes/healthMilkRoutes.js';
+import { savingsRouter } from './routes/savingsRoutes.js';
 
 const app = express();
 const port = Number(process.env.API_PORT || 4000);
@@ -84,6 +85,7 @@ app.use('/api/academic-docs', academicDocRouter);
 app.use('/api/school-academic', timetableRosterRouter);
 app.use('/api/school-academic', curriculumAndReportRouter);
 app.use('/api/school-health', healthMilkRouter);
+app.use('/api/school-savings', savingsRouter);
 app.use('/api/procurement', procurementEgpRouter);
 app.use('/api', dashboardAndMenuRouter);
 app.use('/api', pillarRouter);

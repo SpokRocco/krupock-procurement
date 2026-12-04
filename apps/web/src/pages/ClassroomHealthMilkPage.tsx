@@ -28,6 +28,8 @@ import {
   Users,
 } from 'lucide-react';
 import { apiRequest } from '../lib/apiClient';
+import { useAuth } from '../context/AuthContext';
+import { HomeroomSetupBar, ThaiMonthYearPicker } from '../components/classroom/HomeroomSetupBar';
 
 type MilkIntakeStatus = 'DRANK_FULL' | 'DRANK_PARTIAL' | 'NOT_DRANK' | 'ABSENT';
 type HealthScope = 'class' | 'level' | 'school';
@@ -129,17 +131,6 @@ interface GrowthMonthResponse {
   }>;
 }
 
-const MONTH_OPTIONS = [
-  { key: '2569-12', label: 'ธันวาคม 2569' },
-  { key: '2569-11', label: 'พฤศจิกายน 2569' },
-  { key: '2569-10', label: 'ตุลาคม 2569' },
-  { key: '2569-09', label: 'กันยายน 2569' },
-  { key: '2569-08', label: 'สิงหาคม 2569' },
-  { key: '2569-07', label: 'กรกฎาคม 2569' },
-  { key: '2569-06', label: 'มิถุนายน 2569' },
-  { key: '2569-05', label: 'พฤษภาคม 2569' },
-];
-
 const MILK_STATUS_META: Record<
   MilkIntakeStatus,
   { label: string; activeCls: string; idleCls: string }
@@ -184,14 +175,28 @@ function hfaBadgeClass(status: string | null): string {
 
 export const ClassroomHealthMilkPage: React.FC = () => {
   const qc = useQueryClient();
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'spider' | 'milk' | 'growth'>('spider');
   const [toast, setToast] = useState('');
 
-  // Dashboard Scope State
+  // Dashboard Scope State (auto-syncs with teacher's homeroom assignment!)
   const [scope, setScope] = useState<HealthScope>('school');
-  const [selectedClassKey, setSelectedClassKey] = useState('ม.1__1');
-  const [selectedLevelGroup, setSelectedLevelGroup] = useState('LOWER_SECONDARY');
+  const [selectedClassKey, setSelectedClassKey] = useState(
+    `${user?.homeroomGradeLevel || 'ม.1'}__${user?.homeroomRoomNumber || '1'}`
+  );
+  const [selectedLevelGroup, setSelectedLevelGroup] = useState(
+    user?.homeroomLevelGroup || 'LOWER_SECONDARY'
+  );
   const [monthKey, setMonthKey] = useState('2569-12');
+
+  useEffect(() => {
+    if (user?.homeroomGradeLevel) {
+      setSelectedClassKey(`${user.homeroomGradeLevel}__${user.homeroomRoomNumber || '1'}`);
+    }
+    if (user?.homeroomLevelGroup) {
+      setSelectedLevelGroup(user.homeroomLevelGroup);
+    }
+  }, [user?.homeroomGradeLevel, user?.homeroomRoomNumber, user?.homeroomLevelGroup]);
 
   // Daily Milk Log State
   const [milkDate, setMilkDate] = useState(new Date().toISOString().slice(0, 10));
@@ -358,6 +363,15 @@ export const ClassroomHealthMilkPage: React.FC = () => {
         </div>
       )}
 
+      {/* Homeroom Teacher Assignment Bar */}
+      <HomeroomSetupBar
+        onApplied={(g, r, lvl) => {
+          setSelectedClassKey(`${g}__${r}`);
+          setSelectedLevelGroup(lvl);
+        }}
+        onToast={showToast}
+      />
+
       {/* Hero Banner */}
       <div className="rounded-[28px] bg-gradient-to-br from-emerald-600 via-teal-600 to-sky-700 text-white p-5 sm:p-6 shadow-lg space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -491,20 +505,11 @@ export const ClassroomHealthMilkPage: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-500">เดือนอ้างอิง:</span>
-              <select
-                value={monthKey}
-                onChange={(e) => setMonthKey(e.target.value)}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 font-black"
-              >
-                {MONTH_OPTIONS.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <ThaiMonthYearPicker
+              monthKey={monthKey}
+              onChange={setMonthKey}
+              label="เดือนอ้างอิง:"
+            />
           </div>
 
           {/* 4 KPI Cards */}
@@ -962,18 +967,11 @@ export const ClassroomHealthMilkPage: React.FC = () => {
         <div className="space-y-4">
           <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-bold text-slate-600 dark:text-slate-300">ประจำเดือน:</span>
-              <select
-                value={monthKey}
-                onChange={(e) => setMonthKey(e.target.value)}
-                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 font-black"
-              >
-                {MONTH_OPTIONS.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
+              <ThaiMonthYearPicker
+                monthKey={monthKey}
+                onChange={setMonthKey}
+                label="ประจำเดือน:"
+              />
 
               <select
                 value={selectedClassKey}

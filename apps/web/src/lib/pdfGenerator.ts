@@ -84,6 +84,7 @@ export async function generateA4PdfFromIframe(
         // Use clean system Thai sans with kerning/ligatures disabled in html2canvas so Canvas2D never overlaps Thai word boundaries
         const isSchoolCard = Boolean(clonedDoc.querySelector('.school-report-a4'));
         const isTimetableLandscape = Boolean(clonedDoc.querySelector('.timetable-a4-landscape'));
+        const isSavingsLandscape = Boolean(clonedDoc.querySelector('.savings-a4-landscape'));
         const fixStyle = clonedDoc.createElement('style');
         fixStyle.textContent = isSchoolCard
           ? `
@@ -141,6 +142,22 @@ export async function generateA4PdfFromIframe(
           .subj-room { font-size: 9pt !important; }
           .span-tag { font-size: 8.5pt !important; }
           table.sig-table td { font-size: 11pt !important; }
+        `
+          : isSavingsLandscape
+          ? `
+          html, body, .a4-page, table, th, td, div, span, p {
+            font-family: "Sukhumvit Set", "Thonburi", "Noto Sans Thai", -apple-system, sans-serif !important;
+            font-kerning: none !important;
+            font-variant-ligatures: none !important;
+          }
+          .a4-page { padding: 5mm 6mm 7mm 6mm !important; }
+          .hdr-title { font-size: 14pt !important; }
+          .hdr-sub { font-size: 11.5pt !important; }
+          .hdr-meta { font-size: 10.5pt !important; }
+          table.sav-grid th, table.sav-grid td { font-size: 8.5pt !important; padding: 2pt 1.5pt 4pt 1.5pt !important; line-height: 1.35 !important; vertical-align: middle !important; }
+          .day-th { font-size: 7.5pt !important; }
+          .day-td { font-size: 7.5pt !important; }
+          table.sig-table td { font-size: 10pt !important; }
         `
           : `
           html, body, .a4-page, table, th, td, div, span, p {

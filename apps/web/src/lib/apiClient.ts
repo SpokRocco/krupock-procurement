@@ -28,6 +28,10 @@ export interface AuthUser {
   academicStanding: string;
   role: RoleCode;
   assignedPillars: string[];
+  homeroomGradeLevel?: string;
+  homeroomRoomNumber?: string;
+  homeroomLevelGroup?: string;
+  homeroomConfigured?: boolean;
 }
 
 export interface SchoolSettingsDto {

@@ -39,6 +39,10 @@ export interface UserEntity {
   academicStanding: string;
   role: RoleCode;
   assignedPillars: string[];
+  homeroomGradeLevel?: string;
+  homeroomRoomNumber?: string;
+  homeroomLevelGroup?: string;
+  homeroomConfigured?: boolean;
   signatureUrl?: string;
   avatarUrl?: string;
   isActive: boolean;
@@ -641,6 +645,20 @@ export interface MonthlyGrowthRecordEntity {
   updated_at: string;
 }
 
+export interface StudentSavingEntryEntity {
+  id: string;
+  student_id: string;
+  grade_level: string;
+  room_number: string;
+  date: string; // Gregorian YYYY-MM-DD
+  month_key: string; // Buddhist YYYY-MM e.g. '2569-12'
+  amount: number; // + deposit, - withdraw
+  tx_type: 'DEPOSIT' | 'WITHDRAW';
+  note: string;
+  recorded_by: string | null;
+  updated_at: string;
+}
+
 export interface PlatformDatabase {
   settings: {
     brandName: string;
@@ -701,6 +719,7 @@ export interface PlatformDatabase {
   schoolReportDefaultHeaderFooter?: SchoolReportHeaderFooterConfig;
   dailyMilkLogs?: DailyMilkLogEntity[];
   monthlyGrowthRecords?: MonthlyGrowthRecordEntity[];
+  studentSavingEntries?: StudentSavingEntryEntity[];
   generalTasks: GeneralTaskEntity[];
   auditLogs: AuditLogEntity[];
 }

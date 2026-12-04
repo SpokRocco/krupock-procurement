@@ -1021,3 +1021,48 @@ timetableRosterRouter.put(
     });
   }
 );
+
+timetableRosterRouter.put(
+  '/my-homeroom',
+  authenticateJwt,
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const me = db.users.find((u) => u.id === req.authUser!.id);
+    if (!me) {
+      res.status(404).json({ ok: false, error: 'ไม่พบข้อมูลผู้ใช้' });
+      return;
+    }
+    const grade = String(req.body?.homeroomGradeLevel || 'ม.1').trim();
+    const room = String(req.body?.homeroomRoomNumber || '1').trim() || '1';
+    let levelGroup = String(req.body?.homeroomLevelGroup || '').trim();
+    if (!levelGroup) {
+      if (grade === 'อ.2' || grade === 'อ.3') levelGroup = 'EARLY_CHILDHOOD';
+      else if (['ป.1', 'ป.2', 'ป.3'].includes(grade)) levelGroup = 'LOWER_PRIMARY';
+      else if (['ป.4', 'ป.5', 'ป.6'].includes(grade)) levelGroup = 'UPPER_PRIMARY';
+      else levelGroup = 'LOWER_SECONDARY';
+    }
+    me.homeroomGradeLevel = grade;
+    me.homeroomRoomNumber = room;
+    me.homeroomLevelGroup = levelGroup;
+    me.homeroomConfigured = true;
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'CLASSROOM',
+      'TeacherHomeroomConfig',
+      `ตั้งค่าชั้นประจำชั้นที่รับผิดชอบ: ชั้น ${grade}/${room} (${levelGroup})`
+    );
+
+    res.json({
+      ok: true,
+      homeroom: {
+        homeroomGradeLevel: me.homeroomGradeLevel,
+        homeroomRoomNumber: me.homeroomRoomNumber,
+        homeroomLevelGroup: me.homeroomLevelGroup,
+        homeroomConfigured: true,
+      },
+    });
+  }
+);

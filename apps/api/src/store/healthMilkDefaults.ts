@@ -170,33 +170,38 @@ export function ensureHealthMilkDefaults(db: PlatformDatabase): boolean {
 
   const activeStudents = (db.schoolMasterStudents || []).filter((s) => s.status === 'ACTIVE');
 
-  // 2. Seed realistic Monthly Growth Records (2 months: 2569-11 & 2569-12) if empty
-  if (!db.monthlyGrowthRecords || db.monthlyGrowthRecords.length === 0) {
-    const records: MonthlyGrowthRecordEntity[] = [];
-    const offsets: Array<{ dw: number; dh: number }> = [
-      { dw: 0.5, dh: 1.5 }, // สมส่วน สูงตามเกณฑ์
-      { dw: 1.2, dh: 3.0 }, // สมส่วน สูงตามเกณฑ์
-      { dw: -1.5, dh: 0.5 }, // สมส่วน
-      { dw: 9.5, dh: 2.0 }, // ท้วม/เริ่มอ้วน
-      { dw: -7.5, dh: -6.5 }, // ค่อนข้างผอม/ค่อนข้างเตี้ย
-      { dw: 0.8, dh: 2.2 }, // สมส่วน
-      { dw: 15.0, dh: 1.0 }, // อ้วน
-      { dw: -0.6, dh: 4.5 }, // สมส่วน ค่อนข้างสูง
-      { dw: -9.0, dh: -10.5 }, // ผอม/เตี้ย (เฝ้าระวัง)
-      { dw: 2.0, dh: 2.5 }, // สมส่วน
-    ];
+  // 2. Seed realistic Monthly Growth Records (starting Nov 2569: 2569-11 & 2569-12) for any student missing them
+  if (!Array.isArray(db.monthlyGrowthRecords)) {
+    db.monthlyGrowthRecords = [];
+  }
+  const existingGrowthKeys = new Set(
+    db.monthlyGrowthRecords.map((r) => `${r.month_key}__${r.student_id}`)
+  );
+  const offsets: Array<{ dw: number; dh: number }> = [
+    { dw: 0.5, dh: 1.5 }, // สมส่วน สูงตามเกณฑ์
+    { dw: 1.2, dh: 3.0 }, // สมส่วน สูงตามเกณฑ์
+    { dw: -1.5, dh: 0.5 }, // สมส่วน
+    { dw: 7.5, dh: 2.0 }, // ท้วม/เริ่มอ้วน
+    { dw: -5.5, dh: -5.5 }, // ค่อนข้างผอม/ค่อนข้างเตี้ย
+    { dw: 0.8, dh: 2.2 }, // สมส่วน
+    { dw: 11.0, dh: 1.0 }, // เริ่มอ้วน/อ้วน
+    { dw: -0.6, dh: 4.5 }, // สมส่วน ค่อนข้างสูง
+    { dw: -7.0, dh: -8.5 }, // ผอม/เตี้ย (เฝ้าระวัง)
+    { dw: 2.0, dh: 2.5 }, // สมส่วน
+  ];
 
-    activeStudents.forEach((stu, idx) => {
-      const band = MOPH_GRADE_REF[stu.grade_level]?.[stu.gender] || MOPH_GRADE_REF['ม.1'][stu.gender];
-      const off = offsets[idx % offsets.length];
-      const baseW = Number((band.medianWeight + off.dw).toFixed(1));
-      const baseH = Number((band.medianHeight + off.dh).toFixed(1));
+  activeStudents.forEach((stu, idx) => {
+    const band = MOPH_GRADE_REF[stu.grade_level]?.[stu.gender] || MOPH_GRADE_REF['ม.1'][stu.gender];
+    const off = offsets[idx % offsets.length];
+    const scale = band.medianWeight < 28 ? 0.5 : 1;
+    const baseW = Number(Math.max(11, band.medianWeight + off.dw * scale).toFixed(1));
+    const baseH = Number(Math.max(88, band.medianHeight + off.dh * scale).toFixed(1));
 
-      // Previous month (2569-11)
-      const prevW = Number(Math.max(12, baseW - 0.3).toFixed(1));
-      const prevH = Number(Math.max(85, baseH - 0.4).toFixed(1));
+    if (!existingGrowthKeys.has(`2569-11__${stu.id}`)) {
+      const prevW = Number(Math.max(10.5, baseW - 0.3).toFixed(1));
+      const prevH = Number(Math.max(86, baseH - 0.4).toFixed(1));
       const evalPrev = evaluateMophGrowth(stu.grade_level, stu.gender, prevW, prevH);
-      records.push({
+      db.monthlyGrowthRecords!.push({
         id: `gr-2569-11-${stu.id}`,
         month_key: '2569-11',
         student_id: stu.id,
@@ -209,10 +214,12 @@ export function ensureHealthMilkDefaults(db: PlatformDatabase): boolean {
         recorded_by: 'usr-admin',
         updated_at: nowIso,
       });
+      changed = true;
+    }
 
-      // Current month (2569-12)
+    if (!existingGrowthKeys.has(`2569-12__${stu.id}`)) {
       const evalCur = evaluateMophGrowth(stu.grade_level, stu.gender, baseW, baseH);
-      records.push({
+      db.monthlyGrowthRecords!.push({
         id: `gr-2569-12-${stu.id}`,
         month_key: '2569-12',
         student_id: stu.id,
@@ -227,49 +234,48 @@ export function ensureHealthMilkDefaults(db: PlatformDatabase): boolean {
         recorded_by: 'usr-admin',
         updated_at: nowIso,
       });
-    });
+      changed = true;
+    }
+  });
 
-    db.monthlyGrowthRecords = records;
-    changed = true;
+  // 3. Seed realistic Daily Milk Logs (starting Nov 2569 -> Dec 2569) for EVERY active room missing logs
+  if (!Array.isArray(db.dailyMilkLogs)) {
+    db.dailyMilkLogs = [];
+  }
+  const existingMilkRoomKeys = new Set(
+    db.dailyMilkLogs.map((l) => `${l.grade_level}__${l.room_number}`)
+  );
+  const roomMap = new Map<string, typeof activeStudents>();
+  for (const s of activeStudents) {
+    const k = `${s.grade_level}__${s.room_number}`;
+    const arr = roomMap.get(k) || [];
+    arr.push(s);
+    roomMap.set(k, arr);
   }
 
-  // 3. Seed realistic Daily Milk Logs (5 school days) for all active rooms if empty
-  if (!db.dailyMilkLogs || db.dailyMilkLogs.length === 0) {
-    const roomMap = new Map<string, typeof activeStudents>();
-    for (const s of activeStudents) {
-      const k = `${s.grade_level}__${s.room_number}`;
-      const arr = roomMap.get(k) || [];
-      arr.push(s);
-      roomMap.set(k, arr);
-    }
-
-    const dates = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'];
-    const logs: DailyMilkLogEntity[] = [];
-
-    for (const [k, students] of roomMap.entries()) {
-      const [grade_level, room_number] = k.split('__');
-      dates.forEach((date, dIdx) => {
-        const rec: Record<string, MilkIntakeStatus> = {};
-        students.forEach((stu, sIdx) => {
-          if ((sIdx + dIdx) % 13 === 0) rec[stu.id] = 'DRANK_PARTIAL';
-          else if ((sIdx + dIdx) % 19 === 0) rec[stu.id] = 'NOT_DRANK';
-          else rec[stu.id] = 'DRANK_FULL';
-        });
-        logs.push({
-          id: `milk-${date}-${grade_level}-${room_number}`,
-          date,
-          grade_level,
-          room_number,
-          milk_type: dIdx % 2 === 0 ? 'PASTEURIZED' : 'UHT',
-          records: rec,
-          note: 'โครงการอาหารเสริม (นม) โรงเรียน สพฐ.',
-          recorded_by: 'usr-admin',
-          updated_at: nowIso,
-        });
+  const dates = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'];
+  for (const [k, students] of roomMap.entries()) {
+    if (existingMilkRoomKeys.has(k)) continue;
+    const [grade_level, room_number] = k.split('__');
+    dates.forEach((date, dIdx) => {
+      const rec: Record<string, MilkIntakeStatus> = {};
+      students.forEach((stu, sIdx) => {
+        if ((sIdx + dIdx) % 13 === 0) rec[stu.id] = 'DRANK_PARTIAL';
+        else if ((sIdx + dIdx) % 19 === 0) rec[stu.id] = 'NOT_DRANK';
+        else rec[stu.id] = 'DRANK_FULL';
       });
-    }
-
-    db.dailyMilkLogs = logs;
+      db.dailyMilkLogs!.push({
+        id: `milk-${date}-${grade_level}-${room_number}`,
+        date,
+        grade_level,
+        room_number,
+        milk_type: dIdx % 2 === 0 ? 'PASTEURIZED' : 'UHT',
+        records: rec,
+        note: 'โครงการอาหารเสริม (นม) โรงเรียน สพฐ.',
+        recorded_by: 'usr-admin',
+        updated_at: nowIso,
+      });
+    });
     changed = true;
   }
 

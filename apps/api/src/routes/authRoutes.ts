@@ -61,6 +61,10 @@ authRouter.post('/login', async (req, res) => {
       academicStanding: user.academicStanding,
       role: user.role,
       assignedPillars: user.assignedPillars,
+      homeroomGradeLevel: user.homeroomGradeLevel || 'ม.1',
+      homeroomRoomNumber: user.homeroomRoomNumber || '1',
+      homeroomLevelGroup: user.homeroomLevelGroup || 'LOWER_SECONDARY',
+      homeroomConfigured: Boolean(user.homeroomConfigured),
     },
   });
 });
@@ -223,6 +227,10 @@ authRouter.get('/me', authenticateJwt, (req: AuthenticatedRequest, res) => {
       academicStanding: fullUser.academicStanding,
       role: fullUser.role,
       assignedPillars: fullUser.assignedPillars,
+      homeroomGradeLevel: fullUser.homeroomGradeLevel || 'ม.1',
+      homeroomRoomNumber: fullUser.homeroomRoomNumber || '1',
+      homeroomLevelGroup: fullUser.homeroomLevelGroup || 'LOWER_SECONDARY',
+      homeroomConfigured: Boolean(fullUser.homeroomConfigured),
     },
     settings: db.settings,
   });

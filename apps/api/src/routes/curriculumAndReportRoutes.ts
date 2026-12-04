@@ -712,3 +712,99 @@ curriculumAndReportRouter.post('/school-reports/export/word', authenticateJwt, (
   );
   res.send(`\uFEFF${html}`);
 });
+
+// ============================================================================
+// 3. LEVEL-GROUP GRADE SUBMISSION SUMMARY (รายงานสรุปส่งเกรดทั้งช่วงชั้น ปพ.)
+// ============================================================================
+const LEVEL_GROUP_GRADES: Record<string, { labelTh: string; grades: string[] }> = {
+  EARLY_CHILDHOOD: { labelTh: 'ปฐมวัย (อ.2–อ.3)', grades: ['อ.2', 'อ.3'] },
+  LOWER_PRIMARY: { labelTh: 'ประถมศึกษาตอนต้น (ป.1–ป.3)', grades: ['ป.1', 'ป.2', 'ป.3'] },
+  UPPER_PRIMARY: { labelTh: 'ประถมศึกษาตอนปลาย (ป.4–ป.6)', grades: ['ป.4', 'ป.5', 'ป.6'] },
+  LOWER_SECONDARY: { labelTh: 'มัธยมศึกษาตอนต้น (ม.1–ม.3)', grades: ['ม.1', 'ม.2', 'ม.3'] },
+};
+
+curriculumAndReportRouter.get('/school-reports/level-summary', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const levelGroup = String(req.query.level_group || 'LOWER_SECONDARY').trim();
+  const academicYear = String(
+    req.query.academic_year || db.academicSchoolConfig?.academic_year || '2569'
+  ).trim();
+  const semester = String(
+    req.query.semester || db.academicSchoolConfig?.semester || '1'
+  ).trim();
+
+  const meta = LEVEL_GROUP_GRADES[levelGroup] || LEVEL_GROUP_GRADES.LOWER_SECONDARY;
+  const activeStudents = (db.schoolMasterStudents || []).filter(
+    (s) => s.status === 'ACTIVE' && meta.grades.includes(s.grade_level)
+  );
+
+  const classes = meta.grades.map((g) => {
+    const classStudents = activeStudents
+      .filter((s) => s.grade_level === g)
+      .sort((a, b) => a.room_number.localeCompare(b.room_number) || a.student_number - b.student_number);
+    const cards = (db.schoolStudentReportCards || []).filter(
+      (c) =>
+        c.grade_level === g &&
+        c.academic_year === academicYear &&
+        c.semester === semester
+    );
+    const cardMap = new Map(cards.map((c) => [c.student_id, c]));
+    const pp5Docs = (db.academicDocuments || []).filter(
+      (d) =>
+        d.grade_level === g &&
+        d.academic_year === academicYear &&
+        d.semester === semester
+    );
+
+    let sumGpa = 0;
+    let gradedStudents = 0;
+    let passedStudents = 0;
+
+    const studentRows = classStudents.map((stu) => {
+      const card = cardMap.get(stu.id);
+      const metrics = card ? computeSchoolReportMetrics(card.scores, g) : null;
+      const gpa = metrics ? metrics.gpaTerm1 : 0;
+      const scoredSubjects = card
+        ? card.scores.filter((sc) => sc.term1_score !== null && sc.term1_score !== undefined).length
+        : 0;
+      if (scoredSubjects > 0) {
+        gradedStudents += 1;
+        sumGpa += gpa;
+        if (gpa >= 1) passedStudents += 1;
+      }
+      return {
+        student_id: stu.id,
+        student_number: stu.student_number,
+        student_code: stu.student_code,
+        full_name: stu.full_name,
+        grade_level: stu.grade_level,
+        room_number: stu.room_number,
+        scored_subjects: scoredSubjects,
+        total_subjects: card?.scores.length || 0,
+        gpa_term1: gpa,
+        rtw_summary: card?.rtw_summary || 'ดี',
+        traits_summary: card?.traits_summary || 'ดีเยี่ยม',
+      };
+    });
+
+    return {
+      grade_level: g,
+      student_count: classStudents.length,
+      pp5_docs_count: pp5Docs.length,
+      graded_students: gradedStudents,
+      avg_gpa: gradedStudents > 0 ? Number((sumGpa / gradedStudents).toFixed(2)) : 0,
+      pass_pct: gradedStudents > 0 ? Number(((passedStudents / gradedStudents) * 100).toFixed(1)) : 0,
+      students: studentRows,
+    };
+  });
+
+  res.json({
+    ok: true,
+    level_group: levelGroup,
+    level_label: meta.labelTh,
+    academic_year: academicYear,
+    semester,
+    total_students: activeStudents.length,
+    classes,
+  });
+});
