@@ -311,6 +311,89 @@ export interface AcademicSchoolConfigDto {
   updated_at: string;
 }
 
+export interface SchoolCurriculumSubjectDto {
+  id: string;
+  grade_level: string;
+  subject_code: string;
+  subject_name: string;
+  learning_area: string;
+  subject_kind: 'CORE' | 'ADDITIONAL' | 'ACTIVITY';
+  hours_per_semester: number;
+  hours_per_year: number;
+  credits: number;
+  color_key: TimetableColorKey;
+  sort_order: number;
+  is_school_standard: boolean;
+  created_by: string | null;
+  is_active: boolean;
+}
+
+export interface SchoolReportSubjectScoreRowDto {
+  subject_code: string;
+  subject_name: string;
+  learning_area: string;
+  subject_kind: 'CORE' | 'ADDITIONAL' | 'ACTIVITY';
+  hours_per_semester: number;
+  hours_per_year: number;
+  credits: number;
+  full_score: number;
+  term1_score: number | null;
+  term2_score: number | null;
+}
+
+export interface SchoolReportActivityRowDto {
+  id: string;
+  title: string;
+  hours_label: string;
+  term1_pass: boolean;
+  term2_pass: boolean;
+}
+
+export interface SchoolReportHeaderFooterDto {
+  header_title: string;
+  header_subtitle: string;
+  header_term_line: string;
+  show_logo: boolean;
+  teacher_comment: string;
+  footer_note: string;
+  reporter1_name: string;
+  reporter1_title: string;
+  reporter2_name: string;
+  reporter2_title: string;
+  registrar_name: string;
+  registrar_title: string;
+  certifier_name: string;
+  certifier_title: string;
+  show_parent_ack: boolean;
+  font_size_pt: number;
+}
+
+export interface SchoolStudentReportCardDto {
+  id: string;
+  student_id: string;
+  student_code: string;
+  student_number: number;
+  student_full_name: string;
+  grade_level: string;
+  room_number: string;
+  academic_year: string;
+  semester: string;
+  scores: SchoolReportSubjectScoreRowDto[];
+  total_school_days: number;
+  attended_days: number;
+  rtw_term1: string;
+  rtw_term2: string;
+  rtw_summary: string;
+  traits_term1: string;
+  traits_term2: string;
+  traits_summary: string;
+  activities: SchoolReportActivityRowDto[];
+  header_footer: SchoolReportHeaderFooterDto;
+  gpa_term1?: number;
+  gpa_yearly?: number;
+  updated_at?: string;
+}
+
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 const KEYS = {

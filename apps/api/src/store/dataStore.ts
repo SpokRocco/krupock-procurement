@@ -12,6 +12,7 @@ import { ensureCmsDefaults } from './cmsDefaults.js';
 import { ensureLycheeDefaults } from './lycheeDefaults.js';
 import { ensurePp5Defaults } from './pp5Defaults.js';
 import { ensureTimetableRosterDefaults } from './timetableRosterDefaults.js';
+import { ensureCurriculumReportDefaults } from './curriculumReportDefaults.js';
 import {
   isTursoConfigured,
   loadDbFromTurso,
@@ -862,6 +863,7 @@ export function getDb(): PlatformDatabase {
     ensureLycheeDefaults(cachedDb);
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
+    ensureCurriculumReportDefaults(cachedDb);
     return cachedDb;
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -872,6 +874,7 @@ export function getDb(): PlatformDatabase {
     ensureLycheeDefaults(cachedDb);
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
+    ensureCurriculumReportDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }
@@ -883,6 +886,7 @@ export function getDb(): PlatformDatabase {
     ensureLycheeDefaults(cachedDb);
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
+    ensureCurriculumReportDefaults(cachedDb);
     return cachedDb;
   } catch {
     cachedDb = createInitialDb();
@@ -891,6 +895,7 @@ export function getDb(): PlatformDatabase {
     ensureLycheeDefaults(cachedDb);
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
+    ensureCurriculumReportDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }

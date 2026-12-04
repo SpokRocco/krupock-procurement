@@ -82,8 +82,26 @@ export async function generateA4PdfFromIframe(
       windowHeight: el.scrollHeight,
       onclone: (clonedDoc) => {
         // Preserve TH Sarabun 16pt proportion while compensating for html2canvas baseline offset
+        const isSchoolCard = Boolean(clonedDoc.querySelector('.school-report-a4'));
         const fixStyle = clonedDoc.createElement('style');
-        fixStyle.textContent = `
+        fixStyle.textContent = isSchoolCard
+          ? `
+          body {
+            font-family: "Sarabun", "TH Sarabun New", "Noto Sans Thai", -apple-system, sans-serif !important;
+          }
+          th, td {
+            padding-top: 1px !important;
+            padding-bottom: 4px !important;
+            line-height: 1.18 !important;
+            vertical-align: middle !important;
+          }
+          .sig-table td {
+            padding-top: 2px !important;
+            padding-bottom: 3px !important;
+            line-height: 1.25 !important;
+          }
+        `
+          : `
           body {
             font-family: "Sarabun", "TH Sarabun New", "Noto Sans Thai", -apple-system, sans-serif !important;
           }

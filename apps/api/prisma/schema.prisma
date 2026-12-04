@@ -987,3 +987,62 @@ model AcademicSchoolConfig {
 
   @@map("academic_school_configs")
 }
+
+// ---------------------------------------------------------------------------
+// 13. School Curriculum Subject Structure & 1-Page A4 School Report Cards
+// ---------------------------------------------------------------------------
+
+model SchoolCurriculumSubject {
+  id               String   @id @default(cuid())
+  gradeLevel       String   @map("grade_level") @db.VarChar(20)
+  subjectCode      String   @map("subject_code") @db.VarChar(40)
+  subjectName      String   @map("subject_name") @db.VarChar(180)
+  learningArea     String   @default("ภาษาไทย") @map("learning_area") @db.VarChar(160)
+  subjectKind      String   @default("CORE") @map("subject_kind") @db.VarChar(30)
+  hoursPerSemester Int      @default(40) @map("hours_per_semester")
+  hoursPerYear     Int      @default(80) @map("hours_per_year")
+  credits          Float    @default(1.0)
+  colorKey         String   @default("emerald") @map("color_key") @db.VarChar(30)
+  sortOrder        Int      @default(10) @map("sort_order")
+  isSchoolStandard Boolean  @default(true) @map("is_school_standard")
+  createdById      String?  @map("created_by") @db.VarChar(64)
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@index([gradeLevel, sortOrder, subjectCode], map: "idx_curriculum_grade_order")
+  @@index([subjectCode], map: "idx_curriculum_code")
+  @@map("school_curriculum_subjects")
+}
+
+model SchoolStudentReportCard {
+  id               String   @id @default(cuid())
+  studentId        String   @map("student_id") @db.VarChar(64)
+  studentCode      String   @default("") @map("student_code") @db.VarChar(40)
+  studentNumber    Int      @default(1) @map("student_number")
+  studentFullName  String   @map("student_full_name") @db.VarChar(220)
+  gradeLevel       String   @map("grade_level") @db.VarChar(20)
+  roomNumber       String   @default("1") @map("room_number") @db.VarChar(20)
+  academicYear     String   @default("2569") @map("academic_year") @db.VarChar(10)
+  semester         String   @default("1") @db.VarChar(10)
+  scoresJson       Json     @default("[]") @map("scores_json") @db.JsonB
+  gpaTerm1         Float    @default(0) @map("gpa_term1")
+  gpaYearly        Float    @default(0) @map("gpa_yearly")
+  totalSchoolDays  Int      @default(100) @map("total_school_days")
+  attendedDays     Int      @default(98) @map("attended_days")
+  rtwTerm1         String   @default("ผ่านเกณฑ์") @map("rtw_term1") @db.VarChar(40)
+  rtwTerm2         String   @default("ผ่านเกณฑ์") @map("rtw_term2") @db.VarChar(40)
+  rtwSummary       String   @default("ผ่านเกณฑ์") @map("rtw_summary") @db.VarChar(40)
+  traitsTerm1      String   @default("ผ่านเกณฑ์") @map("traits_term1") @db.VarChar(40)
+  traitsTerm2      String   @default("ผ่านเกณฑ์") @map("traits_term2") @db.VarChar(40)
+  traitsSummary    String   @default("ผ่านเกณฑ์") @map("traits_summary") @db.VarChar(40)
+  activitiesJson   Json     @default("[]") @map("activities_json") @db.JsonB
+  headerFooterJson Json     @default("{}") @map("header_footer_json") @db.JsonB
+  updatedById      String?  @map("updated_by") @db.VarChar(64)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@unique([studentId, academicYear, semester], map: "uq_school_report_card_student_term")
+  @@index([gradeLevel, roomNumber, academicYear, semester, studentNumber], map: "idx_school_report_cards_class_term")
+  @@map("school_student_report_cards")
+}

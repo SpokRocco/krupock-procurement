@@ -623,6 +623,20 @@ export const RegisterTeacherSchema = z.object({
   inviteCode: z.string().max(40).default(''),
 });
 
+export const UpsertCurriculumSubjectSchema = z.object({
+  grade_level: z.string().min(1).max(20),
+  subject_code: z.string().min(1, 'กรุณาระบุรหัสวิชา').max(40),
+  subject_name: z.string().min(1, 'กรุณาระบุชื่อรายวิชา').max(180),
+  learning_area: z.string().max(160).default('ภาษาไทย'),
+  subject_kind: z.enum(['CORE', 'ADDITIONAL', 'ACTIVITY']).default('CORE'),
+  hours_per_semester: z.number().int().min(1).max(400).default(40),
+  hours_per_year: z.number().int().min(1).max(800).default(80),
+  credits: z.number().min(0).max(10).default(1.0),
+  color_key: TimetableColorKeySchema.default('emerald'),
+  sort_order: z.number().int().min(1).max(999).default(10),
+  is_school_standard: z.boolean().optional(),
+});
+
 export type Pp5IndicatorInput = z.infer<typeof Pp5IndicatorSchema>;
 export type Pp5StudentRowInput = z.infer<typeof Pp5StudentRowSchema>;
 export type Pp5AttendanceSessionInput = z.infer<typeof Pp5AttendanceSessionSchema>;

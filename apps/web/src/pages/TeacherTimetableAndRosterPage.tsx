@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AttendancePenCode } from '@obec/shared';
 import {
+  Award,
   BookOpen,
   CalendarCheck,
   CalendarDays,
@@ -11,6 +12,7 @@ import {
   Edit3,
   FileSpreadsheet,
   GraduationCap,
+  Library,
   ListOrdered,
   Plus,
   Printer,
@@ -30,6 +32,7 @@ import {
   AcademicDocumentDto,
   AcademicSchoolConfigDto,
   apiRequest,
+  SchoolCurriculumSubjectDto,
   SchoolMasterStudentDto,
   TeacherTimetableSlotDto,
   TimetableColorKey,
@@ -41,7 +44,7 @@ import { Pp5PrintSpoolModal } from '../components/classroom/Pp5PrintSpoolModal';
 
 interface TeacherTimetableAndRosterPageProps {
   onNavigate: (route: string) => void;
-  initialTab?: 'timetable' | 'roster' | 'backoffice';
+  initialTab?: 'timetable' | 'roster' | 'curriculum' | 'backoffice';
 }
 
 const DAYS: Array<{ id: 1 | 2 | 3 | 4 | 5; short: string; full: string; badgeCls: string }> = [
@@ -162,8 +165,38 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
   const qc = useQueryClient();
   const { user, effectiveRole, refreshMe } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<'timetable' | 'roster' | 'backoffice'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'timetable' | 'roster' | 'curriculum' | 'backoffice'>(
+    initialTab
+  );
   const [toast, setToast] = useState('');
+
+  // Curriculum Subject DB states
+  const [curGradeFilter, setCurGradeFilter] = useState<string>('ป.1');
+  const [curSearch, setCurSearch] = useState('');
+  const [curModal, setCurModal] = useState<{
+    open: boolean;
+    editingId?: string;
+    grade_level: string;
+    subject_code: string;
+    subject_name: string;
+    learning_area: string;
+    subject_kind: 'CORE' | 'ADDITIONAL' | 'ACTIVITY';
+    hours_per_semester: number;
+    hours_per_year: number;
+    credits: number;
+    color_key: TimetableColorKey;
+  }>({
+    open: false,
+    grade_level: 'ป.1',
+    subject_code: '',
+    subject_name: '',
+    learning_area: 'ภาษาไทย',
+    subject_kind: 'CORE',
+    hours_per_semester: 40,
+    hours_per_year: 80,
+    credits: 1.0,
+    color_key: 'emerald',
+  });
 
   // Timetable modals
   const [slotFormModal, setSlotFormModal] = useState<{
@@ -310,6 +343,81 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
           docCount: number;
         }>;
       }>('/school-academic/config'),
+  });
+
+  const curriculumQuery = useQuery({
+    queryKey: ['school-curriculum-subjects'],
+    queryFn: () =>
+      apiRequest<{
+        ok: boolean;
+        totalCount: number;
+        gradeCounts: Record<string, number>;
+        items: SchoolCurriculumSubjectDto[];
+      }>('/school-academic/curriculum'),
+  });
+
+  const allCurriculumSubjects = curriculumQuery.data?.items || [];
+  const filteredCurriculumSubjects = useMemo(() => {
+    const q = curSearch.trim().toLowerCase();
+    return allCurriculumSubjects.filter((s) => {
+      if (curGradeFilter !== 'ALL' && s.grade_level !== curGradeFilter) return false;
+      if (
+        q &&
+        !s.subject_code.toLowerCase().includes(q) &&
+        !s.subject_name.toLowerCase().includes(q) &&
+        !s.learning_area.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [allCurriculumSubjects, curGradeFilter, curSearch]);
+
+  const slotGradeCurriculum = useMemo(
+    () => allCurriculumSubjects.filter((s) => s.grade_level === slotFormModal.grade_level),
+    [allCurriculumSubjects, slotFormModal.grade_level]
+  );
+
+  const saveCurSubjectMutation = useMutation({
+    mutationFn: () => {
+      const payload = {
+        grade_level: curModal.grade_level,
+        subject_code: curModal.subject_code,
+        subject_name: curModal.subject_name,
+        learning_area: curModal.learning_area,
+        subject_kind: curModal.subject_kind,
+        hours_per_semester: Number(curModal.hours_per_semester) || 40,
+        hours_per_year: Number(curModal.hours_per_year) || 80,
+        credits: Number(curModal.credits) || 1,
+        color_key: curModal.color_key,
+      };
+      if (curModal.editingId) {
+        return apiRequest(`/school-academic/curriculum/${curModal.editingId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      }
+      return apiRequest('/school-academic/curriculum', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    onSuccess: async () => {
+      setCurModal((p) => ({ ...p, open: false }));
+      await qc.invalidateQueries({ queryKey: ['school-curriculum-subjects'] });
+      showToast('บันทึกรายวิชาลงฐานข้อมูลโครงสร้างหลักสูตรเรียบร้อย!');
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกรายวิชาไม่สำเร็จ'),
+  });
+
+  const deleteCurSubjectMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/school-academic/curriculum/${id}`, { method: 'DELETE' }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['school-curriculum-subjects'] });
+      showToast('ลบรายวิชาออกจากโครงสร้างหลักสูตรแล้ว');
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'ลบรายวิชาไม่สำเร็จ'),
   });
 
   useEffect(() => {
@@ -694,6 +802,13 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => onNavigate('/classroom/school-report')}
+              className="px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <Award className="w-4 h-4" /> รายงานผลโรงเรียน (A4 1 แผ่น)
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigate('/classroom/pp5-hub')}
               className="px-4 py-2 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur text-white font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
             >
@@ -709,7 +824,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
           </div>
         </div>
 
-        {/* 3 Main Tabs */}
+        {/* 4 Main Tabs */}
         <div className="flex flex-wrap gap-2 pt-1">
           {[
             {
@@ -721,6 +836,11 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
               id: 'roster' as const,
               icon: Users,
               label: `ฐานข้อมูลนักเรียนทั้งโรงเรียน (${rosterQuery.data?.totalCount ?? 0} คน)`,
+            },
+            {
+              id: 'curriculum' as const,
+              icon: Library,
+              label: `โครงสร้างรายวิชาโรงเรียน (${curriculumQuery.data?.totalCount ?? 0} วิชา)`,
             },
             {
               id: 'backoffice' as const,
@@ -1190,6 +1310,185 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 2.5: SCHOOL CURRICULUM SUBJECT DATABASE (ป.1–ป.6 & ม.1–ม.3)     */}
+      {/* =================================================================== */}
+      {activeTab === 'curriculum' && (
+        <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Library className="w-5 h-5 text-violet-600" />
+                โครงสร้างรายวิชาโรงเรียนบ้านหาดเค็ด (ป.1–ป.6 &amp; ม.1–ม.3)
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                รหัสวิชา ชื่อวิชา ชั่วโมง/ภาค ชั่วโมง/ปี และหน่วยกิตตั้งต้นของโรงเรียน — เชื่อมตรงไปยังตารางสอน ปพ.5 และรายงานผลโรงเรียน (แอดมินจัดการรายวิชาหลัก · ครูเพิ่ม/แก้ไขรายวิชาของตนเองได้)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setCurModal({
+                  open: true,
+                  grade_level: curGradeFilter === 'ALL' ? 'ป.1' : curGradeFilter,
+                  subject_code: '',
+                  subject_name: '',
+                  learning_area: 'วิทยาศาสตร์และเทคโนโลยี',
+                  subject_kind: 'ADDITIONAL',
+                  hours_per_semester: 20,
+                  hours_per_year: 40,
+                  credits: 1.0,
+                  color_key: 'emerald',
+                })
+              }
+              className="px-4 py-2 rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> เพิ่มรายวิชาใหม่ลงโครงสร้าง
+            </button>
+          </div>
+
+          {/* Grade Filter Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['ALL', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'] as const).map(
+              (g) => {
+                const cnt =
+                  g === 'ALL'
+                    ? curriculumQuery.data?.totalCount ?? 0
+                    : curriculumQuery.data?.gradeCounts?.[g] ?? 0;
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setCurGradeFilter(g)}
+                    className={`px-3 py-1.5 rounded-full font-extrabold cursor-pointer transition ${
+                      curGradeFilter === g
+                        ? 'bg-violet-600 text-white shadow-xs'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-violet-50'
+                    }`}
+                  >
+                    {g === 'ALL' ? `ทุกชั้น (${cnt})` : `${g} (${cnt})`}
+                  </button>
+                );
+              }
+            )}
+          </div>
+
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
+            <input
+              value={curSearch}
+              onChange={(e) => setCurSearch(e.target.value)}
+              placeholder="ค้นหารหัสวิชา ชื่อวิชา หรือกลุ่มสาระ..."
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 pl-9 pr-3 py-2"
+            />
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-slate-800">
+            <table className="w-full text-xs">
+              <thead className="bg-violet-50/70 dark:bg-slate-800/80">
+                <tr>
+                  <th className="p-2.5 text-center w-16">ชั้น</th>
+                  <th className="p-2.5 text-center w-24">รหัสวิชา</th>
+                  <th className="p-2.5 text-left">ชื่อรายวิชา</th>
+                  <th className="p-2.5 text-left">กลุ่มสาระการเรียนรู้</th>
+                  <th className="p-2.5 text-center w-20">ประเภท</th>
+                  <th className="p-2.5 text-center w-24">ชม./ภาค · ปี</th>
+                  <th className="p-2.5 text-center w-16">นก.</th>
+                  <th className="p-2.5 text-center w-24">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredCurriculumSubjects.map((sub) => {
+                  const canEdit = isAdminOrExec || !sub.is_school_standard || sub.created_by === user?.id;
+                  return (
+                    <tr key={sub.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                      <td className="p-2 text-center">
+                        <span className="px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-200 font-extrabold">
+                          {sub.grade_level}
+                        </span>
+                      </td>
+                      <td className="p-2 text-center font-mono font-black text-indigo-700 dark:text-indigo-300">
+                        {sub.subject_code}
+                      </td>
+                      <td className="p-2 font-bold text-slate-900 dark:text-white">
+                        {sub.subject_name}
+                        {!sub.is_school_standard && (
+                          <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px]">
+                            วิชาเพิ่มเติมครู
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-2 text-slate-500">{sub.learning_area}</td>
+                      <td className="p-2 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                            sub.subject_kind === 'CORE'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-sky-100 text-sky-800'
+                          }`}
+                        >
+                          {sub.subject_kind === 'CORE'
+                            ? 'พื้นฐาน'
+                            : sub.subject_kind === 'ADDITIONAL'
+                            ? 'เพิ่มเติม'
+                            : 'กิจกรรม'}
+                        </span>
+                      </td>
+                      <td className="p-2 text-center font-mono">
+                        {sub.hours_per_semester} / {sub.hours_per_year}
+                      </td>
+                      <td className="p-2 text-center font-mono font-bold">{sub.credits}</td>
+                      <td className="p-2 text-center">
+                        {canEdit ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCurModal({
+                                  open: true,
+                                  editingId: sub.id,
+                                  grade_level: sub.grade_level,
+                                  subject_code: sub.subject_code,
+                                  subject_name: sub.subject_name,
+                                  learning_area: sub.learning_area,
+                                  subject_kind: sub.subject_kind,
+                                  hours_per_semester: sub.hours_per_semester,
+                                  hours_per_year: sub.hours_per_year,
+                                  credits: sub.credits,
+                                  color_key: sub.color_key,
+                                })
+                              }
+                              className="p-1.5 rounded-lg border border-indigo-200 text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                              title="แก้ไขรายวิชา"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`ลบรายวิชา "${sub.subject_code} ${sub.subject_name}" หรือไม่?`)) {
+                                  deleteCurSubjectMutation.mutate(sub.id);
+                                }
+                              }}
+                              className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              title="ลบรายวิชา"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[10px] text-slate-400">โครงสร้างหลัก</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1700,6 +1999,35 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
               </label>
 
               <label className="space-y-1 col-span-2">
+                <span className="font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+                  <Library className="w-3.5 h-3.5" />
+                  เลือกรายวิชาจากโครงสร้างหลักสูตรโรงเรียน (ชั้น {slotFormModal.grade_level}) — หรือพิมพ์เองด้านล่าง
+                </span>
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const picked = slotGradeCurriculum.find((c) => c.id === e.target.value);
+                    if (!picked) return;
+                    setSlotFormModal({
+                      ...slotFormModal,
+                      subject_code: picked.subject_code,
+                      subject_name: picked.subject_name,
+                      learning_area: picked.learning_area,
+                      color_key: picked.color_key,
+                    });
+                  }}
+                  className="w-full rounded-xl border-2 border-indigo-300 dark:border-indigo-700 bg-indigo-50/70 dark:bg-indigo-950/50 px-3 py-2 font-extrabold text-indigo-900 dark:text-indigo-200"
+                >
+                  <option value="">— เลือกรายวิชาในฐานข้อมูลโรงเรียน ({slotGradeCurriculum.length} วิชา) —</option>
+                  {slotGradeCurriculum.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.subject_code} · {c.subject_name} ({c.hours_per_semester} ชม./ภาค · {c.credits} นก.)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1 col-span-2">
                 <span className="font-bold">ชื่อรายวิชา *</span>
                 <input
                   value={slotFormModal.subject_name}
@@ -2104,6 +2432,160 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                 className="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer disabled:opacity-50"
               >
                 {saveStudentMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกนักเรียน'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* POP-UP 5: ADD / EDIT SCHOOL CURRICULUM SUBJECT MODAL                */}
+      {/* =================================================================== */}
+      {curModal.open && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setCurModal((p) => ({ ...p, open: false }))}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-[28px] bg-white dark:bg-slate-900 border border-violet-200 dark:border-slate-700 shadow-2xl p-5 space-y-4 animate-popup-spring"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900 dark:text-white">
+                {curModal.editingId ? 'แก้ไขรายวิชาในโครงสร้างหลักสูตร' : 'เพิ่มรายวิชาใหม่ลงโครงสร้างหลักสูตร'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCurModal((p) => ({ ...p, open: false }))}
+                className="p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="font-bold">ระดับชั้น</span>
+                <select
+                  value={curModal.grade_level}
+                  onChange={(e) => setCurModal({ ...curModal, grade_level: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
+                >
+                  {GRADE_OPTIONS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold">รหัสวิชา *</span>
+                <input
+                  value={curModal.subject_code}
+                  onChange={(e) => setCurModal({ ...curModal, subject_code: e.target.value })}
+                  placeholder="เช่น ท 11101 หรือ ว 21201"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono font-bold"
+                />
+              </label>
+
+              <label className="space-y-1 col-span-2">
+                <span className="font-bold">ชื่อรายวิชา *</span>
+                <input
+                  value={curModal.subject_name}
+                  onChange={(e) => setCurModal({ ...curModal, subject_name: e.target.value })}
+                  placeholder="เช่น ภาษาไทย, รักษ์ป่าน่าน, วิทยาการคำนวณ (ว)"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold">กลุ่มสาระการเรียนรู้</span>
+                <select
+                  value={curModal.learning_area}
+                  onChange={(e) => setCurModal({ ...curModal, learning_area: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                >
+                  {LEARNING_AREAS.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold">ประเภทรายวิชา</span>
+                <select
+                  value={curModal.subject_kind}
+                  onChange={(e) =>
+                    setCurModal({
+                      ...curModal,
+                      subject_kind: e.target.value as 'CORE' | 'ADDITIONAL' | 'ACTIVITY',
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
+                >
+                  <option value="CORE">รายวิชาพื้นฐาน</option>
+                  <option value="ADDITIONAL">รายวิชาเพิ่มเติม</option>
+                  <option value="ACTIVITY">กิจกรรมพัฒนาผู้เรียน</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold">ชั่วโมง/ภาค · ชั่วโมง/ปี</span>
+                <div className="flex gap-1.5">
+                  <input
+                    type="number"
+                    value={curModal.hours_per_semester}
+                    onChange={(e) => {
+                      const v = Number(e.target.value) || 20;
+                      setCurModal({ ...curModal, hours_per_semester: v, hours_per_year: v * 2 });
+                    }}
+                    className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 text-center font-bold"
+                  />
+                  <input
+                    type="number"
+                    value={curModal.hours_per_year}
+                    onChange={(e) =>
+                      setCurModal({ ...curModal, hours_per_year: Number(e.target.value) || 40 })
+                    }
+                    className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 text-center font-bold"
+                  />
+                </div>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold">น้ำหนักหน่วยกิต</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={curModal.credits}
+                  onChange={(e) => setCurModal({ ...curModal, credits: Number(e.target.value) || 0.5 })}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCurModal((p) => ({ ...p, open: false }))}
+                className="px-4 py-2 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={
+                  !curModal.subject_code.trim() ||
+                  !curModal.subject_name.trim() ||
+                  saveCurSubjectMutation.isPending
+                }
+                onClick={() => saveCurSubjectMutation.mutate()}
+                className="px-5 py-2 rounded-full bg-violet-600 hover:bg-violet-700 text-white font-black cursor-pointer disabled:opacity-50"
+              >
+                {saveCurSubjectMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกรายวิชา'}
               </button>
             </div>
           </div>

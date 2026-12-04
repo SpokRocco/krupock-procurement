@@ -1,0 +1,714 @@
+import { Router } from 'express';
+import { formatQualityLevelTh, UpsertCurriculumSubjectSchema } from '@obec/shared';
+import { getDb, logAudit, saveDb } from '../store/dataStore.js';
+import {
+  AuthenticatedRequest,
+  authenticateJwt,
+  requirePermission,
+} from '../middleware/authRbac.js';
+import {
+  createDefaultSchoolReportActivities,
+  createDefaultSchoolReportHeaderFooter,
+} from '../store/curriculumReportDefaults.js';
+import {
+  buildSchoolReportCardsA4Html,
+  computeSchoolReportMetrics,
+} from '../services/schoolReportExportService.js';
+import { SCHOOL_GRADE_LEVELS } from '../store/timetableRosterDefaults.js';
+import type {
+  PlatformDatabase,
+  SchoolCurriculumSubjectEntity,
+  SchoolReportHeaderFooterConfig,
+  SchoolReportSubjectScoreRow,
+  SchoolStudentReportCardEntity,
+  TimetableColorKey,
+} from '../types/storeTypes.js';
+
+export const curriculumAndReportRouter = Router();
+
+function normalizeSubjectCode(code: string): string {
+  return String(code || '')
+    .replace(/\s+/g, '')
+    .toLowerCase();
+}
+
+function isAdminRole(role?: string): boolean {
+  return role === 'SUPER_ADMIN' || role === 'EXECUTIVE' || role === 'MODULE_LEAD';
+}
+
+function findPp5ScoreForStudent(
+  db: PlatformDatabase,
+  gradeLevel: string,
+  roomNumber: string,
+  academicYear: string,
+  semester: string,
+  studentCode: string,
+  studentFullName: string,
+  subjectCode: string,
+  subjectName: string
+): { score: number | null; rtwLabel?: string; traitsLabel?: string } {
+  const targetCode = normalizeSubjectCode(subjectCode);
+  const matchingDocs = (db.academicDocuments || []).filter(
+    (d) =>
+      d.grade_level === gradeLevel &&
+      d.room_number === roomNumber &&
+      d.academic_year === academicYear &&
+      d.semester === semester &&
+      ((targetCode && normalizeSubjectCode(d.subject_code) === targetCode) ||
+        d.subject_name.trim() === subjectName.trim())
+  );
+
+  for (const doc of matchingDocs) {
+    const stu = doc.students.find(
+      (s) =>
+        (studentCode && s.studentCode && s.studentCode.trim() === studentCode.trim()) ||
+        s.fullName.replace(/\s+/g, '') === studentFullName.replace(/\s+/g, '')
+    );
+    if (stu) {
+      const total =
+        Number(stu.formativeScore || 0) +
+        Number(stu.midtermScore || 0) +
+        Number(stu.finalScore || 0);
+      const c3 = stu.traitsScores.filter((v) => v === 3).length;
+      const c2 = stu.traitsScores.filter((v) => v === 2).length;
+      const c0 = stu.traitsScores.filter((v) => v === 0).length;
+      const traitLvl = c0 > 0 ? 0 : c3 >= 5 ? 3 : c3 + c2 >= 5 ? 2 : 1;
+      return {
+        score: total > 0 ? total : null,
+        rtwLabel: formatQualityLevelTh(stu.rtwLevel),
+        traitsLabel: formatQualityLevelTh(traitLvl),
+      };
+    }
+  }
+  return { score: null };
+}
+
+function buildOrHydrateStudentReportCard(
+  db: PlatformDatabase,
+  studentId: string,
+  gradeLevel: string,
+  roomNumber: string,
+  academicYear: string,
+  semester: string,
+  forceSyncFromPp5 = false
+): SchoolStudentReportCardEntity | null {
+  const master = (db.schoolMasterStudents || []).find((s) => s.id === studentId);
+  if (!master) return null;
+
+  const curriculum = (db.schoolCurriculumSubjects || [])
+    .filter((c) => c.is_active && c.grade_level === gradeLevel)
+    .sort((a, b) => a.sort_order - b.sort_order || a.subject_code.localeCompare(b.subject_code));
+
+  const existing = (db.schoolStudentReportCards || []).find(
+    (c) =>
+      c.student_id === studentId &&
+      c.academic_year === academicYear &&
+      c.semester === semester
+  );
+
+  const defaultHf =
+    db.schoolReportDefaultHeaderFooter || createDefaultSchoolReportHeaderFooter(db);
+  const nowIso = new Date().toISOString();
+
+  let detectedRtw = existing?.rtw_term1 || 'ผ่านเกณฑ์';
+  let detectedTraits = existing?.traits_term1 || 'ผ่านเกณฑ์';
+
+  const scores: SchoolReportSubjectScoreRow[] = curriculum.map((sub) => {
+    const prev = existing?.scores.find(
+      (r) =>
+        normalizeSubjectCode(r.subject_code) === normalizeSubjectCode(sub.subject_code) ||
+        r.subject_name === sub.subject_name
+    );
+
+    let t1: number | null = prev?.term1_score ?? null;
+    let t2: number | null = prev?.term2_score ?? null;
+
+    if (forceSyncFromPp5 || t1 === null) {
+      const synced1 = findPp5ScoreForStudent(
+        db,
+        gradeLevel,
+        roomNumber,
+        academicYear,
+        '1',
+        master.student_code,
+        master.full_name,
+        sub.subject_code,
+        sub.subject_name
+      );
+      if (synced1.score !== null) {
+        t1 = synced1.score;
+        if (synced1.rtwLabel) detectedRtw = synced1.rtwLabel;
+        if (synced1.traitsLabel) detectedTraits = synced1.traitsLabel;
+      }
+    }
+
+    if (forceSyncFromPp5 || t2 === null) {
+      const synced2 = findPp5ScoreForStudent(
+        db,
+        gradeLevel,
+        roomNumber,
+        academicYear,
+        '2',
+        master.student_code,
+        master.full_name,
+        sub.subject_code,
+        sub.subject_name
+      );
+      if (synced2.score !== null) {
+        t2 = synced2.score;
+      }
+    }
+
+    return {
+      subject_code: sub.subject_code,
+      subject_name: sub.subject_name,
+      learning_area: sub.learning_area,
+      subject_kind: sub.subject_kind,
+      hours_per_semester: sub.hours_per_semester,
+      hours_per_year: sub.hours_per_year,
+      credits: sub.credits,
+      full_score: 100,
+      term1_score: t1,
+      term2_score: t2,
+    };
+  });
+
+  if (existing) {
+    return {
+      ...existing,
+      student_code: master.student_code,
+      student_number: master.student_number,
+      student_full_name: master.full_name,
+      scores,
+      rtw_term1: forceSyncFromPp5 ? detectedRtw : existing.rtw_term1,
+      traits_term1: forceSyncFromPp5 ? detectedTraits : existing.traits_term1,
+      header_footer: { ...defaultHf, ...existing.header_footer },
+    };
+  }
+
+  return {
+    id: `src-${studentId}-${academicYear}-${semester}`,
+    student_id: master.id,
+    student_code: master.student_code,
+    student_number: master.student_number,
+    student_full_name: master.full_name,
+    grade_level: gradeLevel,
+    room_number: roomNumber,
+    academic_year: academicYear,
+    semester,
+    scores,
+    total_school_days: 100,
+    attended_days: 98,
+    rtw_term1: detectedRtw,
+    rtw_term2: 'ผ่านเกณฑ์',
+    rtw_summary: detectedRtw,
+    traits_term1: detectedTraits,
+    traits_term2: 'ผ่านเกณฑ์',
+    traits_summary: detectedTraits,
+    activities: createDefaultSchoolReportActivities(),
+    header_footer: {
+      ...defaultHf,
+      header_term_line: `ภาคเรียนที่ ${semester}   ปีการศึกษา ${academicYear}`,
+    },
+    updated_by: null,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+}
+
+// ============================================================================
+// 1. SCHOOL CURRICULUM SUBJECT DATABASE CRUD (/api/school-academic/curriculum)
+// ============================================================================
+
+curriculumAndReportRouter.get('/curriculum', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const grade = String(req.query.grade_level || 'ALL').trim();
+  const q = String(req.query.q || '').trim().toLowerCase();
+
+  const all = (db.schoolCurriculumSubjects || []).filter((s) => s.is_active);
+  const gradeCounts: Record<string, number> = {};
+  for (const s of all) {
+    gradeCounts[s.grade_level] = (gradeCounts[s.grade_level] || 0) + 1;
+  }
+
+  let items = all;
+  if (grade && grade !== 'ALL') {
+    items = items.filter((s) => s.grade_level === grade);
+  }
+  if (q) {
+    items = items.filter(
+      (s) =>
+        s.subject_code.toLowerCase().includes(q) ||
+        s.subject_name.toLowerCase().includes(q) ||
+        s.learning_area.toLowerCase().includes(q)
+    );
+  }
+
+  const gradeIdx = (g: string) => {
+    const i = (SCHOOL_GRADE_LEVELS as readonly string[]).indexOf(g);
+    return i === -1 ? 99 : i;
+  };
+
+  items.sort(
+    (a, b) =>
+      gradeIdx(a.grade_level) - gradeIdx(b.grade_level) ||
+      a.sort_order - b.sort_order ||
+      a.subject_code.localeCompare(b.subject_code)
+  );
+
+  res.json({
+    ok: true,
+    totalCount: all.length,
+    gradeCounts,
+    items,
+  });
+});
+
+curriculumAndReportRouter.post(
+  '/curriculum',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  (req: AuthenticatedRequest, res) => {
+    const parsed = UpsertCurriculumSubjectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: parsed.error.issues[0]?.message || 'ข้อมูลรายวิชาไม่ถูกต้อง',
+      });
+      return;
+    }
+
+    const db = getDb();
+    const list = db.schoolCurriculumSubjects || [];
+    const nowIso = new Date().toISOString();
+    const admin = isAdminRole(req.authUser?.effectiveRole);
+
+    const sameGradeCount = list.filter((s) => s.grade_level === parsed.data.grade_level).length;
+    const entity: SchoolCurriculumSubjectEntity = {
+      id: `cur-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      grade_level: parsed.data.grade_level,
+      subject_code: parsed.data.subject_code.trim(),
+      subject_name: parsed.data.subject_name.trim(),
+      learning_area: parsed.data.learning_area,
+      subject_kind: parsed.data.subject_kind,
+      hours_per_semester: parsed.data.hours_per_semester,
+      hours_per_year: parsed.data.hours_per_year,
+      credits: parsed.data.credits,
+      color_key: parsed.data.color_key as TimetableColorKey,
+      sort_order: parsed.data.sort_order || (sameGradeCount + 1) * 10,
+      is_school_standard: admin ? parsed.data.is_school_standard ?? true : false,
+      created_by: req.authUser!.id,
+      is_active: true,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    db.schoolCurriculumSubjects = [...list, entity];
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'CREATE',
+      'CURRICULUM',
+      'SchoolCurriculumSubject',
+      `เพิ่มรายวิชา ${entity.subject_code} ${entity.subject_name} (${entity.grade_level})`,
+      entity.id
+    );
+
+    res.status(201).json({ ok: true, item: entity });
+  }
+);
+
+curriculumAndReportRouter.put(
+  '/curriculum/:id',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'update'),
+  (req: AuthenticatedRequest, res) => {
+    const parsed = UpsertCurriculumSubjectSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: parsed.error.issues[0]?.message || 'ข้อมูลอัปเดตรายวิชาไม่ถูกต้อง',
+      });
+      return;
+    }
+
+    const db = getDb();
+    const list = db.schoolCurriculumSubjects || [];
+    const idx = list.findIndex((s) => s.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ ok: false, error: 'ไม่พบรายวิชาที่ระบุ' });
+      return;
+    }
+
+    const target = list[idx];
+    const admin = isAdminRole(req.authUser?.effectiveRole);
+    if (!admin && target.is_school_standard && target.created_by !== req.authUser?.id) {
+      res.status(403).json({
+        ok: false,
+        error: 'รายวิชาโครงสร้างหลักของโรงเรียนแก้ไขได้เฉพาะผู้ดูแลระบบ (ครูสามารถเพิ่มรายวิชาใหม่ของตนเองได้)',
+      });
+      return;
+    }
+
+    const updated: SchoolCurriculumSubjectEntity = {
+      ...target,
+      ...parsed.data,
+      subject_code: parsed.data.subject_code?.trim() ?? target.subject_code,
+      subject_name: parsed.data.subject_name?.trim() ?? target.subject_name,
+      color_key: (parsed.data.color_key as TimetableColorKey | undefined) ?? target.color_key,
+      updated_at: new Date().toISOString(),
+    };
+
+    list[idx] = updated;
+    db.schoolCurriculumSubjects = list;
+    saveDb(db);
+    res.json({ ok: true, item: updated });
+  }
+);
+
+curriculumAndReportRouter.delete(
+  '/curriculum/:id',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'delete'),
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const list = db.schoolCurriculumSubjects || [];
+    const target = list.find((s) => s.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ ok: false, error: 'ไม่พบรายวิชา' });
+      return;
+    }
+    const admin = isAdminRole(req.authUser?.effectiveRole);
+    if (!admin && target.is_school_standard && target.created_by !== req.authUser?.id) {
+      res.status(403).json({
+        ok: false,
+        error: 'รายวิชาโครงสร้างหลักของโรงเรียนลบได้เฉพาะผู้ดูแลระบบเท่านั้น',
+      });
+      return;
+    }
+
+    db.schoolCurriculumSubjects = list.filter((s) => s.id !== req.params.id);
+    saveDb(db);
+    res.json({ ok: true, deletedId: target.id });
+  }
+);
+
+// ============================================================================
+// 2. SCHOOL-FORMAT INDIVIDUAL REPORT CARDS (1-PAGE A4 PORTRAIT TH SARABUN 16PT)
+// ============================================================================
+
+curriculumAndReportRouter.get('/school-reports', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const gradeLevel = String(req.query.grade_level || 'ม.1').trim();
+  const roomNumber = String(req.query.room_number || '1').trim();
+  const academicYear = String(
+    req.query.academic_year || db.academicSchoolConfig?.academic_year || '2569'
+  ).trim();
+  const semester = String(
+    req.query.semester || db.academicSchoolConfig?.semester || '1'
+  ).trim();
+
+  const classStudents = (db.schoolMasterStudents || [])
+    .filter(
+      (s) => s.status === 'ACTIVE' && s.grade_level === gradeLevel && s.room_number === roomNumber
+    )
+    .sort((a, b) => a.student_number - b.student_number);
+
+  const curriculum = (db.schoolCurriculumSubjects || [])
+    .filter((c) => c.is_active && c.grade_level === gradeLevel)
+    .sort((a, b) => a.sort_order - b.sort_order || a.subject_code.localeCompare(b.subject_code));
+
+  const items = classStudents
+    .map((s) =>
+      buildOrHydrateStudentReportCard(db, s.id, gradeLevel, roomNumber, academicYear, semester, false)
+    )
+    .filter((x): x is SchoolStudentReportCardEntity => Boolean(x))
+    .map((card) => {
+      const m = computeSchoolReportMetrics(card.scores, card.grade_level);
+      return {
+        ...card,
+        gpa_term1: m.gpaTerm1,
+        gpa_yearly: m.gpaYearly,
+      };
+    });
+
+  res.json({
+    ok: true,
+    grade_level: gradeLevel,
+    room_number: roomNumber,
+    academic_year: academicYear,
+    semester,
+    curriculum,
+    defaultHeaderFooter:
+      db.schoolReportDefaultHeaderFooter || createDefaultSchoolReportHeaderFooter(db),
+    items,
+  });
+});
+
+curriculumAndReportRouter.put(
+  '/school-reports/header-footer',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'update'),
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const cur = db.schoolReportDefaultHeaderFooter || createDefaultSchoolReportHeaderFooter(db);
+    const incoming = (req.body?.header_footer || req.body || {}) as Partial<SchoolReportHeaderFooterConfig>;
+    const next: SchoolReportHeaderFooterConfig = {
+      ...cur,
+      ...incoming,
+      font_size_pt:
+        Number(incoming.font_size_pt) >= 12 && Number(incoming.font_size_pt) <= 20
+          ? Number(incoming.font_size_pt)
+          : cur.font_size_pt,
+    };
+
+    db.schoolReportDefaultHeaderFooter = next;
+    if (req.body?.applyToClass) {
+      const { grade_level, room_number, academic_year, semester } = req.body.applyToClass as {
+        grade_level?: string;
+        room_number?: string;
+        academic_year?: string;
+        semester?: string;
+      };
+      for (const card of db.schoolStudentReportCards || []) {
+        if (
+          (!grade_level || card.grade_level === grade_level) &&
+          (!room_number || card.room_number === room_number) &&
+          (!academic_year || card.academic_year === academic_year) &&
+          (!semester || card.semester === semester)
+        ) {
+          card.header_footer = { ...next };
+          card.updated_at = new Date().toISOString();
+        }
+      }
+    }
+
+    saveDb(db);
+    res.json({ ok: true, header_footer: next });
+  }
+);
+
+curriculumAndReportRouter.post(
+  '/school-reports/sync-from-pp5',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'update'),
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const gradeLevel = String(req.body?.grade_level || 'ม.1').trim();
+    const roomNumber = String(req.body?.room_number || '1').trim();
+    const academicYear = String(
+      req.body?.academic_year || db.academicSchoolConfig?.academic_year || '2569'
+    ).trim();
+    const semester = String(
+      req.body?.semester || db.academicSchoolConfig?.semester || '1'
+    ).trim();
+
+    const classStudents = (db.schoolMasterStudents || [])
+      .filter(
+        (s) => s.status === 'ACTIVE' && s.grade_level === gradeLevel && s.room_number === roomNumber
+      )
+      .sort((a, b) => a.student_number - b.student_number);
+
+    const list = db.schoolStudentReportCards || [];
+    let syncedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    for (const s of classStudents) {
+      const hydrated = buildOrHydrateStudentReportCard(
+        db,
+        s.id,
+        gradeLevel,
+        roomNumber,
+        academicYear,
+        semester,
+        true
+      );
+      if (!hydrated) continue;
+      hydrated.updated_by = req.authUser!.id;
+      hydrated.updated_at = nowIso;
+
+      const idx = list.findIndex(
+        (c) =>
+          c.student_id === s.id &&
+          c.academic_year === academicYear &&
+          c.semester === semester
+      );
+      if (idx >= 0) list[idx] = hydrated;
+      else list.push(hydrated);
+      syncedCount += 1;
+    }
+
+    db.schoolStudentReportCards = list;
+    saveDb(db);
+    res.json({ ok: true, syncedCount });
+  }
+);
+
+curriculumAndReportRouter.put(
+  '/school-reports/:studentId',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'update'),
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const studentId = String(req.params.studentId);
+    const body = (req.body || {}) as Partial<SchoolStudentReportCardEntity>;
+    const gradeLevel = String(body.grade_level || 'ม.1');
+    const roomNumber = String(body.room_number || '1');
+    const academicYear = String(body.academic_year || db.academicSchoolConfig?.academic_year || '2569');
+    const semester = String(body.semester || db.academicSchoolConfig?.semester || '1');
+
+    const base = buildOrHydrateStudentReportCard(
+      db,
+      studentId,
+      gradeLevel,
+      roomNumber,
+      academicYear,
+      semester,
+      false
+    );
+    if (!base) {
+      res.status(404).json({ ok: false, error: 'ไม่พบนักเรียนในฐานข้อมูลโรงเรียน' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: SchoolStudentReportCardEntity = {
+      ...base,
+      scores: Array.isArray(body.scores) ? body.scores : base.scores,
+      total_school_days:
+        body.total_school_days !== undefined ? Number(body.total_school_days) || 100 : base.total_school_days,
+      attended_days:
+        body.attended_days !== undefined ? Number(body.attended_days) || 0 : base.attended_days,
+      rtw_term1: body.rtw_term1 ?? base.rtw_term1,
+      rtw_term2: body.rtw_term2 ?? base.rtw_term2,
+      rtw_summary: body.rtw_summary ?? base.rtw_summary,
+      traits_term1: body.traits_term1 ?? base.traits_term1,
+      traits_term2: body.traits_term2 ?? base.traits_term2,
+      traits_summary: body.traits_summary ?? base.traits_summary,
+      activities: Array.isArray(body.activities) ? body.activities : base.activities,
+      header_footer: body.header_footer
+        ? { ...base.header_footer, ...body.header_footer }
+        : base.header_footer,
+      updated_by: req.authUser!.id,
+      updated_at: nowIso,
+    };
+
+    const list = db.schoolStudentReportCards || [];
+    const idx = list.findIndex(
+      (c) =>
+        c.student_id === studentId &&
+        c.academic_year === academicYear &&
+        c.semester === semester
+    );
+    if (idx >= 0) list[idx] = updated;
+    else list.push(updated);
+    db.schoolStudentReportCards = list;
+    saveDb(db);
+
+    const metrics = computeSchoolReportMetrics(updated.scores, updated.grade_level);
+    res.json({
+      ok: true,
+      item: {
+        ...updated,
+        gpa_term1: metrics.gpaTerm1,
+        gpa_yearly: metrics.gpaYearly,
+      },
+    });
+  }
+);
+
+function collectCardsForExport(
+  db: PlatformDatabase,
+  body: Record<string, unknown>
+): SchoolStudentReportCardEntity[] {
+  const gradeLevel = String(body.grade_level || 'ม.1');
+  const roomNumber = String(body.room_number || '1');
+  const academicYear = String(body.academic_year || db.academicSchoolConfig?.academic_year || '2569');
+  const semester = String(body.semester || db.academicSchoolConfig?.semester || '1');
+  const hfOverride = body.header_footer as Partial<SchoolReportHeaderFooterConfig> | undefined;
+
+  // If a single draft card was passed directly (live preview of unsaved edits!), render it immediately!
+  if (body.draftCard && typeof body.draftCard === 'object') {
+    const draft = body.draftCard as SchoolStudentReportCardEntity;
+    return [
+      {
+        ...draft,
+        header_footer: hfOverride
+          ? { ...draft.header_footer, ...hfOverride }
+          : draft.header_footer,
+      },
+    ];
+  }
+
+  const studentIds = Array.isArray(body.studentIds)
+    ? (body.studentIds as string[])
+    : null;
+
+  const classStudents = (db.schoolMasterStudents || [])
+    .filter(
+      (s) =>
+        s.status === 'ACTIVE' &&
+        s.grade_level === gradeLevel &&
+        s.room_number === roomNumber &&
+        (!studentIds || studentIds.includes(s.id))
+    )
+    .sort((a, b) => a.student_number - b.student_number);
+
+  return classStudents
+    .map((s) =>
+      buildOrHydrateStudentReportCard(db, s.id, gradeLevel, roomNumber, academicYear, semester, false)
+    )
+    .filter((x): x is SchoolStudentReportCardEntity => Boolean(x))
+    .map((c) => ({
+      ...c,
+      header_footer: hfOverride ? { ...c.header_footer, ...hfOverride } : c.header_footer,
+    }));
+}
+
+curriculumAndReportRouter.post('/school-reports/export/html', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const cards = collectCardsForExport(db, req.body || {});
+  if (cards.length === 0) {
+    res.status(404).json({ ok: false, error: 'ไม่พบรายชื่อนักเรียนในชั้นที่เลือกสำหรับสร้างรายงาน' });
+    return;
+  }
+  const html = buildSchoolReportCardsA4Html(cards, {
+    forWord: false,
+    logoUrl: db.siteSettings?.logo_light_url || '',
+  });
+  const baseName =
+    cards.length === 1
+      ? `รายงานผลการเรียน_${cards[0].student_full_name}_${cards[0].grade_level}_${cards[0].room_number}`
+      : `รายงานผลการเรียนทั้งชั้น_${cards[0].grade_level}_${cards[0].room_number}_ภาค_${cards[0].semester}_${cards[0].academic_year}`;
+  res.json({
+    ok: true,
+    pageCount: cards.length,
+    file_base_name: baseName.replace(/[/\\?%*:|"<>]/g, '_'),
+    html,
+  });
+});
+
+curriculumAndReportRouter.post('/school-reports/export/word', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const cards = collectCardsForExport(db, req.body || {});
+  if (cards.length === 0) {
+    res.status(404).json({ ok: false, error: 'ไม่พบรายชื่อนักเรียนในชั้นที่เลือก' });
+    return;
+  }
+  const html = buildSchoolReportCardsA4Html(cards, {
+    forWord: true,
+    logoUrl: db.siteSettings?.logo_light_url || '',
+  });
+  const baseName =
+    cards.length === 1
+      ? `รายงานผลการเรียน_${cards[0].student_full_name}_${cards[0].grade_level}`
+      : `รายงานผลการเรียนทั้งชั้น_${cards[0].grade_level}_${cards[0].room_number}`;
+  const safeName = encodeURIComponent(`${baseName.replace(/[/\\?%*:|"<>]/g, '_')}.doc`);
+  res.setHeader('Content-Type', 'application/msword; charset=utf-8');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="school-report.doc"; filename*=UTF-8''${safeName}`
+  );
+  res.send(`\uFEFF${html}`);
+});

@@ -519,6 +519,91 @@ export interface AcademicSchoolConfigEntity {
   updated_at: string;
 }
 
+export interface SchoolCurriculumSubjectEntity {
+  id: string;
+  grade_level: string;
+  subject_code: string;
+  subject_name: string;
+  learning_area: string;
+  subject_kind: 'CORE' | 'ADDITIONAL' | 'ACTIVITY';
+  hours_per_semester: number;
+  hours_per_year: number;
+  credits: number;
+  color_key: TimetableColorKey;
+  sort_order: number;
+  is_school_standard: boolean;
+  created_by: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SchoolReportSubjectScoreRow {
+  subject_code: string;
+  subject_name: string;
+  learning_area: string;
+  subject_kind: 'CORE' | 'ADDITIONAL' | 'ACTIVITY';
+  hours_per_semester: number;
+  hours_per_year: number;
+  credits: number;
+  full_score: number;
+  term1_score: number | null;
+  term2_score: number | null;
+}
+
+export interface SchoolReportActivityRow {
+  id: string;
+  title: string;
+  hours_label: string;
+  term1_pass: boolean;
+  term2_pass: boolean;
+}
+
+export interface SchoolReportHeaderFooterConfig {
+  header_title: string;
+  header_subtitle: string;
+  header_term_line: string;
+  show_logo: boolean;
+  teacher_comment: string;
+  footer_note: string;
+  reporter1_name: string;
+  reporter1_title: string;
+  reporter2_name: string;
+  reporter2_title: string;
+  registrar_name: string;
+  registrar_title: string;
+  certifier_name: string;
+  certifier_title: string;
+  show_parent_ack: boolean;
+  font_size_pt: number;
+}
+
+export interface SchoolStudentReportCardEntity {
+  id: string;
+  student_id: string;
+  student_code: string;
+  student_number: number;
+  student_full_name: string;
+  grade_level: string;
+  room_number: string;
+  academic_year: string;
+  semester: string;
+  scores: SchoolReportSubjectScoreRow[];
+  total_school_days: number;
+  attended_days: number;
+  rtw_term1: string;
+  rtw_term2: string;
+  rtw_summary: string;
+  traits_term1: string;
+  traits_term2: string;
+  traits_summary: string;
+  activities: SchoolReportActivityRow[];
+  header_footer: SchoolReportHeaderFooterConfig;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface PlatformDatabase {
   settings: {
     brandName: string;
@@ -574,6 +659,9 @@ export interface PlatformDatabase {
   schoolMasterStudents?: SchoolMasterStudentEntity[];
   teacherTimetableSlots?: TeacherTimetableSlotEntity[];
   academicSchoolConfig?: AcademicSchoolConfigEntity;
+  schoolCurriculumSubjects?: SchoolCurriculumSubjectEntity[];
+  schoolStudentReportCards?: SchoolStudentReportCardEntity[];
+  schoolReportDefaultHeaderFooter?: SchoolReportHeaderFooterConfig;
   generalTasks: GeneralTaskEntity[];
   auditLogs: AuditLogEntity[];
 }

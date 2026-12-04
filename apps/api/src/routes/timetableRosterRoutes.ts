@@ -46,7 +46,18 @@ function buildPp5FromTimetableSlot(
     .sort((a, b) => a.student_number - b.student_number);
 
   const isPrimary = slot.grade_level.startsWith('ป.') || slot.grade_level.startsWith('อ.');
-  const totalHours = isPrimary ? 40 : 20;
+  const matchedCur = (db.schoolCurriculumSubjects || []).find(
+    (c) =>
+      c.is_active &&
+      c.grade_level === slot.grade_level &&
+      ((slot.subject_code &&
+        c.subject_code.replace(/\s+/g, '').toLowerCase() ===
+          slot.subject_code.replace(/\s+/g, '').toLowerCase()) ||
+        c.subject_name.trim() === slot.subject_name.trim())
+  );
+  const totalHours = matchedCur?.hours_per_semester || (isPrimary ? 40 : 20);
+  const credits = matchedCur?.credits ?? (isPrimary ? 1 : 0.5);
+  const subjectKind = matchedCur?.subject_kind || 'CORE';
 
   const doc: AcademicDocumentEntity = {
     id: `adoc-tt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -63,9 +74,9 @@ function buildPp5FromTimetableSlot(
     room_number: slot.room_number,
     subject_code: slot.subject_code,
     subject_name: slot.subject_name,
-    learning_area: slot.learning_area || 'วิทยาศาสตร์และเทคโนโลยี',
-    subject_kind: 'CORE',
-    credits: isPrimary ? 1 : 0.5,
+    learning_area: matchedCur?.learning_area || slot.learning_area || 'วิทยาศาสตร์และเทคโนโลยี',
+    subject_kind: subjectKind,
+    credits,
     total_hours: totalHours,
     teacher_name: teacherFullName,
     head_dept_name: '',

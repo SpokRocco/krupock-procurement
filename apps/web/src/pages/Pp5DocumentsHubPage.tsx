@@ -37,7 +37,11 @@ import {
   Users,
 } from 'lucide-react';
 import { useSiteSettings } from '../context/SiteSettingsContext';
-import { AcademicDocumentDto, apiRequest } from '../lib/apiClient';
+import {
+  AcademicDocumentDto,
+  apiRequest,
+  SchoolCurriculumSubjectDto,
+} from '../lib/apiClient';
 import { generateA4PdfFromHtmlString, triggerBlobDownload } from '../lib/pdfGenerator';
 import { DailyRetroactiveAttendanceModal } from '../components/classroom/DailyRetroactiveAttendanceModal';
 import { WeeklyPenAttendanceModal } from '../components/classroom/WeeklyPenAttendanceModal';
@@ -79,6 +83,20 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   }>({ open: false, docId: '', title: '', mode: 'FULL_PP5', openShare: false });
   const [pdfDownloadingKey, setPdfDownloadingKey] = useState<string>('');
   const [showTraitsGrid, setShowTraitsGrid] = useState<boolean>(false);
+  const [createWizardOpen, setCreateWizardOpen] = useState(false);
+  const [wizardForm, setWizardForm] = useState({
+    grade_level: 'ป.6',
+    room_number: '1',
+    semester: '1',
+    academic_year: '2569',
+    subject_code: '',
+    subject_name: '',
+    learning_area: 'วิทยาศาสตร์และเทคโนโลยี',
+    subject_kind: 'CORE' as 'CORE' | 'ADDITIONAL' | 'ACTIVITY',
+    credits: 1.0,
+    total_hours: 40,
+    autoPullRoster: true,
+  });
   const [toast, setToast] = useState('');
 
   const showToast = (msg: string) => {
@@ -113,6 +131,83 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   const docsQuery = useQuery({
     queryKey: ['academic-docs-list'],
     queryFn: () => apiRequest<{ ok: boolean; items: AcademicDocumentDto[] }>('/academic-docs'),
+  });
+
+  const curriculumQuery = useQuery({
+    queryKey: ['school-curriculum-subjects'],
+    queryFn: () =>
+      apiRequest<{ ok: boolean; items: SchoolCurriculumSubjectDto[] }>(
+        '/school-academic/curriculum'
+      ),
+  });
+
+  const wizardGradeCurriculum = useMemo(
+    () =>
+      (curriculumQuery.data?.items || []).filter(
+        (c) => c.grade_level === wizardForm.grade_level
+      ),
+    [curriculumQuery.data, wizardForm.grade_level]
+  );
+
+  const createFromWizardMutation = useMutation({
+    mutationFn: async () => {
+      const isPrimary = wizardForm.grade_level.startsWith('ป.') || wizardForm.grade_level.startsWith('อ.');
+      const res = await apiRequest<{ ok: boolean; item: AcademicDocumentDto }>('/academic-docs', {
+        method: 'POST',
+        body: JSON.stringify({
+          doc_type: wizardForm.grade_level.startsWith('อ.') ? 'OB1_DEV' : 'PP5_SUBJECT',
+          title_th: `ปพ.5 ${wizardForm.subject_name} ${wizardForm.grade_level}/${wizardForm.room_number} ภาค ${wizardForm.semester}/${wizardForm.academic_year}`,
+          school_name: 'โรงเรียนบ้านหาดเค็ด',
+          affiliation: 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1',
+          academic_year: wizardForm.academic_year,
+          semester: wizardForm.semester,
+          grade_level: wizardForm.grade_level,
+          room_number: wizardForm.room_number,
+          subject_code: wizardForm.subject_code,
+          subject_name: wizardForm.subject_name,
+          learning_area: wizardForm.learning_area,
+          subject_kind: wizardForm.subject_kind,
+          credits: Number(wizardForm.credits) || 1,
+          total_hours: Number(wizardForm.total_hours) || 40,
+          teacher_name: siteSettings.footer_config.authorCredit.authorName || 'นายปิยะพันธุ์ ขันไร่',
+          director_name: siteSettings.director_name_th || '',
+          eval_period_mode: isPrimary ? 'YEARLY' : 'SEMESTER',
+          rounding_policy: 'NO_ROUND',
+          score_ratio: { formative: 60, midterm: 20, final: 20, passIndicatorPct: 50 },
+          indicators: [
+            { id: 'ind1', orderNo: 1, code: `${wizardForm.subject_code || 'ตชว.'} ข้อ 1`, description: 'ความรู้ความเข้าใจและหลักการสำคัญ', maxScore: 30 },
+            { id: 'ind2', orderNo: 2, code: `${wizardForm.subject_code || 'ตชว.'} ข้อ 2`, description: 'ทักษะกระบวนการปฏิบัติและชิ้นงาน', maxScore: 30 },
+          ],
+          students: [],
+          attendance_sessions: [],
+        }),
+      });
+      if (wizardForm.autoPullRoster) {
+        try {
+          const synced = await apiRequest<{ ok: boolean; item: AcademicDocumentDto }>(
+            `/academic-docs/${res.item.id}/sync-roster`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                grade_level: wizardForm.grade_level,
+                room_number: wizardForm.room_number,
+                mode: 'merge',
+              }),
+            }
+          );
+          return synced.item;
+        } catch {
+          return res.item;
+        }
+      }
+      return res.item;
+    },
+    onSuccess: async (createdDoc) => {
+      setCreateWizardOpen(false);
+      await invalidateDocs();
+      setEditingDoc(createdDoc);
+      showToast(`สร้างเล่ม "${createdDoc.title_th}" (ดึงนักเรียน ${createdDoc.students.length} คน) สำเร็จ!`);
+    },
   });
 
   useEffect(() => {
@@ -1555,7 +1650,199 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
           }
         />
 
-        <Pp5PrintSpoolModal
+        {/* Smart Create ปพ.5 Wizard Modal (Pick from School Curriculum DB OR Any Custom Subject!) */}
+      {createWizardOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setCreateWizardOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-[28px] bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-2xl p-5 space-y-4 animate-popup-spring"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  สร้างเล่ม ปพ.5 ใหม่ (เชื่อมโครงสร้างรายวิชาโรงเรียน)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  เลือกรายวิชาตามโครงสร้างหลักสูตรแต่ละชั้น หรือพิมพ์รายวิชาอื่นเพิ่มเติมได้เอง
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateWizardOpen(false)}
+                className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+              >
+                ปิด
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <label className="space-y-1">
+                <span className="font-bold">ระดับชั้น</span>
+                <select
+                  value={wizardForm.grade_level}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, grade_level: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
+                >
+                  {['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'].map(
+                    (g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    )
+                  )}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">ห้อง</span>
+                <input
+                  value={wizardForm.room_number}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, room_number: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">ภาค / ปีการศึกษา</span>
+                <div className="flex gap-1">
+                  <input
+                    value={wizardForm.semester}
+                    onChange={(e) =>
+                      setWizardForm({ ...wizardForm, semester: e.target.value })
+                    }
+                    className="w-1/3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-2 text-center font-bold"
+                  />
+                  <input
+                    value={wizardForm.academic_year}
+                    onChange={(e) =>
+                      setWizardForm({ ...wizardForm, academic_year: e.target.value })
+                    }
+                    className="w-2/3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 text-center font-bold"
+                  />
+                </div>
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="font-bold text-indigo-700 dark:text-indigo-300">
+                เลือกรายวิชาจากโครงสร้างหลักสูตรโรงเรียน (ชั้น {wizardForm.grade_level})
+              </span>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const picked = wizardGradeCurriculum.find((c) => c.id === e.target.value);
+                  if (!picked) return;
+                  setWizardForm({
+                    ...wizardForm,
+                    subject_code: picked.subject_code,
+                    subject_name: picked.subject_name,
+                    learning_area: picked.learning_area,
+                    subject_kind: picked.subject_kind,
+                    credits: picked.credits,
+                    total_hours: picked.hours_per_semester,
+                  });
+                }}
+                className="w-full rounded-xl border-2 border-indigo-300 dark:border-indigo-700 bg-indigo-50/70 dark:bg-indigo-950/50 px-3 py-2 font-extrabold"
+              >
+                <option value="">
+                  — เลือกวิชาจากโครงสร้างโรงเรียน ({wizardGradeCurriculum.length} วิชา) หรือกรอกวิชาอื่นด้านล่าง —
+                </option>
+                {wizardGradeCurriculum.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.subject_code} · {c.subject_name} ({c.hours_per_semester} ชม./ภาค · {c.credits} นก.)
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="space-y-1">
+                <span className="font-bold">รหัสวิชา</span>
+                <input
+                  value={wizardForm.subject_code}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, subject_code: e.target.value })
+                  }
+                  placeholder="เช่น ท 16101 หรือ ว 21201"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono font-bold"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">ชื่อรายวิชา *</span>
+                <input
+                  value={wizardForm.subject_name}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, subject_name: e.target.value })
+                  }
+                  placeholder="ชื่อรายวิชา (รวมถึงวิชาที่ไม่อยู่ในตารางสอน)"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">เวลาเรียนเต็ม (ชม./ภาค)</span>
+                <input
+                  type="number"
+                  value={wizardForm.total_hours}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, total_hours: Number(e.target.value) || 20 })
+                  }
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">หน่วยกิต / น้ำหนัก</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={wizardForm.credits}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, credits: Number(e.target.value) || 0.5 })
+                  }
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
+                />
+              </label>
+            </div>
+
+            <label className="flex items-center gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={wizardForm.autoPullRoster}
+                onChange={(e) =>
+                  setWizardForm({ ...wizardForm, autoPullRoster: e.target.checked })
+                }
+              />
+              <span className="font-bold text-emerald-900 dark:text-emerald-200">
+                ดึงรายชื่อนักเรียนชั้น {wizardForm.grade_level}/{wizardForm.room_number} จากฐานข้อมูลโรงเรียนเข้าเล่มทันที
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setCreateWizardOpen(false)}
+                className="px-4 py-2 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={!wizardForm.subject_name.trim() || createFromWizardMutation.isPending}
+                onClick={() => createFromWizardMutation.mutate()}
+                className="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer disabled:opacity-50"
+              >
+                {createFromWizardMutation.isPending ? 'กำลังสร้างเล่ม ปพ.5...' : 'สร้างเล่ม ปพ.5 ทันที'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Pp5PrintSpoolModal
           open={printModal.open}
           documentId={printModal.docId}
           documentTitle={printModal.title}
@@ -1596,20 +1883,29 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {onNavigate && (
-            <button
-              type="button"
-              onClick={() => onNavigate('/classroom/timetable')}
-              className="px-4 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <CalendarDays className="w-4 h-4" /> ตารางสอนสีสัน &amp; ฐานข้อมูลนักเรียน
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('/classroom/timetable')}
+                className="px-4 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <CalendarDays className="w-4 h-4" /> ตารางสอน &amp; โครงสร้างรายวิชา
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/classroom/school-report')}
+                className="px-4 py-2.5 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Award className="w-4 h-4" /> รายงานผลโรงเรียน (A4 1 แผ่น)
+              </button>
+            </>
           )}
           <button
             type="button"
-            onClick={() => createDocMutation.mutate('PP5_SUBJECT')}
+            onClick={() => setCreateWizardOpen(true)}
             className="px-5 py-2.5 rounded-full bg-white text-indigo-800 hover:bg-amber-50 text-xs font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> สร้างเล่ม ปพ.5 ใหม่ทันที
+            <Plus className="w-4 h-4" /> สร้างเล่ม ปพ.5 (เลือกจากรายวิชาโรงเรียน / วิชาอื่น)
           </button>
         </div>
       </div>
@@ -1838,6 +2134,198 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
           ))}
         </div>
       </div>
+
+      {/* Smart Create ปพ.5 Wizard Modal (Pick from School Curriculum DB OR Any Custom Subject!) */}
+      {createWizardOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setCreateWizardOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-[28px] bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-2xl p-5 space-y-4 animate-popup-spring"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  สร้างเล่ม ปพ.5 ใหม่ (เชื่อมโครงสร้างรายวิชาโรงเรียน)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  เลือกรายวิชาตามโครงสร้างหลักสูตรแต่ละชั้น หรือพิมพ์รายวิชาอื่นเพิ่มเติมได้เอง
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateWizardOpen(false)}
+                className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+              >
+                ปิด
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <label className="space-y-1">
+                <span className="font-bold">ระดับชั้น</span>
+                <select
+                  value={wizardForm.grade_level}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, grade_level: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
+                >
+                  {['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'].map(
+                    (g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    )
+                  )}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">ห้อง</span>
+                <input
+                  value={wizardForm.room_number}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, room_number: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">ภาค / ปีการศึกษา</span>
+                <div className="flex gap-1">
+                  <input
+                    value={wizardForm.semester}
+                    onChange={(e) =>
+                      setWizardForm({ ...wizardForm, semester: e.target.value })
+                    }
+                    className="w-1/3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-2 text-center font-bold"
+                  />
+                  <input
+                    value={wizardForm.academic_year}
+                    onChange={(e) =>
+                      setWizardForm({ ...wizardForm, academic_year: e.target.value })
+                    }
+                    className="w-2/3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 text-center font-bold"
+                  />
+                </div>
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="font-bold text-indigo-700 dark:text-indigo-300">
+                เลือกรายวิชาจากโครงสร้างหลักสูตรโรงเรียน (ชั้น {wizardForm.grade_level})
+              </span>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const picked = wizardGradeCurriculum.find((c) => c.id === e.target.value);
+                  if (!picked) return;
+                  setWizardForm({
+                    ...wizardForm,
+                    subject_code: picked.subject_code,
+                    subject_name: picked.subject_name,
+                    learning_area: picked.learning_area,
+                    subject_kind: picked.subject_kind,
+                    credits: picked.credits,
+                    total_hours: picked.hours_per_semester,
+                  });
+                }}
+                className="w-full rounded-xl border-2 border-indigo-300 dark:border-indigo-700 bg-indigo-50/70 dark:bg-indigo-950/50 px-3 py-2 font-extrabold"
+              >
+                <option value="">
+                  — เลือกวิชาจากโครงสร้างโรงเรียน ({wizardGradeCurriculum.length} วิชา) หรือกรอกวิชาอื่นด้านล่าง —
+                </option>
+                {wizardGradeCurriculum.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.subject_code} · {c.subject_name} ({c.hours_per_semester} ชม./ภาค · {c.credits} นก.)
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="space-y-1">
+                <span className="font-bold">รหัสวิชา</span>
+                <input
+                  value={wizardForm.subject_code}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, subject_code: e.target.value })
+                  }
+                  placeholder="เช่น ท 16101 หรือ ว 21201"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono font-bold"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">ชื่อรายวิชา *</span>
+                <input
+                  value={wizardForm.subject_name}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, subject_name: e.target.value })
+                  }
+                  placeholder="ชื่อรายวิชา (รวมถึงวิชาที่ไม่อยู่ในตารางสอน)"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">เวลาเรียนเต็ม (ชม./ภาค)</span>
+                <input
+                  type="number"
+                  value={wizardForm.total_hours}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, total_hours: Number(e.target.value) || 20 })
+                  }
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">หน่วยกิต / น้ำหนัก</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={wizardForm.credits}
+                  onChange={(e) =>
+                    setWizardForm({ ...wizardForm, credits: Number(e.target.value) || 0.5 })
+                  }
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
+                />
+              </label>
+            </div>
+
+            <label className="flex items-center gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={wizardForm.autoPullRoster}
+                onChange={(e) =>
+                  setWizardForm({ ...wizardForm, autoPullRoster: e.target.checked })
+                }
+              />
+              <span className="font-bold text-emerald-900 dark:text-emerald-200">
+                ดึงรายชื่อนักเรียนชั้น {wizardForm.grade_level}/{wizardForm.room_number} จากฐานข้อมูลโรงเรียนเข้าเล่มทันที
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setCreateWizardOpen(false)}
+                className="px-4 py-2 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={!wizardForm.subject_name.trim() || createFromWizardMutation.isPending}
+                onClick={() => createFromWizardMutation.mutate()}
+                className="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer disabled:opacity-50"
+              >
+                {createFromWizardMutation.isPending ? 'กำลังสร้างเล่ม ปพ.5...' : 'สร้างเล่ม ปพ.5 ทันที'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Pp5PrintSpoolModal
         open={printModal.open}
