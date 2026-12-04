@@ -18,6 +18,7 @@ import {
 import type {
   ClassHomeroomAssignmentEntity,
   ClassHomeroomTeacherEntry,
+  SavingsReportArchiveEntity,
   StudentSavingEntryEntity,
 } from '../types/storeTypes.js';
 
@@ -1024,6 +1025,93 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
     access.allowedGradeSet.has(a.grade_level)
   );
 
+  // ============================================================================
+  // 4E. SPIDER WEB (RADAR CHART) COHORT & PROBLEM COMPARISON (0–100 NORMALIZED)
+  // ============================================================================
+  const maxMonthVal = Math.max(1, ...individualProfiles.map((p) => p.month_total));
+  const sortedByMonth = [...individualProfiles].sort((a, b) => b.month_total - a.month_total);
+  const highCutoff = Math.max(1, Math.ceil(sortedByMonth.length * 0.35));
+  const highGroup = sortedByMonth.slice(0, highCutoff);
+  const lowRiskGroup = individualProfiles.filter(
+    (p) =>
+      p.auditFlag === 'MISSING_ALL' ||
+      p.auditFlag === 'LOW_FREQUENCY' ||
+      p.month_total < scopedMeanMonthly * 0.7
+  );
+  const safeLowGroup = lowRiskGroup.length > 0 ? lowRiskGroup : sortedByMonth.slice(-highCutoff);
+
+  const cohortScores = (grp: typeof individualProfiles) => {
+    if (grp.length === 0) {
+      return {
+        consistency: 0,
+        volume: 0,
+        participation: 0,
+        stability: 0,
+        growth: 0,
+        auditHealth: 0,
+      };
+    }
+    const consistency = Math.round(calcMean(grp.map((p) => p.consistency_pct)));
+    const volume = Math.round(
+      Math.min(100, (calcMean(grp.map((p) => p.month_total)) / maxMonthVal) * 100)
+    );
+    const participation = Math.round(
+      (grp.filter((p) => p.month_total > 0).length / grp.length) * 100
+    );
+    const avgAbsZ = calcMean(grp.map((p) => Math.min(3, Math.abs(p.z_score))));
+    const stability = Math.round(Math.max(15, 100 - avgAbsZ * 28));
+    const avgMom = calcMean(grp.map((p) => Math.max(-100, Math.min(100, p.mom_change_pct))));
+    const growth = Math.round(Math.max(10, Math.min(100, 50 + avgMom * 0.5)));
+    const auditHealth = Math.round(
+      (grp.filter((p) => p.auditFlag === 'NORMAL_CONSISTENT').length / grp.length) * 100
+    );
+    return { consistency, volume, participation, stability, growth, auditHealth };
+  };
+
+  const sHigh = cohortScores(highGroup);
+  const sAll = cohortScores(individualProfiles);
+  const sLow = cohortScores(safeLowGroup);
+
+  const spiderCohortAxes = [
+    { axis: 'ความสม่ำเสมอ', highGroup: sHigh.consistency, averageAll: sAll.consistency, lowRiskGroup: sLow.consistency },
+    { axis: 'ระดับยอดฝาก', highGroup: sHigh.volume, averageAll: sAll.volume, lowRiskGroup: sLow.volume },
+    { axis: 'การมีส่วนร่วม', highGroup: sHigh.participation, averageAll: sAll.participation, lowRiskGroup: sLow.participation },
+    { axis: 'ความเสถียร/ไร้ผันผวน', highGroup: sHigh.stability, averageAll: sAll.stability, lowRiskGroup: sLow.stability },
+    { axis: 'แนวโน้มเติบโต', highGroup: sHigh.growth, averageAll: sAll.growth, lowRiskGroup: sLow.growth },
+    { axis: 'ปลอดปัญหาออดิท', highGroup: sHigh.auditHealth, averageAll: sAll.auditHealth, lowRiskGroup: sLow.auditHealth },
+  ];
+
+  const totalStuDenom = Math.max(1, individualProfiles.length);
+  const missingAllCnt = anomalies.filter((a) => a.flagType === 'MISSING_ALL').length;
+  const highSpikeCnt = anomalies.filter((a) => a.flagType === 'HIGH_SPIKE_OUTLIER').length;
+  const lowFreqCnt = anomalies.filter((a) => a.flagType === 'LOW_FREQUENCY').length;
+  const momDropCnt = anomalies.filter((a) => a.flagType === 'MOM_DROP').length;
+  const normalCnt = individualProfiles.filter((p) => p.auditFlag === 'NORMAL_CONSISTENT').length;
+
+  const spiderProblemAxes = [
+    { axis: 'ขาดฝากทั้งเดือน', severityPct: Math.min(100, Math.round((missingAllCnt / totalStuDenom) * 100 * 2.5)), count: missingAllCnt },
+    { axis: 'ฝากสูงผิดปกติ (Outlier)', severityPct: Math.min(100, Math.round((highSpikeCnt / totalStuDenom) * 100 * 2.2)), count: highSpikeCnt },
+    { axis: 'ขาดฝากบ่อย (<50%)', severityPct: Math.min(100, Math.round((lowFreqCnt / totalStuDenom) * 100 * 2.5)), count: lowFreqCnt },
+    { axis: 'ยอดลดลงเทียบเดือนก่อน', severityPct: Math.min(100, Math.round((momDropCnt / totalStuDenom) * 100 * 2.5)), count: momDropCnt },
+    { axis: 'ความต่างสูง-ต่ำ', severityPct: Math.min(100, scopedMeanMonthly > 0 ? Math.round((calcStd(scopedMonthlyValues, scopedMeanMonthly) / scopedMeanMonthly) * 70) : 0), count: sortedByMonth.length },
+    { axis: 'ต้องติดตามรายบุคคล', severityPct: Math.min(100, Math.round((new Set(anomalies.map((a) => a.student_id)).size / totalStuDenom) * 100)), count: new Set(anomalies.map((a) => a.student_id)).size },
+  ];
+
+  const participationRatePct =
+    scopedStudents.length > 0
+      ? Number(((individualProfiles.filter((p) => p.month_total > 0).length / scopedStudents.length) * 100).toFixed(1))
+      : 0;
+
+  // Auto-synthesized strengths for Book Cover & Infographic
+  const autoStrengths: string[] = [
+    `อัตราการมีส่วนร่วมออมเงิน ${participationRatePct}% (${individualProfiles.filter((p) => p.month_total > 0).length} จาก ${scopedStudents.length} คน)`,
+    Math.abs(variance) < 0.01
+      ? `ผ่านการตรวจออดิทกระทบยอดบัญชีลงตัว 100% (ยอดรายคน = ยอดรายวัน = ${sumByStudents.toLocaleString('th-TH')} บาท)`
+      : `ตรวจพบผลต่างกระทบยอด ${variance.toLocaleString('th-TH')} บาท (อยู่ระหว่างตรวจสอบ)`,
+    `ยอดเงินออมสะสมสุทธิรวม ${Number(totalCumulativeAmount.toFixed(0)).toLocaleString('th-TH')} บาท (เฉลี่ย ${scopedStudents.length > 0 ? (sumByStudents / scopedStudents.length).toFixed(1) : '0'} บาท/คน/เดือน)`,
+    `นักเรียนออมเงินปกติสม่ำเสมอ ${normalCnt} คน · ระบบเฝ้าระวังและดูแลรายบุคคลครบทั้ง ${anomalies.length} จุดแจ้งเตือน`,
+  ];
+
   res.json({
     ok: true,
     accessScope: {
@@ -1045,6 +1133,7 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
     summary: {
       studentCount: scopedStudents.length,
       activeSaversCount: eligibleForDraw.length,
+      participationPct: participationRatePct,
       monthTotal: sumByStudents,
       cumulativeTotal: Number(totalCumulativeAmount.toFixed(2)),
       avgPerStudent:
@@ -1052,6 +1141,14 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
           ? Number((sumByStudents / scopedStudents.length).toFixed(1))
           : 0,
     },
+    autoStrengths,
+    spiderWebAnalysis: {
+      highGroupCount: highGroup.length,
+      lowRiskGroupCount: safeLowGroup.length,
+      cohortAxes: spiderCohortAxes,
+      problemAxes: spiderProblemAxes,
+    },
+    archivesCount: (db.savingsReportArchives || []).length,
     dailySeries,
     weeklySeries: weekBuckets,
     monthlySeries,
@@ -1171,4 +1268,223 @@ savingsRouter.put('/homerooms', authenticateJwt, (req: AuthenticatedRequest, res
   );
 
   res.json({ ok: true, item: entry });
+});
+
+// ============================================================================
+// 6. MULTI-MONTH BOUND BOOK DATA (รูปเล่มรวมหลายเดือนตามช่วงเทอม/เดือนที่เลือก)
+// ============================================================================
+function listMonthKeysBetween(startMk: string, endMk: string, maxMonths = 12): string[] {
+  const s = parseMonthKey(startMk);
+  const e = parseMonthKey(endMk);
+  let y = s.beYear;
+  let m = s.month;
+  const out: string[] = [];
+  while ((y < e.beYear || (y === e.beYear && m <= e.month)) && out.length < maxMonths) {
+    out.push(`${y}-${String(m).padStart(2, '0')}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return out.length > 0 ? out : [`${s.beYear}-${String(s.month).padStart(2, '0')}`];
+}
+
+savingsRouter.get('/book-data', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const access = resolveTeacherAccessScope(req, db);
+  const rawGrade = String(req.query.grade_level || access.homeroomGrade).trim();
+  const gradeLevel = access.allowedGradeSet.has(rawGrade) ? rawGrade : access.homeroomGrade;
+  const roomNumber = String(req.query.room_number || '1').trim();
+  const startMonth = String(req.query.start_month || '2569-11').trim();
+  const endMonth = String(req.query.end_month || '2570-03').trim();
+
+  const monthKeys = listMonthKeysBetween(startMonth, endMonth, 12);
+  const students = (db.schoolMasterStudents || [])
+    .filter((s) => s.status === 'ACTIVE' && s.grade_level === gradeLevel)
+    .sort((a, b) => a.student_number - b.student_number);
+
+  const allEntries = db.studentSavingEntries || [];
+  let grandRangeDeposit = 0;
+
+  const months = monthKeys.map((mk) => {
+    const { beYear, adYear, month } = parseMonthKey(mk);
+    const daysInMonth = new Date(adYear, month, 0).getDate();
+    let monthClassTotal = 0;
+    let monthCarryTotal = 0;
+    const rows = students.map((stu) => {
+      const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
+      let carry = 0;
+      let mTotal = 0;
+      let savingDays = 0;
+      const daily: Record<number, number> = {};
+      for (const e of stuEntries) {
+        if (e.month_key < mk) carry += e.amount;
+        else if (e.month_key === mk) {
+          const d = Number(e.date.slice(8, 10));
+          if (d >= 1 && d <= daysInMonth) daily[d] = (daily[d] || 0) + e.amount;
+          mTotal += e.amount;
+          if (e.amount > 0) savingDays += 1;
+        }
+      }
+      monthCarryTotal += carry;
+      monthClassTotal += mTotal;
+      return {
+        student_id: stu.id,
+        student_number: stu.student_number,
+        student_code: stu.student_code,
+        full_name: stu.full_name,
+        carry_forward: Number(carry.toFixed(2)),
+        daily,
+        month_total: Number(mTotal.toFixed(2)),
+        cumulative_total: Number((carry + mTotal).toFixed(2)),
+        saving_days_count: savingDays,
+      };
+    });
+    grandRangeDeposit += monthClassTotal;
+    return {
+      month_key: mk,
+      beYear,
+      month,
+      daysInMonth,
+      classCarryForward: Number(monthCarryTotal.toFixed(2)),
+      classMonthTotal: Number(monthClassTotal.toFixed(2)),
+      classCumulativeTotal: Number((monthCarryTotal + monthClassTotal).toFixed(2)),
+      rows,
+    };
+  });
+
+  const lastMonthCum = months[months.length - 1]?.classCumulativeTotal || 0;
+  const activeSaversInRange = new Set(
+    allEntries
+      .filter(
+        (e) =>
+          students.some((s) => s.id === e.student_id) &&
+          monthKeys.includes(e.month_key) &&
+          e.amount > 0
+      )
+      .map((e) => e.student_id)
+  ).size;
+
+  const homeroomTeachers = getHomeroomTeachersForClass(db, gradeLevel, roomNumber);
+
+  res.json({
+    ok: true,
+    grade_level: gradeLevel,
+    start_month: monthKeys[0],
+    end_month: monthKeys[monthKeys.length - 1],
+    monthCount: monthKeys.length,
+    studentCount: students.length,
+    activeSaversInRange,
+    participationPct:
+      students.length > 0 ? Number(((activeSaversInRange / students.length) * 100).toFixed(1)) : 0,
+    grandRangeDeposit: Number(grandRangeDeposit.toFixed(2)),
+    cumulativeEndTotal: Number(lastMonthCum.toFixed(2)),
+    homeroomTeachers,
+    months,
+  });
+});
+
+// ============================================================================
+// 7. SAVED REPORT ARCHIVES DB + PUBLIC QR/SOCIAL INFOGRAPHIC SHARE
+// ============================================================================
+savingsRouter.get('/archives', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const access = resolveTeacherAccessScope(req, db);
+  const all = db.savingsReportArchives || [];
+  const items = access.isSuperAdmin
+    ? all
+    : all.filter(
+        (a) =>
+          a.grade_level === 'ALL' ||
+          access.allowedGradeSet.has(a.grade_level) ||
+          a.created_by === req.authUser?.fullName
+      );
+  res.json({ ok: true, items });
+});
+
+savingsRouter.post('/archives', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const b = req.body || {};
+  const list = db.savingsReportArchives || [];
+  const seq = String(list.length + 1).padStart(3, '0');
+  const shareToken = `sav-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+  const entry: SavingsReportArchiveEntity = {
+    id: `sar-${Date.now().toString(36)}`,
+    share_token: shareToken,
+    report_code: String(b.report_code || `หค.ออม.${seq}/2569`),
+    report_kind: b.report_kind || 'INFOGRAPHIC_PORTRAIT_A4_P',
+    title_th: String(b.title_th || 'รายงานสรุปการออมทรัพย์นักเรียน โรงเรียนบ้านหาดเค็ด'),
+    grade_level: String(b.grade_level || 'ALL'),
+    start_month_key: String(b.start_month_key || '2569-11'),
+    end_month_key: String(b.end_month_key || '2569-12'),
+    term_range_label: String(b.term_range_label || 'ภาคเรียนที่ 2 ปีการศึกษา 2569'),
+    cover_config: b.cover_config || {
+      theme: 'emerald_school',
+      titleTh: 'สมุดบันทึกการออมทรัพย์นักเรียน',
+      subtitleTh: 'โครงการธนาคารโรงเรียน · ส่งเสริมวินัยทางการเงิน',
+      academicYearLabel: 'ปีการศึกษา 2569',
+      showAutoStrengths: true,
+      showKpiBadges: true,
+      advisorNote: '',
+    },
+    summary_snapshot: b.summary_snapshot || {
+      schoolName: 'โรงเรียนบ้านหาดเค็ด',
+      affiliation: 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1',
+      scopeTitle: 'ภาพรวมทั้งโรงเรียน',
+      totalStudents: 74,
+      activeSavers: 0,
+      participationPct: 0,
+      totalDeposit: 0,
+      cumulativeTotal: 0,
+      avgPerStudent: 0,
+      isBalanced: true,
+      missingAllCount: 0,
+      highSpikeCount: 0,
+      lowFreqCount: 0,
+      autoStrengths: [],
+      top3: [],
+      levelComparison: [],
+      spiderAxes: [],
+    },
+    created_by: req.authUser?.fullName || 'ครูประจำชั้น',
+    created_at: new Date().toISOString(),
+  };
+
+  db.savingsReportArchives = [entry, ...list].slice(0, 100);
+  saveDb(db);
+
+  logAudit(
+    req.authUser!,
+    'CREATE',
+    'STUDENT_SAVINGS',
+    'SavingsReportArchive',
+    `บันทึกรีพอร์ต/รูปเล่มการออมเงินลงฐานข้อมูล: ${entry.report_code} (${entry.report_kind})`,
+    entry.id
+  );
+
+  res.status(201).json({ ok: true, item: entry });
+});
+
+savingsRouter.delete('/archives/:id', authenticateJwt, (req, res) => {
+  const db = getDb();
+  db.savingsReportArchives = (db.savingsReportArchives || []).filter(
+    (a) => a.id !== req.params.id
+  );
+  saveDb(db);
+  res.json({ ok: true, deletedId: req.params.id });
+});
+
+// Public endpoint (NO LOGIN required — opened via QR Code / LINE / Facebook share!)
+savingsRouter.get('/public-infographic/:shareToken', (req, res) => {
+  const db = getDb();
+  const found = (db.savingsReportArchives || []).find(
+    (a) => a.share_token === req.params.shareToken
+  );
+  if (!found) {
+    res.status(404).json({ ok: false, error: 'ไม่พบรายงานอินโฟกราฟิกตามลิงก์หรือ QR Code นี้' });
+    return;
+  }
+  res.json({ ok: true, item: found });
 });

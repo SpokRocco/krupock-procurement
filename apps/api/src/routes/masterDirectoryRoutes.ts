@@ -210,6 +210,7 @@ masterDirectoryRouter.post('/students', authenticateJwt, (req: AuthenticatedRequ
     term_key: activeKey,
     address: String(b.address || '').trim(),
     phone: String(b.phone || '').trim(),
+    photo_url: typeof b.photo_url === 'string' ? b.photo_url.slice(0, 450_000) : '',
     guardian_name: String(b.guardian_name || '').trim(),
     guardian_phone: String(b.guardian_phone || b.phone || '').trim(),
     status: 'ACTIVE',
@@ -252,6 +253,12 @@ masterDirectoryRouter.put('/students/:id', authenticateJwt, (req: AuthenticatedR
     birth_date_th: b.birth_date_th !== undefined ? String(b.birth_date_th).trim() : prev.birth_date_th,
     address: b.address !== undefined ? String(b.address).trim() : prev.address,
     phone: b.phone !== undefined ? String(b.phone).trim() : prev.phone,
+    photo_url:
+      b.photo_url !== undefined
+        ? typeof b.photo_url === 'string'
+          ? b.photo_url.slice(0, 450_000)
+          : ''
+        : prev.photo_url,
     guardian_name: b.guardian_name !== undefined ? String(b.guardian_name).trim() : prev.guardian_name,
     guardian_phone: b.guardian_phone !== undefined ? String(b.guardian_phone).trim() : prev.guardian_phone,
     grade_level: nextGrade,
@@ -674,6 +681,55 @@ masterDirectoryRouter.delete('/teachers/:id', authenticateJwt, (req: Authenticat
   }
   db.schoolMasterTeachers = (db.schoolMasterTeachers || []).filter((t) => t.id !== req.params.id);
   syncHomeroomAssignmentsFromTeachers(db);
+  saveDb(db);
+  res.json({ ok: true, deletedId: req.params.id });
+});
+
+// ============================================================================
+// 5. STUDENT ID CARD PROJECT TEMPLATES (บันทึกต้นแบบบัตรโครงการของครู)
+// ============================================================================
+masterDirectoryRouter.get('/id-card-templates', authenticateJwt, (_req, res) => {
+  const db = getDb();
+  res.json({ ok: true, items: db.studentIdCardTemplates || [] });
+});
+
+masterDirectoryRouter.post('/id-card-templates', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const b = req.body || {};
+  const entry = {
+    id: String(b.id || `idtpl-${Date.now().toString(36)}`),
+    name_th: String(b.name_th || 'ต้นแบบบัตรโครงการใหม่').trim(),
+    project_title: String(b.project_title || 'บัตรประจำตัวนักเรียน โรงเรียนบ้านหาดเค็ด').trim(),
+    orientation: (b.orientation === 'PORTRAIT' ? 'PORTRAIT' : 'LANDSCAPE') as 'LANDSCAPE' | 'PORTRAIT',
+    theme_key: String(b.theme_key || 'emerald_school'),
+    custom_bg_data_url:
+      typeof b.custom_bg_data_url === 'string' ? b.custom_bg_data_url.slice(0, 1_500_000) : '',
+    academic_year: String(b.academic_year || '2569'),
+    expiry_label: String(b.expiry_label || '31 มีนาคม 2570'),
+    fields_config: {
+      showPhoto: b.fields_config?.showPhoto !== false,
+      showStudentCode: b.fields_config?.showStudentCode !== false,
+      showNationalId: Boolean(b.fields_config?.showNationalId ?? true),
+      maskNationalIdPdpa: Boolean(b.fields_config?.maskNationalIdPdpa ?? true),
+      showBirthDate: Boolean(b.fields_config?.showBirthDate ?? false),
+      showPhone: Boolean(b.fields_config?.showPhone ?? true),
+      showAddress: Boolean(b.fields_config?.showAddress ?? false),
+      showQrCode: b.fields_config?.showQrCode !== false,
+    },
+    created_by: req.authUser?.fullName || 'ครูประจำชั้น',
+    updated_at: new Date().toISOString(),
+  };
+  const list = (db.studentIdCardTemplates || []).filter((t) => t.id !== entry.id);
+  db.studentIdCardTemplates = [entry, ...list].slice(0, 30);
+  saveDb(db);
+  res.status(201).json({ ok: true, item: entry });
+});
+
+masterDirectoryRouter.delete('/id-card-templates/:id', authenticateJwt, (req, res) => {
+  const db = getDb();
+  db.studentIdCardTemplates = (db.studentIdCardTemplates || []).filter(
+    (t) => t.id !== req.params.id
+  );
   saveDb(db);
   res.json({ ok: true, deletedId: req.params.id });
 });

@@ -485,6 +485,8 @@ export interface SchoolMasterStudentEntity {
   term_key?: string;
   address?: string;
   phone?: string;
+  /** Optional student profile photo (compressed Base64 Data URL stored natively in DB) */
+  photo_url?: string;
   status: 'ACTIVE' | 'TRANSFERRED' | 'GRADUATED';
   guardian_name: string;
   guardian_phone: string;
@@ -864,7 +866,9 @@ export interface PlatformDatabase {
   dailyMilkLogs?: DailyMilkLogEntity[];
   monthlyGrowthRecords?: MonthlyGrowthRecordEntity[];
   studentSavingEntries?: StudentSavingEntryEntity[];
+  savingsReportArchives?: SavingsReportArchiveEntity[];
   classHomeroomAssignments?: ClassHomeroomAssignmentEntity[];
+  studentIdCardTemplates?: StudentIdCardTemplateEntity[];
   savingsP4AuthenticSynced?: boolean;
   assetRegistryItems?: AssetRegistryItemEntity[];
   assetTypes?: AssetTypeEntity[];
@@ -948,6 +952,93 @@ export interface IotTelemetryPointEntity {
   temperatureC: number;
   lightLux: number;
   valveStatus: 'ON' | 'OFF';
+}
+
+export interface SavingsCoverConfig {
+  theme: 'royal_gold' | 'emerald_school' | 'sunset_modern' | 'indigo_obec';
+  titleTh: string;
+  subtitleTh: string;
+  academicYearLabel: string;
+  showAutoStrengths: boolean;
+  showKpiBadges: boolean;
+  advisorNote: string;
+}
+
+export interface SavingsReportArchiveEntity {
+  id: string;
+  share_token: string;
+  report_code: string;
+  report_kind:
+    | 'MONTHLY_BOOK'
+    | 'FULL_BOUND_BOOK'
+    | 'COMPARISON_OVERVIEW_A4_L'
+    | 'INFOGRAPHIC_PORTRAIT_A4_P';
+  title_th: string;
+  grade_level: string;
+  start_month_key: string;
+  end_month_key: string;
+  term_range_label: string;
+  cover_config: SavingsCoverConfig;
+  summary_snapshot: {
+    schoolName: string;
+    affiliation: string;
+    scopeTitle: string;
+    totalStudents: number;
+    activeSavers: number;
+    participationPct: number;
+    totalDeposit: number;
+    cumulativeTotal: number;
+    avgPerStudent: number;
+    isBalanced: boolean;
+    missingAllCount: number;
+    highSpikeCount: number;
+    lowFreqCount: number;
+    autoStrengths: string[];
+    top3: Array<{
+      full_name: string;
+      grade_level: string;
+      month_total: number;
+      cumulative_total: number;
+    }>;
+    levelComparison: Array<{
+      labelTh: string;
+      student_count: number;
+      month_total: number;
+      cumulative_total: number;
+      avg_per_student: number;
+    }>;
+    spiderAxes: Array<{
+      axis: string;
+      highGroup: number;
+      averageAll: number;
+      lowRiskGroup: number;
+    }>;
+  };
+  created_by: string;
+  created_at: string;
+}
+
+export interface StudentIdCardTemplateEntity {
+  id: string;
+  name_th: string;
+  project_title: string;
+  orientation: 'LANDSCAPE' | 'PORTRAIT';
+  theme_key: string;
+  custom_bg_data_url?: string;
+  academic_year: string;
+  expiry_label: string;
+  fields_config: {
+    showPhoto: boolean;
+    showStudentCode: boolean;
+    showNationalId: boolean;
+    maskNationalIdPdpa: boolean;
+    showBirthDate: boolean;
+    showPhone: boolean;
+    showAddress: boolean;
+    showQrCode: boolean;
+  };
+  created_by: string;
+  updated_at: string;
 }
 
 export interface ClassHomeroomTeacherEntry {

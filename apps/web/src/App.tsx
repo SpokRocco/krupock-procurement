@@ -15,7 +15,9 @@ import { SchoolReportCardPage } from './pages/SchoolReportCardPage';
 import { ClassroomHealthMilkPage } from './pages/ClassroomHealthMilkPage';
 import { ClassroomSavingsPage } from './pages/ClassroomSavingsPage';
 import { MasterDirectoryPage } from './pages/MasterDirectoryPage';
+import { StudentIdCardStudioPage } from './pages/StudentIdCardStudioPage';
 import { PublicSharedPp5Page } from './pages/PublicSharedPp5Page';
+import { PublicSharedSavingsInfographicPage } from './pages/PublicSharedSavingsInfographicPage';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
 import { InnovationIotFarmPage } from './pages/InnovationIotFarmPage';
 import { PublicIotMobileAppPage } from './pages/PublicIotMobileAppPage';
@@ -60,6 +62,12 @@ function MainRouter() {
       ? (rawMode as Pp5ExportMode)
       : 'FULL_PP5';
     return <PublicSharedPp5Page token={shareToken} initialMode={initialMode} />;
+  }
+
+  // Public Tokenized Savings Infographic Viewer via QR Code / Social Share (/share/savings/:token)
+  if (routePathOnly.startsWith('/share/savings/')) {
+    const shareToken = routePathOnly.replace('/share/savings/', '').replace(/\/$/, '');
+    return <PublicSharedSavingsInfographicPage shareToken={shareToken} />;
   }
 
   // Public Mobile QR Remote App for KidBright IoT Smart Farm (/iot-remote/:shareCode)
@@ -131,6 +139,9 @@ function MainRouter() {
     if (basePath.startsWith('/custom/')) {
       const slug = basePath.replace('/custom/', '').replace(/\/$/, '');
       return <DynamicCustomPage slug={slug} />;
+    }
+    if (basePath.startsWith('/classroom/student-id-cards')) {
+      return <StudentIdCardStudioPage />;
     }
     if (basePath.startsWith('/classroom/master-directory')) {
       return <MasterDirectoryPage />;

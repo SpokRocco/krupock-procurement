@@ -1,0 +1,662 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import QRCode from 'qrcode';
+import {
+  BookOpen,
+  Database,
+  FileDown,
+  FileText,
+  Loader2,
+  Printer,
+  QrCode,
+  X,
+} from 'lucide-react';
+import { apiRequest } from '../../lib/apiClient';
+import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
+import { formatThaiMonthKey, ThaiMonthYearPicker } from './HomeroomSetupBar';
+import {
+  BookCoverOptions,
+  BookMonthSliceDto,
+  buildSavingsComparisonOverviewA4LandscapeHtml,
+  buildSavingsFullBoundBookA4Html,
+  buildSavingsPortraitInfographicA4Html,
+} from './savingsBookHtmlBuilders';
+import {
+  buildHadketBookFormA4LandscapeHtml,
+  buildSavingsMonthlyA4LandscapeHtml,
+  type HomeroomTeacherSignDto,
+  type SavingsMonthlyRowDto,
+  type SavingsCalendarDayDto,
+} from './SavingsMonthlyA4Modal';
+import { SavingsQrShareModal } from './SavingsSpiderAndArchivePanel';
+
+export type StudioTemplateKind =
+  | 'hadket_book'
+  | 'full_bound_book'
+  | 'comparison_a4_l'
+  | 'infographic_a4_p'
+  | 'obec_grid';
+
+interface BookDataResponse {
+  ok: boolean;
+  grade_level: string;
+  start_month: string;
+  end_month: string;
+  monthCount: number;
+  studentCount: number;
+  activeSaversInRange: number;
+  participationPct: number;
+  grandRangeDeposit: number;
+  cumulativeEndTotal: number;
+  homeroomTeachers: HomeroomTeacherSignDto[];
+  months: BookMonthSliceDto[];
+}
+
+interface DashboardSnapshotForReport {
+  scopeTitle: string;
+  summary: {
+    studentCount: number;
+    activeSaversCount: number;
+    participationPct?: number;
+    monthTotal: number;
+    cumulativeTotal: number;
+    avgPerStudent: number;
+  };
+  autoStrengths?: string[];
+  top3Savers: Array<{
+    full_name: string;
+    grade_level: string;
+    month_total: number;
+    cumulative_total: number;
+  }>;
+  levelGroupLeaderboards?: Array<{
+    labelTh: string;
+    student_count: number;
+    active_savers: number;
+    month_total: number;
+    cumulative_total: number;
+    avg_per_student: number;
+  }>;
+  gradeComparison: Array<{
+    grade_level: string;
+    student_count: number;
+    month_total: number;
+    cumulative_total: number;
+    participation_pct: number;
+  }>;
+  financialAudit?: {
+    reconciliation: { isBalanced: boolean };
+    stats: {
+      meanMonthly: number;
+      stdMonthly: number;
+      medianMonthly: number;
+      missingAllCount: number;
+      highSpikeCount: number;
+      lowFreqCount: number;
+      normalCount: number;
+    };
+  };
+  spiderWebAnalysis?: {
+    cohortAxes: Array<{
+      axis: string;
+      highGroup: number;
+      averageAll: number;
+      lowRiskGroup: number;
+    }>;
+  };
+}
+
+export const SavingsReportStudioModal: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  initialTemplate?: StudioTemplateKind;
+  monthKey: string;
+  gradeLevel: string;
+  roomNumber: string;
+  teacherName: string;
+  homeroomTeachers?: HomeroomTeacherSignDto[];
+  schoolName: string;
+  affiliation: string;
+  directorName?: string;
+  calendarDays: SavingsCalendarDayDto[];
+  rows: SavingsMonthlyRowDto[];
+  dailyTotals: Record<number, number>;
+  classCarryForward: number;
+  classMonthTotal: number;
+  classCumulativeTotal: number;
+  onToast?: (msg: string) => void;
+}> = ({
+  open,
+  onClose,
+  initialTemplate = 'hadket_book',
+  monthKey,
+  gradeLevel,
+  roomNumber,
+  teacherName,
+  homeroomTeachers,
+  schoolName,
+  affiliation,
+  directorName,
+  calendarDays,
+  rows,
+  dailyTotals,
+  classCarryForward,
+  classMonthTotal,
+  classCumulativeTotal,
+  onToast,
+}) => {
+  const qc = useQueryClient();
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [template, setTemplate] = useState<StudioTemplateKind>(initialTemplate);
+  const [pdfBusy, setPdfBusy] = useState(false);
+
+  // Term / Month Range for Full Bound Book
+  const [startMonth, setStartMonth] = useState('2569-11');
+  const [endMonth, setEndMonth] = useState('2570-03');
+  const [termRangeLabel, setTermRangeLabel] = useState('ภาคเรียนที่ 2 ปีการศึกษา 2569');
+
+  // Book Cover Designer config
+  const [cover, setCover] = useState<BookCoverOptions>({
+    theme: 'emerald_school',
+    titleTh: 'สมุดบันทึกการออมทรัพย์นักเรียน',
+    subtitleTh: 'โครงการธนาคารโรงเรียน · เสริมสร้างวินัยทางการเงิน',
+    academicYearLabel: 'ปีการศึกษา 2569',
+    showAutoStrengths: true,
+    showKpiBadges: true,
+    advisorNote: '',
+  });
+
+  // Saved archive + QR Share state
+  const [savedShare, setSavedShare] = useState<{
+    share_token: string;
+    report_code: string;
+    title_th: string;
+  } | null>(null);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [embeddedQrUrl, setEmbeddedQrUrl] = useState('');
+
+  useEffect(() => {
+    if (open) setTemplate(initialTemplate);
+  }, [open, initialTemplate]);
+
+  const gradeDisp = roomNumber ? `${gradeLevel}/${roomNumber}` : gradeLevel;
+
+  // Fetch multi-month book data when in full_bound_book mode
+  const bookQuery = useQuery({
+    queryKey: ['savings-book-data', gradeLevel, startMonth, endMonth],
+    queryFn: () =>
+      apiRequest<BookDataResponse>(
+        `/school-savings/book-data?grade_level=${encodeURIComponent(
+          gradeLevel
+        )}&start_month=${encodeURIComponent(startMonth)}&end_month=${encodeURIComponent(endMonth)}`
+      ),
+    enabled: open && template === 'full_bound_book',
+  });
+
+  // Fetch overview dashboard snapshot for comparison / portrait infographic / auto strengths
+  const dashSnapQuery = useQuery({
+    queryKey: ['savings-report-dash-snap', monthKey],
+    queryFn: () =>
+      apiRequest<DashboardSnapshotForReport>(
+        `/school-savings/dashboard?scope=school&month_key=${encodeURIComponent(monthKey)}`
+      ),
+    enabled: open,
+  });
+
+  const ds = dashSnapQuery.data;
+
+  // Generate embedded QR code for cover & portrait infographic
+  useEffect(() => {
+    if (!open) return;
+    const origin =
+      typeof window !== 'undefined'
+        ? window.location.origin
+        : 'https://krupock-procurement.vercel.app';
+    const targetUrl = savedShare
+      ? `${origin}/share/savings/${savedShare.share_token}`
+      : `${origin}/classroom/savings`;
+    QRCode.toDataURL(targetUrl, { width: 160, margin: 1 })
+      .then(setEmbeddedQrUrl)
+      .catch(() => setEmbeddedQrUrl(''));
+  }, [open, savedShare]);
+
+  const reportKindCode =
+    template === 'full_bound_book'
+      ? 'FULL_BOUND_BOOK'
+      : template === 'comparison_a4_l'
+      ? 'COMPARISON_OVERVIEW_A4_L'
+      : template === 'infographic_a4_p'
+      ? 'INFOGRAPHIC_PORTRAIT_A4_P'
+      : 'MONTHLY_BOOK';
+
+  const saveArchiveMutation = useMutation({
+    mutationFn: (openShareAfter: boolean) =>
+      apiRequest<{
+        ok: boolean;
+        item: { share_token: string; report_code: string; title_th: string };
+      }>('/school-savings/archives', {
+        method: 'POST',
+        body: JSON.stringify({
+          report_kind: reportKindCode,
+          title_th:
+            template === 'full_bound_book'
+              ? `${cover.titleTh} ชั้น ${gradeDisp} (${termRangeLabel})`
+              : template === 'comparison_a4_l'
+              ? `รายงานเปรียบเทียบการออมเงินภาพรวม (${formatThaiMonthKey(monthKey)})`
+              : template === 'infographic_a4_p'
+              ? `อินโฟกราฟิกสรุปการออมเงิน ${ds?.scopeTitle || schoolName} (${formatThaiMonthKey(monthKey)})`
+              : `แบบบันทึกการออมทรัพย์ ชั้น ${gradeDisp} ${formatThaiMonthKey(monthKey)}`,
+          grade_level:
+            template === 'comparison_a4_l' || template === 'infographic_a4_p'
+              ? 'ALL'
+              : gradeLevel,
+          start_month_key: template === 'full_bound_book' ? startMonth : monthKey,
+          end_month_key: template === 'full_bound_book' ? endMonth : monthKey,
+          term_range_label:
+            template === 'full_bound_book' ? termRangeLabel : formatThaiMonthKey(monthKey),
+          cover_config: cover,
+          summary_snapshot: {
+            schoolName,
+            affiliation,
+            scopeTitle:
+              template === 'comparison_a4_l' || template === 'infographic_a4_p'
+                ? ds?.scopeTitle || 'ภาพรวมทั้งโรงเรียน'
+                : `ชั้น ${gradeDisp}`,
+            totalStudents: ds?.summary.studentCount ?? rows.length,
+            activeSavers: ds?.summary.activeSaversCount ?? rows.filter((r) => r.month_total > 0).length,
+            participationPct: ds?.summary.participationPct ?? 0,
+            totalDeposit:
+              template === 'full_bound_book'
+                ? bookQuery.data?.grandRangeDeposit ?? classMonthTotal
+                : ds?.summary.monthTotal ?? classMonthTotal,
+            cumulativeTotal:
+              template === 'full_bound_book'
+                ? bookQuery.data?.cumulativeEndTotal ?? classCumulativeTotal
+                : ds?.summary.cumulativeTotal ?? classCumulativeTotal,
+            avgPerStudent: ds?.summary.avgPerStudent ?? 0,
+            isBalanced: ds?.financialAudit?.reconciliation.isBalanced ?? true,
+            missingAllCount: ds?.financialAudit?.stats.missingAllCount ?? 0,
+            highSpikeCount: ds?.financialAudit?.stats.highSpikeCount ?? 0,
+            lowFreqCount: ds?.financialAudit?.stats.lowFreqCount ?? 0,
+            autoStrengths: ds?.autoStrengths || [],
+            top3: (ds?.top3Savers || []).slice(0, 3),
+            levelComparison: ds?.levelGroupLeaderboards || [],
+            spiderAxes: ds?.spiderWebAnalysis?.cohortAxes || [],
+          },
+        }),
+      }).then((res) => ({ ...res, openShareAfter })),
+    onSuccess: async (res) => {
+      setSavedShare(res.item);
+      await qc.invalidateQueries({ queryKey: ['school-savings-archives'] });
+      onToast?.(`บันทึกรีพอร์ต ${res.item.report_code} ลงฐานข้อมูล + สร้าง QR Code เรียบร้อย!`);
+      if (res.openShareAfter) setShareModalOpen(true);
+    },
+    onError: (e) => onToast?.(e instanceof Error ? e.message : 'บันทึกรีพอร์ตไม่สำเร็จ'),
+  });
+
+  const previewHtml = useMemo(() => {
+    const repCode = savedShare?.report_code || 'หค.ออม/2569';
+    if (template === 'full_bound_book') {
+      const b = bookQuery.data;
+      return buildSavingsFullBoundBookA4Html({
+        schoolName,
+        affiliation,
+        gradeLabel: gradeDisp,
+        termRangeLabel,
+        cover,
+        homeroomTeachers: b?.homeroomTeachers || homeroomTeachers || [],
+        months:
+          b?.months || [
+            {
+              month_key: monthKey,
+              beYear: 2569,
+              month: 12,
+              daysInMonth: calendarDays.length || 31,
+              classCarryForward,
+              classMonthTotal,
+              classCumulativeTotal,
+              rows,
+            },
+          ],
+        studentCount: b?.studentCount ?? rows.length,
+        participationPct: b?.participationPct ?? ds?.summary.participationPct ?? 0,
+        grandRangeDeposit: b?.grandRangeDeposit ?? classMonthTotal,
+        cumulativeEndTotal: b?.cumulativeEndTotal ?? classCumulativeTotal,
+        autoStrengths: ds?.autoStrengths || [],
+        qrDataUrl: embeddedQrUrl,
+      });
+    }
+    if (template === 'comparison_a4_l') {
+      return buildSavingsComparisonOverviewA4LandscapeHtml({
+        schoolName,
+        affiliation,
+        termRangeLabel: formatThaiMonthKey(monthKey),
+        reportCode: repCode,
+        officerName: teacherName,
+        directorName,
+        summary: {
+          studentCount: ds?.summary.studentCount ?? rows.length,
+          activeSaversCount: ds?.summary.activeSaversCount ?? 0,
+          participationPct: ds?.summary.participationPct ?? 0,
+          monthTotal: ds?.summary.monthTotal ?? classMonthTotal,
+          cumulativeTotal: ds?.summary.cumulativeTotal ?? classCumulativeTotal,
+          avgPerStudent: ds?.summary.avgPerStudent ?? 0,
+        },
+        auditStats: {
+          isBalanced: ds?.financialAudit?.reconciliation.isBalanced ?? true,
+          meanMonthly: ds?.financialAudit?.stats.meanMonthly ?? 0,
+          stdMonthly: ds?.financialAudit?.stats.stdMonthly ?? 0,
+          medianMonthly: ds?.financialAudit?.stats.medianMonthly ?? 0,
+          missingAllCount: ds?.financialAudit?.stats.missingAllCount ?? 0,
+          highSpikeCount: ds?.financialAudit?.stats.highSpikeCount ?? 0,
+          lowFreqCount: ds?.financialAudit?.stats.lowFreqCount ?? 0,
+          normalCount: ds?.financialAudit?.stats.normalCount ?? 0,
+        },
+        levelLeaderboards: ds?.levelGroupLeaderboards || [],
+        gradeComparison: ds?.gradeComparison || [],
+        spiderAxes: ds?.spiderWebAnalysis?.cohortAxes || [],
+      });
+    }
+    if (template === 'infographic_a4_p') {
+      return buildSavingsPortraitInfographicA4Html({
+        schoolName,
+        affiliation,
+        scopeTitle: ds?.scopeTitle || 'ภาพรวมทั้งโรงเรียน',
+        termRangeLabel: formatThaiMonthKey(monthKey),
+        reportCode: repCode,
+        officerName: teacherName,
+        summary: {
+          studentCount: ds?.summary.studentCount ?? rows.length,
+          activeSaversCount: ds?.summary.activeSaversCount ?? 0,
+          participationPct: ds?.summary.participationPct ?? 0,
+          monthTotal: ds?.summary.monthTotal ?? classMonthTotal,
+          cumulativeTotal: ds?.summary.cumulativeTotal ?? classCumulativeTotal,
+          avgPerStudent: ds?.summary.avgPerStudent ?? 0,
+        },
+        isBalanced: ds?.financialAudit?.reconciliation.isBalanced ?? true,
+        missingAllCount: ds?.financialAudit?.stats.missingAllCount ?? 0,
+        highSpikeCount: ds?.financialAudit?.stats.highSpikeCount ?? 0,
+        lowFreqCount: ds?.financialAudit?.stats.lowFreqCount ?? 0,
+        top3: ds?.top3Savers || [],
+        levelComparison: ds?.levelGroupLeaderboards || [],
+        spiderAxes: ds?.spiderWebAnalysis?.cohortAxes || [],
+        autoStrengths: ds?.autoStrengths || [],
+        qrDataUrl: embeddedQrUrl,
+      });
+    }
+    if (template === 'obec_grid') {
+      return buildSavingsMonthlyA4LandscapeHtml({
+        monthKey,
+        gradeLevel,
+        roomNumber,
+        teacherName,
+        schoolName,
+        affiliation,
+        directorName,
+        calendarDays,
+        rows,
+        dailyTotals,
+        classCarryForward,
+        classMonthTotal,
+        classCumulativeTotal,
+        forWord: false,
+      });
+    }
+    return buildHadketBookFormA4LandscapeHtml({
+      monthKey,
+      gradeLevel,
+      roomNumber,
+      homeroomTeachers,
+      schoolName,
+      affiliation,
+      rows,
+      forWord: false,
+    });
+  }, [
+    template,
+    savedShare,
+    bookQuery.data,
+    ds,
+    cover,
+    termRangeLabel,
+    monthKey,
+    gradeLevel,
+    roomNumber,
+    gradeDisp,
+    teacherName,
+    homeroomTeachers,
+    schoolName,
+    affiliation,
+    directorName,
+    calendarDays,
+    rows,
+    dailyTotals,
+    classCarryForward,
+    classMonthTotal,
+    classCumulativeTotal,
+    embeddedQrUrl,
+  ]);
+
+  if (!open) return null;
+
+  const isPortrait = template === 'infographic_a4_p';
+  const baseName = `ออมทรัพย์_${template}_${gradeLevel}_${monthKey}`;
+
+  const handleDownloadPdf = async () => {
+    if (!iframeRef.current) return;
+    setPdfBusy(true);
+    try {
+      const res = await generateA4PdfFromIframe(iframeRef.current, `${baseName}.pdf`);
+      triggerBlobDownload(res.blob, `${baseName}.pdf`);
+      onToast?.(
+        `ดาวน์โหลด PDF (${res.pageCount} หน้า A4 ${isPortrait ? 'แนวตั้ง' : 'แนวนอน'}) สำเร็จ!`
+      );
+    } catch (e) {
+      onToast?.(e instanceof Error ? e.message : 'สร้างไฟล์ PDF ไม่สำเร็จ');
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  const handleDownloadWord = () => {
+    const blob = new Blob(['\ufeff', previewHtml], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${baseName}.doc`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    onToast?.('ดาวน์โหลดไฟล์ Word / Google Docs (.doc) เรียบร้อย!');
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-7xl h-[94vh] rounded-[28px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden text-xs"
+      >
+        {/* Top Action Bar */}
+        <div className="px-5 py-3 bg-gradient-to-r from-emerald-700 via-teal-600 to-indigo-700 text-white flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm sm:text-base font-black flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-amber-300" />
+              สตูดิโอออกรายงาน &amp; รูปเล่มการออมทรัพย์ (A4 แนวนอน / แนวตั้ง · QR Share)
+            </h3>
+            <p className="text-[11px] text-white/90">
+              ชั้น {gradeDisp} · {isPortrait ? 'ขนาด A4 แนวตั้ง (210×297mm)' : 'ขนาด A4 แนวนอน (297×210mm)'}
+              {savedShare ? ` · บันทึกแล้ว: ${savedShare.report_code}` : ''}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={saveArchiveMutation.isPending}
+              onClick={() => saveArchiveMutation.mutate(false)}
+              className="px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1 cursor-pointer shadow disabled:opacity-60"
+            >
+              <Database className="w-3.5 h-3.5" /> บันทึกลงฐานข้อมูล
+            </button>
+            <button
+              type="button"
+              disabled={saveArchiveMutation.isPending}
+              onClick={() => {
+                if (savedShare) setShareModalOpen(true);
+                else saveArchiveMutation.mutate(true);
+              }}
+              className="px-3.5 py-1.5 rounded-full bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black inline-flex items-center gap-1 cursor-pointer shadow disabled:opacity-60"
+            >
+              <QrCode className="w-3.5 h-3.5" /> แชร์ QR / โซเชียล
+            </button>
+            <button
+              type="button"
+              disabled={pdfBusy}
+              onClick={() => void handleDownloadPdf()}
+              className="px-3.5 py-1.5 rounded-full bg-slate-950 hover:bg-slate-800 text-white font-black inline-flex items-center gap-1 cursor-pointer shadow disabled:opacity-60"
+            >
+              {pdfBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5" />}
+              {pdfBusy ? 'กำลังสร้าง...' : 'PDF (.pdf)'}
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadWord}
+              className="px-3 py-1.5 rounded-full bg-sky-600 hover:bg-sky-500 text-white font-black inline-flex items-center gap-1 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" /> Word (.doc)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                iframeRef.current?.contentWindow?.focus();
+                iframeRef.current?.contentWindow?.print();
+              }}
+              className="px-3 py-1.5 rounded-full bg-white text-emerald-800 font-black inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" /> พิมพ์
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-full bg-black/25 hover:bg-black/40 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* 5 Report Templates Switcher */}
+        <div className="px-4 py-2 bg-slate-100 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap gap-1.5">
+          {[
+            { id: 'hadket_book' as const, label: '1. รายเดือน ตรงรูปเล่ม 100% (A4 แนวนอน)' },
+            { id: 'full_bound_book' as const, label: '2. รูปเล่ม + หน้าปก A4 (เลือกช่วงเทอม/เดือน)' },
+            { id: 'comparison_a4_l' as const, label: '3. เปรียบเทียบช่วงชั้น & โรงเรียน (A4 แนวนอน)' },
+            { id: 'infographic_a4_p' as const, label: '4. อินโฟกราฟิกแดชบอร์ด (A4 แนวตั้ง · QR)' },
+            { id: 'obec_grid' as const, label: '5. แบบบัญชีรวมยอด (ยอดยกมา/สะสม)' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTemplate(t.id)}
+              className={`px-3 py-1.5 rounded-full font-black text-[11px] cursor-pointer transition ${
+                template === t.id
+                  ? t.id === 'infographic_a4_p'
+                    ? 'bg-gradient-to-r from-indigo-600 to-fuchsia-600 text-white shadow'
+                    : 'bg-emerald-600 text-white shadow'
+                  : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Cover & Term-Range Designer Strip (shown when template === 'full_bound_book') */}
+        {template === 'full_bound_book' && (
+          <div className="px-4 py-2.5 bg-amber-50 dark:bg-slate-900 border-b border-amber-200 dark:border-slate-800 flex flex-wrap items-center gap-3 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-black text-amber-900 dark:text-amber-200">ช่วงรูปเล่ม:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStartMonth('2569-11');
+                  setEndMonth('2570-03');
+                  setTermRangeLabel('ภาคเรียนที่ 2 ปีการศึกษา 2569 (พ.ย. 69 – มี.ค. 70)');
+                }}
+                className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
+              >
+                เทอม 2/2569
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStartMonth('2569-05');
+                  setEndMonth('2570-03');
+                  setTermRangeLabel('ตลอดปีการศึกษา 2569 (พ.ค. 69 – มี.ค. 70)');
+                }}
+                className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
+              >
+                ทั้งปี 2569
+              </button>
+              <ThaiMonthYearPicker monthKey={startMonth} onChange={setStartMonth} label="ตั้งแต่" />
+              <ThaiMonthYearPicker monthKey={endMonth} onChange={setEndMonth} label="ถึง" />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={cover.theme}
+                onChange={(e) =>
+                  setCover({ ...cover, theme: e.target.value as BookCoverOptions['theme'] })
+                }
+                className="rounded-lg border border-amber-300 bg-white px-2 py-1 font-bold"
+              >
+                <option value="emerald_school">ปกสีเขียวมรกต</option>
+                <option value="royal_gold">ปกสีทองราชการ</option>
+                <option value="indigo_obec">ปกสีน้ำเงินอินดิโก้</option>
+                <option value="sunset_modern">ปกสีส้มซันเซ็ต</option>
+              </select>
+              <input
+                value={cover.titleTh}
+                onChange={(e) => setCover({ ...cover, titleTh: e.target.value })}
+                placeholder="ชื่อปกสมุด"
+                className="w-48 rounded-lg border border-amber-300 bg-white px-2 py-1 font-bold"
+              />
+              <label className="inline-flex items-center gap-1 font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cover.showAutoStrengths}
+                  onChange={(e) => setCover({ ...cover, showAutoStrengths: e.target.checked })}
+                />
+                ดึงจุดเด่นจาก DB ขึ้นปก
+              </label>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-black">
+                รวม {(bookQuery.data?.monthCount || 1) + 1} หน้า A4
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Live A4 Preview Iframe */}
+        <div className="flex-1 bg-slate-200 dark:bg-slate-950 p-2.5 overflow-hidden">
+          <iframe
+            ref={iframeRef}
+            title="พรีวิวรายงานและรูปเล่มการออมทรัพย์ A4"
+            srcDoc={previewHtml}
+            className="w-full h-full rounded-xl bg-white shadow-inner border border-slate-300"
+          />
+        </div>
+      </div>
+
+      {savedShare && (
+        <SavingsQrShareModal
+          open={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          shareToken={savedShare.share_token}
+          titleTh={savedShare.title_th}
+          reportCode={savedShare.report_code}
+          onToast={onToast}
+        />
+      )}
+    </div>
+  );
+};

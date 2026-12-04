@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/apiClient';
+import { resizeImageFileToDataUrl } from '../lib/imageResizeHelper';
 import { useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 
@@ -42,6 +43,7 @@ interface MasterStudentDto {
   term_key?: string;
   address?: string;
   phone?: string;
+  photo_url?: string;
   guardian_phone: string;
   status: 'ACTIVE' | 'TRANSFERRED' | 'GRADUATED';
   note: string;
@@ -190,6 +192,7 @@ export const MasterDirectoryPage: React.FC = () => {
     birth_date_th: '',
     address: '',
     phone: '',
+    photo_url: '',
     status: 'ACTIVE' as 'ACTIVE' | 'TRANSFERRED' | 'GRADUATED',
     note: '',
   });
@@ -409,6 +412,7 @@ export const MasterDirectoryPage: React.FC = () => {
       birth_date_th: '',
       address: '',
       phone: '',
+      photo_url: '',
       status: 'ACTIVE',
       note: '',
     });
@@ -426,6 +430,7 @@ export const MasterDirectoryPage: React.FC = () => {
       birth_date_th: s.birth_date_th || '',
       address: s.address || '',
       phone: s.phone || s.guardian_phone || '',
+      photo_url: s.photo_url || '',
       status: s.status,
       note: s.note || '',
     });
@@ -791,7 +796,20 @@ export const MasterDirectoryPage: React.FC = () => {
                       {s.student_code}
                     </td>
                     <td className="border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                      {s.full_name}
+                      <div className="inline-flex items-center gap-2">
+                        {s.photo_url ? (
+                          <img
+                            src={s.photo_url}
+                            alt={s.full_name}
+                            className="w-7 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <span className="w-7 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 text-[10px] font-black inline-flex items-center justify-center shrink-0 border border-dashed border-slate-300">
+                            {s.gender === 'M' ? 'ช' : 'ญ'}
+                          </span>
+                        )}
+                        <span>{s.full_name}</span>
+                      </div>
                       {s.status === 'GRADUATED' && (
                         <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9.5px]">
                           จบการศึกษา
@@ -1456,6 +1474,51 @@ export const MasterDirectoryPage: React.FC = () => {
                   placeholder="เช่น 13 ตุลาคม 2563"
                   className="w-full rounded-xl border border-slate-300 px-3 py-1.5"
                 />
+              </label>
+              <label className="space-y-1 col-span-2">
+                <span className="font-bold">รูปถ่ายประจำตัวนักเรียน — ไม่บังคับ (สำหรับต่อยอดทำบัตรประจำตัวนักเรียนโครงการต่างๆ)</span>
+                <div className="flex items-center gap-3 p-2.5 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 dark:bg-slate-950">
+                  {studentForm.photo_url ? (
+                    <img
+                      src={studentForm.photo_url}
+                      alt="preview"
+                      className="w-16 h-20 rounded-xl object-cover border border-slate-200 shadow-xs shrink-0"
+                    />
+                  ) : (
+                    <div className="w-16 h-20 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-400 text-center px-1 shrink-0">
+                      ยังไม่มีรูป
+                    </div>
+                  )}
+                  <div className="flex-1 space-y-1.5">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        try {
+                          const dataUrl = await resizeImageFileToDataUrl(f, 320, 400, 0.85);
+                          setStudentForm((prev) => ({ ...prev, photo_url: dataUrl }));
+                        } catch {
+                          showToast('ไม่สามารถอ่านรูปภาพได้');
+                        }
+                      }}
+                      className="w-full text-[11px]"
+                    />
+                    <div className="flex items-center justify-between text-[10px] text-slate-500">
+                      <span>ย่อขนาดอัตโนมัติ (320×400px) เก็บในฐานข้อมูล KRUPOCK.COM</span>
+                      {studentForm.photo_url && (
+                        <button
+                          type="button"
+                          onClick={() => setStudentForm((prev) => ({ ...prev, photo_url: '' }))}
+                          className="text-rose-600 font-bold cursor-pointer hover:underline"
+                        >
+                          ลบรูป
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </label>
               <label className="space-y-1 col-span-2">
                 <span className="font-bold">ที่อยู่ปัจจุบัน (ไม่บังคับ)</span>

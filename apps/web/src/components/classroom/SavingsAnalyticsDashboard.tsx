@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bar,
   BarChart,
@@ -15,10 +15,13 @@ import {
   ArrowUpRight,
   Award,
   BarChart3,
+  BookOpen,
   Crown,
   Gift,
   Layers,
   Lock,
+  QrCode,
+  Radar as RadarIcon,
   School,
   ShieldAlert,
   Shuffle,
@@ -31,6 +34,13 @@ import {
 import { apiRequest } from '../../lib/apiClient';
 import { useSiteSettings } from '../../context/SiteSettingsContext';
 import { formatThaiMonthKey } from './HomeroomSetupBar';
+import {
+  SavingsQrShareModal,
+  SavingsReportArchivesView,
+  SavingsSpiderWebView,
+  type SpiderWebAnalysisDto,
+} from './SavingsSpiderAndArchivePanel';
+import type { StudioTemplateKind } from './SavingsReportStudioModal';
 import {
   ClassHomeroomAssignmentDto,
   FinancialAuditDto,
@@ -64,10 +74,14 @@ interface SavingsDashboardDto {
   summary: {
     studentCount: number;
     activeSaversCount: number;
+    participationPct?: number;
     monthTotal: number;
     cumulativeTotal: number;
     avgPerStudent: number;
   };
+  autoStrengths?: string[];
+  spiderWebAnalysis?: SpiderWebAnalysisDto;
+  archivesCount?: number;
   dailySeries: Array<{ day: number; label: string; amount: number; savers: number }>;
   weeklySeries: Array<{ week: string; amount: number; count: number }>;
   monthlySeries?: Array<{ month_key: string; label: string; amount: number; activeSavers: number; avgPerStudent: number }>;
@@ -132,7 +146,7 @@ interface SavingsAnalyticsDashboardProps {
   selectedRoom: string;
   availableClasses: Array<{ grade_level: string; room_number: string; student_count: number }>;
   onSelectClass: (grade: string, room: string) => void;
-  onOpenInfographicReport: () => void;
+  onOpenInfographicReport: (initialTemplate?: StudioTemplateKind) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -147,8 +161,16 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
   onOpenInfographicReport,
   onToast,
 }) => {
+  const qc = useQueryClient();
   const { formatGrade } = useSiteSettings();
-  const [dashTab, setDashTab] = useState<'overview' | 'leaderboards' | 'audit' | 'individual' | 'homerooms'>('overview');
+  const [dashTab, setDashTab] = useState<
+    'overview' | 'spider' | 'leaderboards' | 'audit' | 'individual' | 'archives' | 'homerooms'
+  >('overview');
+  const [quickShareItem, setQuickShareItem] = useState<{
+    share_token: string;
+    report_code: string;
+    title_th: string;
+  } | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [scope, setScope] = useState<'school' | 'division' | 'level' | 'class'>('school');
   const [division, setDivision] = useState<'EARLY_CHILDHOOD' | 'PRIMARY' | 'SECONDARY'>('PRIMARY');
@@ -196,6 +218,48 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
 
   const d = dashQuery.data;
   const isAdmin = d?.accessScope.isAdmin ?? true;
+
+  const quickShareMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{
+        ok: boolean;
+        item: { share_token: string; report_code: string; title_th: string };
+      }>('/school-savings/archives', {
+        method: 'POST',
+        body: JSON.stringify({
+          report_kind: 'INFOGRAPHIC_PORTRAIT_A4_P',
+          title_th: `อินโฟกราฟิกสรุปการออมเงิน ${d?.scopeTitle || 'โรงเรียนบ้านหาดเค็ด'} (${monthKey})`,
+          grade_level: scope === 'class' ? selectedGrade : 'ALL',
+          start_month_key: monthKey,
+          end_month_key: monthKey,
+          term_range_label: `ประจำเดือน ${monthKey}`,
+          summary_snapshot: {
+            schoolName: 'โรงเรียนบ้านหาดเค็ด',
+            affiliation: 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1',
+            scopeTitle: d?.scopeTitle || 'ภาพรวมทั้งโรงเรียน',
+            totalStudents: d?.summary.studentCount ?? 74,
+            activeSavers: d?.summary.activeSaversCount ?? 0,
+            participationPct: d?.summary.participationPct ?? 0,
+            totalDeposit: d?.summary.monthTotal ?? 0,
+            cumulativeTotal: d?.summary.cumulativeTotal ?? 0,
+            avgPerStudent: d?.summary.avgPerStudent ?? 0,
+            isBalanced: d?.financialAudit?.reconciliation.isBalanced ?? true,
+            missingAllCount: d?.financialAudit?.stats.missingAllCount ?? 0,
+            highSpikeCount: d?.financialAudit?.stats.highSpikeCount ?? 0,
+            lowFreqCount: d?.financialAudit?.stats.lowFreqCount ?? 0,
+            autoStrengths: d?.autoStrengths || [],
+            top3: (d?.top3Savers || []).slice(0, 3),
+            levelComparison: d?.levelGroupLeaderboards || [],
+            spiderAxes: d?.spiderWebAnalysis?.cohortAxes || [],
+          },
+        }),
+      }),
+    onSuccess: async (res) => {
+      setQuickShareItem(res.item);
+      await qc.invalidateQueries({ queryKey: ['school-savings-archives'] });
+      onToast?.(`สร้างลิงก์แชร์ QR Code (${res.item.report_code}) และบันทึกลง DB แล้ว!`);
+    },
+  });
 
   const drawCandidates = useMemo(() => {
     if (!d) return [];
@@ -341,38 +405,60 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenInfographicReport}
-          className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-        >
-          <Sparkles className="w-3.5 h-3.5" /> พิมพ์แบบฟอร์ม A4 / Top 3 PDF
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={quickShareMutation.isPending || !d}
+            onClick={() => quickShareMutation.mutate()}
+            className="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black inline-flex items-center gap-1 shadow-sm cursor-pointer disabled:opacity-50"
+          >
+            <QrCode className="w-3.5 h-3.5" /> แชร์ QR / โซเชียล
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenInfographicReport('full_bound_book')}
+            className="px-3 py-1.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-black inline-flex items-center gap-1 shadow-sm cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5" /> ทำรูปเล่ม + ปก A4
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenInfographicReport('infographic_a4_p')}
+            className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" /> อินโฟกราฟิก A4 แนวตั้ง
+          </button>
+        </div>
       </div>
 
-      {/* 5 Analytical Dashboard Sub-Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* 7 Analytical Dashboard Sub-Tabs */}
+      <div className="flex flex-wrap items-center gap-1.5">
         {[
-          { id: 'overview' as const, label: '1. ภาพรวม & Top 3 / สุ่มรางวัล', icon: Trophy },
+          { id: 'overview' as const, label: '1. ภาพรวม & Top 3', icon: Trophy },
+          { id: 'spider' as const, label: '2. Spider Web วิเคราะห์กลุ่ม/ปัญหา', icon: RadarIcon },
           {
             id: 'leaderboards' as const,
-            label: `2. ลำดับการฝากแยกช่วงชั้น (${d?.levelGroupLeaderboards?.length ?? 0})`,
+            label: `3. ลำดับแยกช่วงชั้น (${d?.levelGroupLeaderboards?.length ?? 0})`,
             icon: Layers,
           },
           {
             id: 'audit' as const,
-            label: `3. ออดิททางการเงิน (${d?.financialAudit?.anomalies.length ?? 0} แจ้งเตือน)`,
+            label: `4. ออดิททางการเงิน (${d?.financialAudit?.anomalies.length ?? 0})`,
             icon: ShieldAlert,
-            alert: (d?.financialAudit?.stats.missingAllCount ?? 0) + (d?.financialAudit?.stats.highSpikeCount ?? 0) > 0,
           },
           {
             id: 'individual' as const,
-            label: `4. วิเคราะห์รายบุคคล (${d?.individualProfiles?.length ?? 0} คน)`,
+            label: `5. รายบุคคล (${d?.individualProfiles?.length ?? 0})`,
             icon: UserSearch,
           },
           {
+            id: 'archives' as const,
+            label: `6. คลังรีพอร์ต/รูปเล่ม (${d?.archivesCount ?? 0})`,
+            icon: BookOpen,
+          },
+          {
             id: 'homerooms' as const,
-            label: '5. ครูประจำชั้น (หลายคน/ชั้น)',
+            label: '7. ครูประจำชั้น',
             icon: UserCheck,
           },
         ].map((tab) => {
@@ -383,10 +469,12 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
               key={tab.id}
               type="button"
               onClick={() => setDashTab(tab.id)}
-              className={`px-3.5 py-2 rounded-2xl text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer border ${
+              className={`px-3 py-2 rounded-2xl text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer border ${
                 active
                   ? tab.id === 'audit'
                     ? 'bg-rose-600 text-white border-rose-600 shadow-md'
+                    : tab.id === 'spider'
+                    ? 'bg-teal-600 text-white border-teal-600 shadow-md'
                     : 'bg-slate-900 text-amber-300 border-slate-900 shadow-md'
                   : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
               }`}
@@ -397,6 +485,37 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
           );
         })}
       </div>
+
+      {/* Sub-Tab 2: Spider Web Radar Analysis */}
+      {dashTab === 'spider' && d?.spiderWebAnalysis && (
+        <SavingsSpiderWebView
+          spider={d.spiderWebAnalysis}
+          autoStrengths={d.autoStrengths || []}
+          scopeTitle={d.scopeTitle}
+          onOpenPortraitInfographic={() => onOpenInfographicReport('infographic_a4_p')}
+          onQuickShareInfographic={() => quickShareMutation.mutate()}
+          isSharingBusy={quickShareMutation.isPending}
+        />
+      )}
+
+      {/* Sub-Tab 6: Saved Report Archives DB */}
+      {dashTab === 'archives' && (
+        <SavingsReportArchivesView
+          onOpenStudio={() => onOpenInfographicReport('full_bound_book')}
+          onToast={onToast}
+        />
+      )}
+
+      {quickShareItem && (
+        <SavingsQrShareModal
+          open={Boolean(quickShareItem)}
+          onClose={() => setQuickShareItem(null)}
+          shareToken={quickShareItem.share_token}
+          titleTh={quickShareItem.title_th}
+          reportCode={quickShareItem.report_code}
+          onToast={onToast}
+        />
+      )}
 
       {/* Sub-Tab 2: Level-Group Leaderboards */}
       {dashTab === 'leaderboards' && d?.levelGroupLeaderboards && (

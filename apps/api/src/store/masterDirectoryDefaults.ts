@@ -261,6 +261,31 @@ export function ensureMasterDirectoryDefaults(db: PlatformDatabase): boolean {
     changed = true;
   }
 
+  // Also ensure sidebar menu item for Student ID Card Maker under CLASSROOM pillar
+  const hasIdCardMenu = (db.navigationMenus || []).some(
+    (m) => m.id === 'menu-cls-id-cards' || m.route_path === '/classroom/student-id-cards'
+  );
+  if (!hasIdCardMenu && Array.isArray(db.navigationMenus)) {
+    db.navigationMenus.push({
+      id: 'menu-cls-id-cards',
+      parent_id: 'menu-cls-root',
+      pillar_group: 'CLASSROOM',
+      title_th: 'ทำบัตรประจำตัวนักเรียน (โครงการ)',
+      title_en: 'Student ID Card Maker & Print',
+      slug: 'classroom-student-id-cards',
+      route_path: '/classroom/student-id-cards',
+      icon_name: 'CreditCard',
+      sort_order: 17,
+      is_visible: true,
+      is_system_locked: false,
+      allowed_role_codes: ['SUPER_ADMIN', 'EXECUTIVE', 'MODULE_LEAD', 'TEACHER_STAFF'],
+      menu_type: 'INTERNAL',
+      config_json: null,
+      updatedAt: nowIso,
+    });
+    changed = true;
+  }
+
   // 2. Sync all 74 authentic Ban Hat Khet students (Term 2/2569, อ.3–ม.3) once idempotently
   if (!db.masterStudents2569T2Synced) {
     const authentic74 = buildAuthentic74Students(nowIso);

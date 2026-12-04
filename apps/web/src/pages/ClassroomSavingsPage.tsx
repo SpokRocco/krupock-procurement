@@ -23,9 +23,12 @@ import {
 } from '../components/classroom/HomeroomSetupBar';
 import {
   SavingsCalendarDayDto,
-  SavingsMonthlyA4Modal,
   SavingsMonthlyRowDto,
 } from '../components/classroom/SavingsMonthlyA4Modal';
+import {
+  SavingsReportStudioModal,
+  type StudioTemplateKind,
+} from '../components/classroom/SavingsReportStudioModal';
 import { SavingsAnalyticsDashboard } from '../components/classroom/SavingsAnalyticsDashboard';
 
 interface SavingsMonthlyResponse {
@@ -66,6 +69,7 @@ export const ClassroomSavingsPage: React.FC = () => {
   const [activeDay, setActiveDay] = useState(4);
   const [dayDraft, setDayDraft] = useState<Record<string, string>>({});
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfInitialTemplate, setPdfInitialTemplate] = useState<StudioTemplateKind>('hadket_book');
   const [toast, setToast] = useState('');
 
   const [gradeLevel, roomNumber] = selectedClassKey.split('__');
@@ -346,7 +350,10 @@ export const ClassroomSavingsPage: React.FC = () => {
           selectedRoom={roomNumber}
           availableClasses={data?.availableClasses || []}
           onSelectClass={(g, r) => setSelectedClassKey(`${g}__${r}`)}
-          onOpenInfographicReport={() => setPdfModalOpen(true)}
+          onOpenInfographicReport={(tpl) => {
+            setPdfInitialTemplate(tpl || 'hadket_book');
+            setPdfModalOpen(true);
+          }}
           onToast={showToast}
         />
       )}
@@ -589,10 +596,11 @@ export const ClassroomSavingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* 1-Month = 1-Page A4 Landscape OBEC Savings PDF Modal */}
-      <SavingsMonthlyA4Modal
+      {/* 5-Template A4 Savings Report & Bound Book Studio Modal (Monthly / Full Book+Cover / Comparison / Portrait Infographic + QR Share) */}
+      <SavingsReportStudioModal
         open={pdfModalOpen}
         onClose={() => setPdfModalOpen(false)}
+        initialTemplate={pdfInitialTemplate}
         monthKey={monthKey}
         gradeLevel={gradeLevel}
         roomNumber={showRoomNumber ? roomNumber : ''}
