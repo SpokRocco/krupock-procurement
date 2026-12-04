@@ -1,0 +1,549 @@
+import { Router } from 'express';
+import { getDb, logAudit, saveDb } from '../store/dataStore.js';
+import {
+  AuthenticatedRequest,
+  authenticateJwt,
+  requirePermission,
+} from '../middleware/authRbac.js';
+import {
+  evaluateMophGrowth,
+  getLevelGroupForGrade,
+  SCHOOL_LEVEL_GROUPS,
+  type SchoolLevelGroupKey,
+} from '../store/healthMilkDefaults.js';
+import { SCHOOL_GRADE_LEVELS } from '../store/timetableRosterDefaults.js';
+import type {
+  DailyMilkLogEntity,
+  MilkIntakeStatus,
+  MonthlyGrowthRecordEntity,
+  MophHfaStatus,
+  MophWfhStatus,
+} from '../types/storeTypes.js';
+
+export const healthMilkRouter = Router();
+
+const WFH_LEVELS: MophWfhStatus[] = ['ผอม', 'ค่อนข้างผอม', 'สมส่วน', 'ท้วม', 'เริ่มอ้วน', 'อ้วน'];
+const HFA_LEVELS: MophHfaStatus[] = ['เตี้ย', 'ค่อนข้างเตี้ย', 'สูงตามเกณฑ์', 'ค่อนข้างสูง', 'สูง'];
+
+function pct(num: number, den: number): number {
+  if (!den) return 0;
+  return Number(((num / den) * 100).toFixed(1));
+}
+
+// ============================================================================
+// 1. SPIDER WEB HEALTH & NUTRITION ANALYTICS DASHBOARD
+//    Supports 3-Level Drill-Down: class | level | school
+// ============================================================================
+healthMilkRouter.get('/dashboard', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const scope = String(req.query.scope || 'school') as 'class' | 'level' | 'school';
+  const gradeLevel = String(req.query.grade_level || 'ม.1').trim();
+  const roomNumber = String(req.query.room_number || '1').trim();
+  const levelGroup = String(req.query.level_group || 'LOWER_SECONDARY') as SchoolLevelGroupKey;
+  const monthKey = String(req.query.month_key || '2569-12').trim();
+
+  const allActive = (db.schoolMasterStudents || []).filter((s) => s.status === 'ACTIVE');
+
+  let scopedStudents = allActive;
+  let scopeTitle = 'ภาพรวมทั้งโรงเรียน (อ.2 – ม.3)';
+
+  if (scope === 'class') {
+    scopedStudents = allActive.filter(
+      (s) => s.grade_level === gradeLevel && s.room_number === roomNumber
+    );
+    scopeTitle = `ระดับชั้น ${gradeLevel}/${roomNumber}`;
+  } else if (scope === 'level') {
+    const grp = SCHOOL_LEVEL_GROUPS.find((g) => g.key === levelGroup);
+    scopedStudents = allActive.filter((s) => getLevelGroupForGrade(s.grade_level) === levelGroup);
+    scopeTitle = grp ? `ช่วงชั้น: ${grp.labelTh}` : `ช่วงชั้น: ${levelGroup}`;
+  }
+
+  const scopedIds = new Set(scopedStudents.map((s) => s.id));
+
+  // Monthly growth records for selected month_key (fallback to latest per student if missing in month)
+  const monthRecords = (db.monthlyGrowthRecords || []).filter(
+    (r) => r.month_key === monthKey && scopedIds.has(r.student_id)
+  );
+  const recordByStudent = new Map<string, MonthlyGrowthRecordEntity>();
+  for (const r of monthRecords) {
+    recordByStudent.set(r.student_id, r);
+  }
+
+  const measuredCount = monthRecords.length;
+  const totalStudents = scopedStudents.length;
+
+  const wfhCounts: Record<MophWfhStatus, number> = {
+    ผอม: 0,
+    ค่อนข้างผอม: 0,
+    สมส่วน: 0,
+    ท้วม: 0,
+    เริ่มอ้วน: 0,
+    อ้วน: 0,
+  };
+  const hfaCounts: Record<MophHfaStatus, number> = {
+    เตี้ย: 0,
+    ค่อนข้างเตี้ย: 0,
+    สูงตามเกณฑ์: 0,
+    ค่อนข้างสูง: 0,
+    สูง: 0,
+  };
+
+  let meetsStandardCount = 0;
+  let sumBmi = 0;
+
+  for (const r of monthRecords) {
+    wfhCounts[r.wfh_status] = (wfhCounts[r.wfh_status] || 0) + 1;
+    hfaCounts[r.hfa_status] = (hfaCounts[r.hfa_status] || 0) + 1;
+    if (r.meets_moph_standard) meetsStandardCount += 1;
+    sumBmi += r.bmi;
+  }
+
+  // Daily Milk Compliance across logs for scoped students
+  const milkLogs = db.dailyMilkLogs || [];
+  let milkFull = 0;
+  let milkPartial = 0;
+  let milkNotDrank = 0;
+  let milkTotalPresentEntries = 0;
+  const milkDaysSet = new Set<string>();
+
+  for (const log of milkLogs) {
+    let matchedInLog = false;
+    for (const [stuId, status] of Object.entries(log.records || {})) {
+      if (!scopedIds.has(stuId)) continue;
+      matchedInLog = true;
+      if (status === 'ABSENT') continue;
+      milkTotalPresentEntries += 1;
+      if (status === 'DRANK_FULL') milkFull += 1;
+      else if (status === 'DRANK_PARTIAL') milkPartial += 1;
+      else if (status === 'NOT_DRANK') milkNotDrank += 1;
+    }
+    if (matchedInLog) milkDaysSet.add(log.date);
+  }
+
+  const bmiNormalPct = pct(wfhCounts['สมส่วน'], measuredCount);
+  const heightGoodPct = pct(
+    hfaCounts['สูงตามเกณฑ์'] + hfaCounts['ค่อนข้างสูง'] + hfaCounts['สูง'],
+    measuredCount
+  );
+  const milkCompliancePct = pct(milkFull + milkPartial * 0.5, milkTotalPresentEntries);
+  const monthlyTrackingPct = pct(measuredCount, totalStudents);
+  const nonUnderweightPct = pct(
+    measuredCount - (wfhCounts['ผอม'] + wfhCounts['ค่อนข้างผอม']),
+    measuredCount
+  );
+  const nonObesePct = pct(
+    measuredCount - (wfhCounts['เริ่มอ้วน'] + wfhCounts['อ้วน']),
+    measuredCount
+  );
+
+  // 6-Axis Spider Web (Radar Chart) comparing Actual vs Thai MOPH Public Health Targets
+  const spiderWeb = [
+    {
+      axis: 'สมส่วน (BMI สธ.)',
+      actual: bmiNormalPct,
+      mophTarget: 75,
+      fullMark: 100,
+    },
+    {
+      axis: 'สูงดีสมวัย',
+      actual: heightGoodPct,
+      mophTarget: 85,
+      fullMark: 100,
+    },
+    {
+      axis: 'วินัยดื่มนมรายวัน',
+      actual: milkCompliancePct,
+      mophTarget: 90,
+      fullMark: 100,
+    },
+    {
+      axis: 'ชั่ง-วัดครบรายเดือน',
+      actual: monthlyTrackingPct,
+      mophTarget: 100,
+      fullMark: 100,
+    },
+    {
+      axis: 'ปลอดภาวะผอม',
+      actual: nonUnderweightPct,
+      mophTarget: 95,
+      fullMark: 100,
+    },
+    {
+      axis: 'ปลอดภาวะอ้วน',
+      actual: nonObesePct,
+      mophTarget: 90,
+      fullMark: 100,
+    },
+  ];
+
+  // Grade-by-grade comparison table across all active grades
+  const gradeMap = new Map<
+    string,
+    { grade_level: string; room_number: string; level_group: SchoolLevelGroupKey; studentIds: string[] }
+  >();
+  for (const s of allActive) {
+    const k = `${s.grade_level}__${s.room_number}`;
+    const cur = gradeMap.get(k) || {
+      grade_level: s.grade_level,
+      room_number: s.room_number,
+      level_group: getLevelGroupForGrade(s.grade_level),
+      studentIds: [],
+    };
+    cur.studentIds.push(s.id);
+    gradeMap.set(k, cur);
+  }
+
+  const gradeIdx = (g: string) => {
+    const idx = (SCHOOL_GRADE_LEVELS as readonly string[]).indexOf(g);
+    return idx === -1 ? 99 : idx;
+  };
+
+  const gradeBreakdown = Array.from(gradeMap.values())
+    .sort(
+      (a, b) =>
+        gradeIdx(a.grade_level) - gradeIdx(b.grade_level) ||
+        a.room_number.localeCompare(b.room_number)
+    )
+    .map((g) => {
+      const idSet = new Set(g.studentIds);
+      const recs = (db.monthlyGrowthRecords || []).filter(
+        (r) => r.month_key === monthKey && idSet.has(r.student_id)
+      );
+      const normalCnt = recs.filter((r) => r.wfh_status === 'สมส่วน').length;
+      const thinCnt = recs.filter(
+        (r) => r.wfh_status === 'ผอม' || r.wfh_status === 'ค่อนข้างผอม'
+      ).length;
+      const obeseCnt = recs.filter(
+        (r) => r.wfh_status === 'เริ่มอ้วน' || r.wfh_status === 'อ้วน'
+      ).length;
+      const meetsCnt = recs.filter((r) => r.meets_moph_standard).length;
+
+      let gMilkFull = 0;
+      let gMilkTotal = 0;
+      for (const log of milkLogs) {
+        if (log.grade_level !== g.grade_level || log.room_number !== g.room_number) continue;
+        for (const st of Object.values(log.records || {})) {
+          if (st === 'ABSENT') continue;
+          gMilkTotal += 1;
+          if (st === 'DRANK_FULL') gMilkFull += 1;
+        }
+      }
+
+      return {
+        grade_level: g.grade_level,
+        room_number: g.room_number,
+        level_group: g.level_group,
+        student_count: g.studentIds.length,
+        measured_count: recs.length,
+        normal_pct: pct(normalCnt, recs.length),
+        meets_moph_pct: pct(meetsCnt, recs.length),
+        thin_count: thinCnt,
+        obese_count: obeseCnt,
+        milk_pct: pct(gMilkFull, gMilkTotal),
+      };
+    });
+
+  // Risk Watchlist (students in scope needing nutrition follow-up)
+  const riskWatchlist = scopedStudents
+    .map((stu) => {
+      const rec = recordByStudent.get(stu.id);
+      if (!rec || rec.meets_moph_standard) return null;
+      let recommendation = 'ติดตามชั่งน้ำหนัก-ส่วนสูงต่อเนื่องทุกเดือน';
+      if (rec.wfh_status === 'ผอม' || rec.wfh_status === 'ค่อนข้างผอม') {
+        recommendation = 'เสริมนมโรงเรียนครบทุกวัน + อาหารกลางวันโปรตีนสูง (Thai School Lunch)';
+      } else if (rec.wfh_status === 'เริ่มอ้วน' || rec.wfh_status === 'อ้วน') {
+        recommendation = 'ลดขนมหวาน/น้ำอัดลม + ส่งเสริมกิจกรรมออกกำลังกายอย่างน้อยวันละ 60 นาที';
+      } else if (rec.hfa_status === 'เตี้ย' || rec.hfa_status === 'ค่อนข้างเตี้ย') {
+        recommendation = 'เน้นดื่มนมจืดวันละ 2 กล่อง + กายบริหารยืดเหยียด + พักผ่อนเพียงพอ';
+      }
+      return {
+        student_id: stu.id,
+        student_code: stu.student_code,
+        full_name: stu.full_name,
+        grade_level: stu.grade_level,
+        room_number: stu.room_number,
+        weight_kg: rec.weight_kg,
+        height_cm: rec.height_cm,
+        bmi: rec.bmi,
+        wfh_status: rec.wfh_status,
+        hfa_status: rec.hfa_status,
+        recommendation,
+      };
+    })
+    .filter(Boolean);
+
+  res.json({
+    ok: true,
+    scope,
+    scopeTitle,
+    monthKey,
+    levelGroups: SCHOOL_LEVEL_GROUPS,
+    availableClasses: gradeBreakdown.map((g) => ({
+      grade_level: g.grade_level,
+      room_number: g.room_number,
+      student_count: g.student_count,
+    })),
+    summary: {
+      totalStudents,
+      measuredCount,
+      meetsMophCount: meetsStandardCount,
+      meetsMophPct: pct(meetsStandardCount, measuredCount),
+      avgBmi: measuredCount > 0 ? Number((sumBmi / measuredCount).toFixed(2)) : 0,
+      bmiNormalPct,
+      heightGoodPct,
+      milkCompliancePct,
+      milkDaysRecorded: milkDaysSet.size,
+      milkFullEntries: milkFull,
+      milkNotDrankEntries: milkNotDrank,
+    },
+    spiderWeb,
+    wfhDistribution: WFH_LEVELS.map((label) => ({
+      label,
+      count: wfhCounts[label],
+      pct: pct(wfhCounts[label], measuredCount),
+    })),
+    hfaDistribution: HFA_LEVELS.map((label) => ({
+      label,
+      count: hfaCounts[label],
+      pct: pct(hfaCounts[label], measuredCount),
+    })),
+    gradeBreakdown,
+    riskWatchlist,
+  });
+});
+
+// ============================================================================
+// 2. DAILY SCHOOL MILK LOG (บันทึกการดื่มนมรายวัน)
+// ============================================================================
+healthMilkRouter.get('/milk', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const date = String(req.query.date || new Date().toISOString().slice(0, 10)).trim();
+  const gradeLevel = String(req.query.grade_level || 'ม.1').trim();
+  const roomNumber = String(req.query.room_number || '1').trim();
+
+  const students = (db.schoolMasterStudents || [])
+    .filter(
+      (s) =>
+        s.status === 'ACTIVE' && s.grade_level === gradeLevel && s.room_number === roomNumber
+    )
+    .sort((a, b) => a.student_number - b.student_number);
+
+  const existingLog = (db.dailyMilkLogs || []).find(
+    (l) => l.date === date && l.grade_level === gradeLevel && l.room_number === roomNumber
+  );
+
+  const recentDates = (db.dailyMilkLogs || [])
+    .filter((l) => l.grade_level === gradeLevel && l.room_number === roomNumber)
+    .map((l) => ({
+      date: l.date,
+      milk_type: l.milk_type,
+      drank_full: Object.values(l.records || {}).filter((v) => v === 'DRANK_FULL').length,
+      total: Object.keys(l.records || {}).length,
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 14);
+
+  res.json({
+    ok: true,
+    date,
+    grade_level: gradeLevel,
+    room_number: roomNumber,
+    milk_type: existingLog?.milk_type || 'PASTEURIZED',
+    note: existingLog?.note || '',
+    hasSavedLog: Boolean(existingLog),
+    students: students.map((s) => ({
+      id: s.id,
+      student_number: s.student_number,
+      student_code: s.student_code,
+      full_name: s.full_name,
+      gender: s.gender,
+      status: (existingLog?.records?.[s.id] || 'DRANK_FULL') as MilkIntakeStatus,
+    })),
+    recentDates,
+  });
+});
+
+healthMilkRouter.post(
+  '/milk',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  (req: AuthenticatedRequest, res) => {
+    const body = req.body || {};
+    const date = String(body.date || '').trim();
+    const grade_level = String(body.grade_level || '').trim();
+    const room_number = String(body.room_number || '1').trim();
+    const milk_type = body.milk_type === 'UHT' ? 'UHT' : 'PASTEURIZED';
+    const note = String(body.note || '').trim();
+    const records = (body.records || {}) as Record<string, MilkIntakeStatus>;
+
+    if (!date || !grade_level) {
+      res.status(400).json({ ok: false, error: 'กรุณาระบุวันที่และระดับชั้นให้ครบถ้วน' });
+      return;
+    }
+
+    const db = getDb();
+    const nowIso = new Date().toISOString();
+    const list = db.dailyMilkLogs || [];
+    const idx = list.findIndex(
+      (l) => l.date === date && l.grade_level === grade_level && l.room_number === room_number
+    );
+
+    const entity: DailyMilkLogEntity = {
+      id: idx >= 0 ? list[idx].id : `milk-${date}-${grade_level}-${room_number}`,
+      date,
+      grade_level,
+      room_number,
+      milk_type,
+      records,
+      note,
+      recorded_by: req.authUser!.id,
+      updated_at: nowIso,
+    };
+
+    if (idx >= 0) list[idx] = entity;
+    else list.push(entity);
+
+    db.dailyMilkLogs = list;
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'HEALTH_MILK',
+      'DailyMilkLog',
+      `บันทึกการดื่มนมรายวัน ชั้น ${grade_level}/${room_number} วันที่ ${date} (${Object.keys(records).length} คน)`,
+      entity.id
+    );
+
+    res.json({ ok: true, item: entity });
+  }
+);
+
+// ============================================================================
+// 3. MONTHLY WEIGHT & HEIGHT RECORDS (บันทึกน้ำหนัก-ส่วนสูงรายเดือน + BMI สธ.)
+// ============================================================================
+healthMilkRouter.get('/growth', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const monthKey = String(req.query.month_key || '2569-12').trim();
+  const gradeLevel = String(req.query.grade_level || 'ม.1').trim();
+  const roomNumber = String(req.query.room_number || '1').trim();
+
+  const students = (db.schoolMasterStudents || [])
+    .filter(
+      (s) =>
+        s.status === 'ACTIVE' && s.grade_level === gradeLevel && s.room_number === roomNumber
+    )
+    .sort((a, b) => a.student_number - b.student_number);
+
+  const allGrowth = db.monthlyGrowthRecords || [];
+  const curMap = new Map<string, MonthlyGrowthRecordEntity>();
+  const prevMap = new Map<string, MonthlyGrowthRecordEntity>();
+
+  for (const r of allGrowth) {
+    if (r.grade_level !== gradeLevel || r.room_number !== roomNumber) continue;
+    if (r.month_key === monthKey) {
+      curMap.set(r.student_id, r);
+    } else if (r.month_key < monthKey) {
+      const existingPrev = prevMap.get(r.student_id);
+      if (!existingPrev || r.month_key > existingPrev.month_key) {
+        prevMap.set(r.student_id, r);
+      }
+    }
+  }
+
+  res.json({
+    ok: true,
+    month_key: monthKey,
+    grade_level: gradeLevel,
+    room_number: roomNumber,
+    students: students.map((s) => {
+      const cur = curMap.get(s.id);
+      const prev = prevMap.get(s.id);
+      return {
+        student_id: s.id,
+        student_number: s.student_number,
+        student_code: s.student_code,
+        full_name: s.full_name,
+        gender: s.gender,
+        weight_kg: cur?.weight_kg ?? null,
+        height_cm: cur?.height_cm ?? null,
+        bmi: cur?.bmi ?? null,
+        wfh_status: cur?.wfh_status ?? null,
+        hfa_status: cur?.hfa_status ?? null,
+        meets_moph_standard: cur?.meets_moph_standard ?? null,
+        note: cur?.note ?? '',
+        prev_weight_kg: prev?.weight_kg ?? null,
+        prev_height_cm: prev?.height_cm ?? null,
+      };
+    }),
+  });
+});
+
+healthMilkRouter.post(
+  '/growth/batch',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  (req: AuthenticatedRequest, res) => {
+    const body = req.body || {};
+    const month_key = String(body.month_key || '').trim();
+    const grade_level = String(body.grade_level || '').trim();
+    const room_number = String(body.room_number || '1').trim();
+    const entries = Array.isArray(body.entries) ? body.entries : [];
+
+    if (!month_key || !grade_level) {
+      res.status(400).json({ ok: false, error: 'กรุณาระบุเดือนและระดับชั้น' });
+      return;
+    }
+
+    const db = getDb();
+    const nowIso = new Date().toISOString();
+    const stuMap = new Map((db.schoolMasterStudents || []).map((s) => [s.id, s]));
+    const list = [...(db.monthlyGrowthRecords || [])];
+    let savedCount = 0;
+
+    for (const raw of entries) {
+      const student_id = String(raw.student_id || '');
+      const weight_kg = Number(raw.weight_kg);
+      const height_cm = Number(raw.height_cm);
+      if (!student_id || !Number.isFinite(weight_kg) || !Number.isFinite(height_cm) || weight_kg <= 0 || height_cm <= 0) {
+        continue;
+      }
+      const stu = stuMap.get(student_id);
+      const gender = stu?.gender || 'M';
+      const evaluated = evaluateMophGrowth(grade_level, gender, weight_kg, height_cm);
+
+      const id = `gr-${month_key}-${student_id}`;
+      const entity: MonthlyGrowthRecordEntity = {
+        id,
+        month_key,
+        student_id,
+        grade_level,
+        room_number,
+        weight_kg: Number(weight_kg.toFixed(1)),
+        height_cm: Number(height_cm.toFixed(1)),
+        ...evaluated,
+        note: String(raw.note || '').trim(),
+        recorded_by: req.authUser!.id,
+        updated_at: nowIso,
+      };
+
+      const idx = list.findIndex((r) => r.month_key === month_key && r.student_id === student_id);
+      if (idx >= 0) list[idx] = entity;
+      else list.push(entity);
+      savedCount += 1;
+    }
+
+    db.monthlyGrowthRecords = list;
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'HEALTH_GROWTH',
+      'MonthlyGrowthRecord',
+      `บันทึกน้ำหนัก-ส่วนสูงรายเดือน (${month_key}) ชั้น ${grade_level}/${room_number} จำนวน ${savedCount} คน`
+    );
+
+    res.json({ ok: true, savedCount });
+  }
+);

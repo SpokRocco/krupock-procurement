@@ -12,6 +12,7 @@ import { ClassroomPage } from './pages/ClassroomPage';
 import { Pp5DocumentsHubPage } from './pages/Pp5DocumentsHubPage';
 import { TeacherTimetableAndRosterPage } from './pages/TeacherTimetableAndRosterPage';
 import { SchoolReportCardPage } from './pages/SchoolReportCardPage';
+import { ClassroomHealthMilkPage } from './pages/ClassroomHealthMilkPage';
 import { PublicSharedPp5Page } from './pages/PublicSharedPp5Page';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
 import { LycheeStudioPage } from './pages/LycheeStudioPage';
@@ -120,6 +121,9 @@ function MainRouter() {
     if (basePath.startsWith('/custom/')) {
       const slug = basePath.replace('/custom/', '').replace(/\/$/, '');
       return <DynamicCustomPage slug={slug} />;
+    }
+    if (basePath.startsWith('/classroom/health-milk')) {
+      return <ClassroomHealthMilkPage />;
     }
     if (basePath.startsWith('/classroom/school-report')) {
       return <SchoolReportCardPage onNavigate={navigate} />;

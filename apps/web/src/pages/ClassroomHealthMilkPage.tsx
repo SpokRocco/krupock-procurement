@@ -1,0 +1,1130 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
+  Radar,
+  RadarChart,
+  ResponsiveContainer,
+  Tooltip,
+  Legend,
+} from 'recharts';
+import {
+  Activity,
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  Droplets,
+  HeartPulse,
+  Layers,
+  Milk,
+  Printer,
+  Ruler,
+  Save,
+  Scale,
+  School,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import { apiRequest } from '../lib/apiClient';
+
+type MilkIntakeStatus = 'DRANK_FULL' | 'DRANK_PARTIAL' | 'NOT_DRANK' | 'ABSENT';
+type HealthScope = 'class' | 'level' | 'school';
+
+interface DashboardResponse {
+  ok: boolean;
+  scope: HealthScope;
+  scopeTitle: string;
+  monthKey: string;
+  levelGroups: Array<{ key: string; labelTh: string; grades: string[] }>;
+  availableClasses: Array<{ grade_level: string; room_number: string; student_count: number }>;
+  summary: {
+    totalStudents: number;
+    measuredCount: number;
+    meetsMophCount: number;
+    meetsMophPct: number;
+    avgBmi: number;
+    bmiNormalPct: number;
+    heightGoodPct: number;
+    milkCompliancePct: number;
+    milkDaysRecorded: number;
+    milkFullEntries: number;
+    milkNotDrankEntries: number;
+  };
+  spiderWeb: Array<{ axis: string; actual: number; mophTarget: number; fullMark: number }>;
+  wfhDistribution: Array<{ label: string; count: number; pct: number }>;
+  hfaDistribution: Array<{ label: string; count: number; pct: number }>;
+  gradeBreakdown: Array<{
+    grade_level: string;
+    room_number: string;
+    level_group: string;
+    student_count: number;
+    measured_count: number;
+    normal_pct: number;
+    meets_moph_pct: number;
+    thin_count: number;
+    obese_count: number;
+    milk_pct: number;
+  }>;
+  riskWatchlist: Array<{
+    student_id: string;
+    student_code: string;
+    full_name: string;
+    grade_level: string;
+    room_number: string;
+    weight_kg: number;
+    height_cm: number;
+    bmi: number;
+    wfh_status: string;
+    hfa_status: string;
+    recommendation: string;
+  }>;
+}
+
+interface MilkLogResponse {
+  ok: boolean;
+  date: string;
+  grade_level: string;
+  room_number: string;
+  milk_type: 'UHT' | 'PASTEURIZED';
+  note: string;
+  hasSavedLog: boolean;
+  students: Array<{
+    id: string;
+    student_number: number;
+    student_code: string;
+    full_name: string;
+    gender: 'M' | 'F';
+    status: MilkIntakeStatus;
+  }>;
+  recentDates: Array<{
+    date: string;
+    milk_type: 'UHT' | 'PASTEURIZED';
+    drank_full: number;
+    total: number;
+  }>;
+}
+
+interface GrowthMonthResponse {
+  ok: boolean;
+  month_key: string;
+  grade_level: string;
+  room_number: string;
+  students: Array<{
+    student_id: string;
+    student_number: number;
+    student_code: string;
+    full_name: string;
+    gender: 'M' | 'F';
+    weight_kg: number | null;
+    height_cm: number | null;
+    bmi: number | null;
+    wfh_status: string | null;
+    hfa_status: string | null;
+    meets_moph_standard: boolean | null;
+    note: string;
+    prev_weight_kg: number | null;
+    prev_height_cm: number | null;
+  }>;
+}
+
+const MONTH_OPTIONS = [
+  { key: '2569-12', label: 'ธันวาคม 2569' },
+  { key: '2569-11', label: 'พฤศจิกายน 2569' },
+  { key: '2569-10', label: 'ตุลาคม 2569' },
+  { key: '2569-09', label: 'กันยายน 2569' },
+  { key: '2569-08', label: 'สิงหาคม 2569' },
+  { key: '2569-07', label: 'กรกฎาคม 2569' },
+  { key: '2569-06', label: 'มิถุนายน 2569' },
+  { key: '2569-05', label: 'พฤษภาคม 2569' },
+];
+
+const MILK_STATUS_META: Record<
+  MilkIntakeStatus,
+  { label: string; activeCls: string; idleCls: string }
+> = {
+  DRANK_FULL: {
+    label: 'ดื่มหมด',
+    activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-xs',
+    idleCls: 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100',
+  },
+  DRANK_PARTIAL: {
+    label: 'ดื่มบางส่วน',
+    activeCls: 'bg-amber-500 text-slate-950 border-amber-500 shadow-xs',
+    idleCls: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100',
+  },
+  NOT_DRANK: {
+    label: 'ไม่ดื่ม/แพ้นม',
+    activeCls: 'bg-rose-600 text-white border-rose-600 shadow-xs',
+    idleCls: 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100',
+  },
+  ABSENT: {
+    label: 'ขาดเรียน',
+    activeCls: 'bg-slate-700 text-white border-slate-700 shadow-xs',
+    idleCls: 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200',
+  },
+};
+
+function wfhBadgeClass(status: string | null): string {
+  if (!status) return 'bg-slate-100 text-slate-500';
+  if (status === 'สมส่วน') return 'bg-emerald-100 text-emerald-800 border border-emerald-300';
+  if (status === 'ผอม' || status === 'อ้วน')
+    return 'bg-rose-100 text-rose-800 border border-rose-300';
+  return 'bg-amber-100 text-amber-900 border border-amber-300';
+}
+
+function hfaBadgeClass(status: string | null): string {
+  if (!status) return 'bg-slate-100 text-slate-500';
+  if (status === 'สูงตามเกณฑ์' || status === 'ค่อนข้างสูง' || status === 'สูง')
+    return 'bg-sky-100 text-sky-800 border border-sky-300';
+  if (status === 'เตี้ย') return 'bg-rose-100 text-rose-800 border border-rose-300';
+  return 'bg-amber-100 text-amber-900 border border-amber-300';
+}
+
+export const ClassroomHealthMilkPage: React.FC = () => {
+  const qc = useQueryClient();
+  const [activeTab, setActiveTab] = useState<'spider' | 'milk' | 'growth'>('spider');
+  const [toast, setToast] = useState('');
+
+  // Dashboard Scope State
+  const [scope, setScope] = useState<HealthScope>('school');
+  const [selectedClassKey, setSelectedClassKey] = useState('ม.1__1');
+  const [selectedLevelGroup, setSelectedLevelGroup] = useState('LOWER_SECONDARY');
+  const [monthKey, setMonthKey] = useState('2569-12');
+
+  // Daily Milk Log State
+  const [milkDate, setMilkDate] = useState(new Date().toISOString().slice(0, 10));
+  const [milkType, setMilkType] = useState<'UHT' | 'PASTEURIZED'>('PASTEURIZED');
+  const [milkNote, setMilkNote] = useState('');
+  const [milkDraft, setMilkDraft] = useState<Record<string, MilkIntakeStatus>>({});
+
+  // Monthly Growth Batch Draft State
+  const [growthDraft, setGrowthDraft] = useState<
+    Record<string, { weight_kg: string; height_cm: string; note: string }>
+  >({});
+
+  const [gradeLevel, roomNumber] = selectedClassKey.split('__');
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(''), 3800);
+  };
+
+  // =========================================================================
+  // QUERIES
+  // =========================================================================
+  const dashboardQuery = useQuery({
+    queryKey: ['school-health-dashboard', scope, gradeLevel, roomNumber, selectedLevelGroup, monthKey],
+    queryFn: () =>
+      apiRequest<DashboardResponse>(
+        `/school-health/dashboard?scope=${scope}&grade_level=${encodeURIComponent(
+          gradeLevel
+        )}&room_number=${encodeURIComponent(roomNumber)}&level_group=${encodeURIComponent(
+          selectedLevelGroup
+        )}&month_key=${encodeURIComponent(monthKey)}`
+      ),
+  });
+
+  const milkQuery = useQuery({
+    queryKey: ['school-health-milk', milkDate, gradeLevel, roomNumber],
+    queryFn: () =>
+      apiRequest<MilkLogResponse>(
+        `/school-health/milk?date=${encodeURIComponent(milkDate)}&grade_level=${encodeURIComponent(
+          gradeLevel
+        )}&room_number=${encodeURIComponent(roomNumber)}`
+      ),
+  });
+
+  const growthQuery = useQuery({
+    queryKey: ['school-health-growth', monthKey, gradeLevel, roomNumber],
+    queryFn: () =>
+      apiRequest<GrowthMonthResponse>(
+        `/school-health/growth?month_key=${encodeURIComponent(
+          monthKey
+        )}&grade_level=${encodeURIComponent(gradeLevel)}&room_number=${encodeURIComponent(
+          roomNumber
+        )}`
+      ),
+  });
+
+  useEffect(() => {
+    if (milkQuery.data) {
+      const next: Record<string, MilkIntakeStatus> = {};
+      for (const s of milkQuery.data.students) {
+        next[s.id] = s.status;
+      }
+      setMilkDraft(next);
+      setMilkType(milkQuery.data.milk_type);
+      setMilkNote(milkQuery.data.note || '');
+    }
+  }, [milkQuery.data]);
+
+  useEffect(() => {
+    if (growthQuery.data) {
+      const next: Record<string, { weight_kg: string; height_cm: string; note: string }> = {};
+      for (const s of growthQuery.data.students) {
+        next[s.student_id] = {
+          weight_kg: s.weight_kg !== null ? String(s.weight_kg) : '',
+          height_cm: s.height_cm !== null ? String(s.height_cm) : '',
+          note: s.note || '',
+        };
+      }
+      setGrowthDraft(next);
+    }
+  }, [growthQuery.data]);
+
+  // =========================================================================
+  // MUTATIONS
+  // =========================================================================
+  const saveMilkMutation = useMutation({
+    mutationFn: () =>
+      apiRequest('/school-health/milk', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: milkDate,
+          grade_level: gradeLevel,
+          room_number: roomNumber,
+          milk_type: milkType,
+          note: milkNote,
+          records: milkDraft,
+        }),
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['school-health-milk'] });
+      await qc.invalidateQueries({ queryKey: ['school-health-dashboard'] });
+      showToast(`บันทึกการดื่มนมรายวัน ชั้น ${gradeLevel}/${roomNumber} วันที่ ${milkDate} เรียบร้อย!`);
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกการดื่มนมไม่สำเร็จ'),
+  });
+
+  const saveGrowthMutation = useMutation({
+    mutationFn: () => {
+      const entries = Object.entries(growthDraft)
+        .filter(([, v]) => Number(v.weight_kg) > 0 && Number(v.height_cm) > 0)
+        .map(([student_id, v]) => ({
+          student_id,
+          weight_kg: Number(v.weight_kg),
+          height_cm: Number(v.height_cm),
+          note: v.note,
+        }));
+      return apiRequest<{ ok: boolean; savedCount: number }>('/school-health/growth/batch', {
+        method: 'POST',
+        body: JSON.stringify({
+          month_key: monthKey,
+          grade_level: gradeLevel,
+          room_number: roomNumber,
+          entries,
+        }),
+      });
+    },
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ['school-health-growth'] });
+      await qc.invalidateQueries({ queryKey: ['school-health-dashboard'] });
+      showToast(
+        `บันทึกน้ำหนัก-ส่วนสูงรายเดือน (${monthKey}) ชั้น ${gradeLevel}/${roomNumber} สำเร็จ ${res.savedCount} คน!`
+      );
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกน้ำหนัก-ส่วนสูงไม่สำเร็จ'),
+  });
+
+  const dash = dashboardQuery.data;
+  const availableClasses = dash?.availableClasses || [
+    { grade_level: 'ป.6', room_number: '1', student_count: 5 },
+    { grade_level: 'ม.1', room_number: '1', student_count: 10 },
+    { grade_level: 'ม.2', room_number: '1', student_count: 4 },
+    { grade_level: 'ม.3', room_number: '1', student_count: 4 },
+  ];
+
+  const milkSummary = useMemo(() => {
+    const vals = Object.values(milkDraft);
+    const full = vals.filter((v) => v === 'DRANK_FULL').length;
+    const partial = vals.filter((v) => v === 'DRANK_PARTIAL').length;
+    const notDrank = vals.filter((v) => v === 'NOT_DRANK').length;
+    const absent = vals.filter((v) => v === 'ABSENT').length;
+    return { total: vals.length, full, partial, notDrank, absent };
+  }, [milkDraft]);
+
+  const handlePrintHealthReport = () => {
+    window.print();
+  };
+
+  return (
+    <div className="space-y-5 text-xs">
+      {toast && (
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full bg-slate-900 text-white text-xs font-extrabold shadow-2xl flex items-center gap-2 animate-popup-spring">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* Hero Banner */}
+      <div className="rounded-[28px] bg-gradient-to-br from-emerald-600 via-teal-600 to-sky-700 text-white p-5 sm:p-6 shadow-lg space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur text-[11px] font-extrabold">
+              <Sparkles className="w-3.5 h-3.5 text-amber-200" />
+              งานธุรการชั้นเรียน · KidDiary + Thai School Lunch + มาตรฐานกรมอนามัย กระทรวงสาธารณสุข
+            </span>
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2">
+              <HeartPulse className="w-6 h-6 text-amber-300 shrink-0" />
+              บันทึกการดื่มนมรายวัน · น้ำหนัก-ส่วนสูงรายเดือน &amp; Spider Web วิเคราะห์สุขภาพ
+            </h1>
+            <p className="text-xs text-white/90">
+              ดึงรายชื่อนักเรียนจากฐานข้อมูลทั้งโรงเรียนอัตโนมัติ วิเคราะห์ค่า BMI และเกณฑ์กรมอนามัย (สมส่วน/สูงดีสมวัย) พร้อมกราฟ Spider Web รายชั้น รายช่วงชั้น และภาพรวมทั้งโรงเรียน
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handlePrintHealthReport}
+            className="px-4 py-2 rounded-full bg-white text-teal-800 hover:bg-amber-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+          >
+            <Printer className="w-4 h-4" /> พิมพ์รายงานสุขภาพ (A4)
+          </button>
+        </div>
+
+        {/* 3 Main Tabs */}
+        <div className="flex flex-wrap gap-2 pt-1">
+          {[
+            {
+              id: 'spider' as const,
+              icon: Activity,
+              label: 'แดชบอร์ด Spider Web วิเคราะห์สุขภาพ (สธ.)',
+            },
+            {
+              id: 'milk' as const,
+              icon: Milk,
+              label: 'บันทึกการดื่มนมรายวัน (ทุกวัน)',
+            },
+            {
+              id: 'growth' as const,
+              icon: Scale,
+              label: 'บันทึกน้ำหนัก-ส่วนสูงรายเดือน (คำนวณ BMI)',
+            },
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`px-4 py-2.5 rounded-full font-black inline-flex items-center gap-2 cursor-pointer transition ${
+                  active
+                    ? 'bg-white text-slate-900 shadow-md'
+                    : 'bg-white/15 hover:bg-white/25 text-white'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* =================================================================== */}
+      {/* TAB 1: SPIDER WEB HEALTH & MOPH ANALYTICS DASHBOARD                 */}
+      {/* =================================================================== */}
+      {activeTab === 'spider' && (
+        <div className="space-y-4">
+          {/* 3-Level Scope Selector Strip */}
+          <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-black text-slate-700 dark:text-slate-200">มุมมองวิเคราะห์:</span>
+              {(
+                [
+                  { id: 'school', label: 'ทั้งโรงเรียน', icon: School },
+                  { id: 'level', label: 'รายช่วงชั้น', icon: Layers },
+                  { id: 'class', label: 'รายชั้น / ห้อง', icon: Users },
+                ] as const
+              ).map((s) => {
+                const Icon = s.icon;
+                const active = scope === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setScope(s.id)}
+                    className={`px-3.5 py-1.5 rounded-full font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
+                      active
+                        ? 'bg-gradient-to-r from-[#FF5200] to-rose-500 text-white shadow-sm'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{s.label}</span>
+                  </button>
+                );
+              })}
+
+              {scope === 'level' && (
+                <select
+                  value={selectedLevelGroup}
+                  onChange={(e) => setSelectedLevelGroup(e.target.value)}
+                  className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-slate-950 px-3 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
+                >
+                  {(dash?.levelGroups || []).map((g) => (
+                    <option key={g.key} value={g.key}>
+                      {g.labelTh}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {scope === 'class' && (
+                <select
+                  value={selectedClassKey}
+                  onChange={(e) => setSelectedClassKey(e.target.value)}
+                  className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-slate-950 px-3 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
+                >
+                  {availableClasses.map((c) => (
+                    <option
+                      key={`${c.grade_level}__${c.room_number}`}
+                      value={`${c.grade_level}__${c.room_number}`}
+                    >
+                      ชั้น {c.grade_level}/{c.room_number} ({c.student_count} คน)
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-slate-500">เดือนอ้างอิง:</span>
+              <select
+                value={monthKey}
+                onChange={(e) => setMonthKey(e.target.value)}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 font-black"
+              >
+                {MONTH_OPTIONS.map((m) => (
+                  <option key={m.key} value={m.key}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* 4 KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white p-4 shadow-sm">
+              <div className="text-[11px] font-bold opacity-90">ผ่านเกณฑ์กรมอนามัย (สมส่วน+สูงดี)</div>
+              <div className="text-2xl font-black mt-1">{dash?.summary.meetsMophPct ?? 0}%</div>
+              <div className="text-[11px] opacity-90 mt-0.5">
+                {dash?.summary.meetsMophCount ?? 0} จาก {dash?.summary.measuredCount ?? 0} คนที่ชั่ง-วัด
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white p-4 shadow-sm">
+              <div className="text-[11px] font-bold opacity-90">สมส่วนตามเกณฑ์ BMI สาธารณสุข</div>
+              <div className="text-2xl font-black mt-1">{dash?.summary.bmiNormalPct ?? 0}%</div>
+              <div className="text-[11px] opacity-90 mt-0.5">
+                ค่า BMI เฉลี่ย {dash?.summary.avgBmi ?? 0} kg/m²
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-gradient-to-br from-[#FF5200] to-amber-500 text-white p-4 shadow-sm">
+              <div className="text-[11px] font-bold opacity-90">วินัยการดื่มนมโรงเรียนรายวัน</div>
+              <div className="text-2xl font-black mt-1">{dash?.summary.milkCompliancePct ?? 0}%</div>
+              <div className="text-[11px] opacity-90 mt-0.5">
+                บันทึกแล้ว {dash?.summary.milkDaysRecorded ?? 0} วันเรียน
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 text-white p-4 shadow-sm">
+              <div className="text-[11px] font-bold opacity-90">นักเรียนกลุ่มเฝ้าระวังโภชนาการ</div>
+              <div className="text-2xl font-black mt-1">{dash?.riskWatchlist.length ?? 0} คน</div>
+              <div className="text-[11px] opacity-90 mt-0.5">
+                ผอม / เตี้ย / ท้วม-เริ่มอ้วน-อ้วน
+              </div>
+            </div>
+          </div>
+
+          {/* Main Spider Web (Radar Chart) + Nutrition Breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Left 7 cols: Spider Web Radar Chart */}
+            <div className="lg:col-span-7 rounded-[26px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm flex flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div>
+                  <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Activity className="w-4 h-4 text-[#FF5200]" />
+                    กราฟ Spider Web วิเคราะห์สุขภาพเทียบเกณฑ์สาธารณสุข (กรมอนามัย)
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    ขอบเขต: <b className="text-indigo-700 dark:text-indigo-300">{dash?.scopeTitle || '-'}</b> ·
+                    เปรียบเทียบผลจริง (สีส้ม) กับเกณฑ์เป้าหมายกระทรวงสาธารณสุข (สีเขียว)
+                  </p>
+                </div>
+              </div>
+
+              <div className="w-full h-[340px]">
+                {dash?.spiderWeb && dash.spiderWeb.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <RadarChart cx="50%" cy="50%" outerRadius="74%" data={dash.spiderWeb}>
+                    <PolarGrid stroke="#cbd5e1" />
+                    <PolarAngleAxis
+                      dataKey="axis"
+                      tick={{ fill: '#334155', fontSize: 12, fontWeight: 700 }}
+                    />
+                    <PolarRadiusAxis
+                      angle={30}
+                      domain={[0, 100]}
+                      tick={{ fill: '#64748b', fontSize: 10 }}
+                    />
+                    <Radar
+                      name="เกณฑ์เป้าหมายสาธารณสุข (%)"
+                      dataKey="mophTarget"
+                      stroke="#10b981"
+                      strokeWidth={2}
+                      strokeDasharray="4 4"
+                      fill="#10b981"
+                      fillOpacity={0.14}
+                    />
+                    <Radar
+                      name={`ผลจริง · ${dash?.scopeTitle || 'โรงเรียน'}`}
+                      dataKey="actual"
+                      stroke="#FF5200"
+                      strokeWidth={2.5}
+                      fill="#FF5200"
+                      fillOpacity={0.34}
+                    />
+                    <Tooltip
+                      formatter={(val: unknown) => [`${val}%`, '']}
+                      contentStyle={{
+                        borderRadius: 14,
+                        border: '1px solid #e2e8f0',
+                        fontSize: 12,
+                        fontWeight: 700,
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: 12, fontWeight: 700 }} />
+                  </RadarChart>
+                </ResponsiveContainer>
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-slate-400 font-bold">
+                    กำลังประมวลผลข้อมูลสุขภาพ Spider Web...
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right 5 cols: 6-Level WfH & 5-Level HfA Distributions */}
+            <div className="lg:col-span-5 space-y-4">
+              <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs space-y-2.5">
+                <h3 className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Scale className="w-4 h-4 text-indigo-600" />
+                  1. น้ำหนักตามเกณฑ์ส่วนสูง / BMI (6 ระดับ กรมอนามัย)
+                </h3>
+                <div className="space-y-2">
+                  {(dash?.wfhDistribution || []).map((row) => {
+                    const barColor =
+                      row.label === 'สมส่วน'
+                        ? 'bg-emerald-500'
+                        : row.label === 'ผอม' || row.label === 'อ้วน'
+                        ? 'bg-rose-500'
+                        : 'bg-amber-400';
+                    return (
+                      <div key={row.label} className="space-y-0.5">
+                        <div className="flex justify-between text-[11px] font-bold">
+                          <span>{row.label}</span>
+                          <span>
+                            {row.count} คน ({row.pct}%)
+                          </span>
+                        </div>
+                        <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${barColor}`}
+                            style={{ width: `${Math.min(100, row.pct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs space-y-2.5">
+                <h3 className="font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Ruler className="w-4 h-4 text-sky-600" />
+                  2. ส่วนสูงตามเกณฑ์อายุ (5 ระดับ กรมอนามัย)
+                </h3>
+                <div className="space-y-2">
+                  {(dash?.hfaDistribution || []).map((row) => {
+                    const barColor =
+                      row.label === 'สูงตามเกณฑ์' ||
+                      row.label === 'ค่อนข้างสูง' ||
+                      row.label === 'สูง'
+                        ? 'bg-sky-500'
+                        : row.label === 'เตี้ย'
+                        ? 'bg-rose-500'
+                        : 'bg-amber-400';
+                    return (
+                      <div key={row.label} className="space-y-0.5">
+                        <div className="flex justify-between text-[11px] font-bold">
+                          <span>{row.label}</span>
+                          <span>
+                            {row.count} คน ({row.pct}%)
+                          </span>
+                        </div>
+                        <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${barColor}`}
+                            style={{ width: `${Math.min(100, row.pct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Grade-by-Grade Comparison Table */}
+          <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs space-y-3 overflow-x-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                <School className="w-4 h-4 text-teal-600" />
+                ตารางเปรียบเทียบสุขภาพและการดื่มนมรายระดับชั้น (คลิกชั้นเพื่อเจาะดู Spider Web)
+              </h3>
+            </div>
+            <table className="w-full min-w-[680px] text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 text-[11px]">
+                  <th className="py-2 px-2">ชั้นเรียน</th>
+                  <th className="py-2 px-2 text-center">นักเรียน</th>
+                  <th className="py-2 px-2 text-center">ชั่ง-วัดแล้ว</th>
+                  <th className="py-2 px-2 text-center">สมส่วน (%)</th>
+                  <th className="py-2 px-2 text-center">ผ่านเกณฑ์ สธ. (%)</th>
+                  <th className="py-2 px-2 text-center">ผอม/ค่อนข้างผอม</th>
+                  <th className="py-2 px-2 text-center">เริ่มอ้วน/อ้วน</th>
+                  <th className="py-2 px-2 text-center">ดื่มนมครบ (%)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {(dash?.gradeBreakdown || []).map((g) => (
+                  <tr
+                    key={`${g.grade_level}-${g.room_number}`}
+                    onClick={() => {
+                      setSelectedClassKey(`${g.grade_level}__${g.room_number}`);
+                      setScope('class');
+                    }}
+                    className="hover:bg-indigo-50/50 dark:hover:bg-slate-800/60 cursor-pointer transition"
+                  >
+                    <td className="py-2.5 px-2 font-black text-indigo-700 dark:text-indigo-300">
+                      ชั้น {g.grade_level}/{g.room_number}
+                    </td>
+                    <td className="py-2.5 px-2 text-center font-bold">{g.student_count} คน</td>
+                    <td className="py-2.5 px-2 text-center font-bold">{g.measured_count} คน</td>
+                    <td className="py-2.5 px-2 text-center font-black text-emerald-700">
+                      {g.normal_pct}%
+                    </td>
+                    <td className="py-2.5 px-2 text-center font-black text-sky-700">
+                      {g.meets_moph_pct}%
+                    </td>
+                    <td className="py-2.5 px-2 text-center font-bold text-amber-700">
+                      {g.thin_count} คน
+                    </td>
+                    <td className="py-2.5 px-2 text-center font-bold text-rose-700">
+                      {g.obese_count} คน
+                    </td>
+                    <td className="py-2.5 px-2 text-center font-black text-[#FF5200]">
+                      {g.milk_pct}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Risk Watchlist */}
+          {(dash?.riskWatchlist.length ?? 0) > 0 && (
+            <div className="rounded-[24px] border-2 border-rose-200 dark:border-rose-900 bg-white dark:bg-slate-900 p-4 shadow-xs space-y-3 overflow-x-auto">
+              <h3 className="text-sm font-black text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4" />
+                รายชื่อนักเรียนกลุ่มเฝ้าระวังภาวะโภชนาการ ({dash?.riskWatchlist.length} คน) · แนวทางดูแลตามกรมอนามัย
+              </h3>
+              <table className="w-full min-w-[720px] text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-rose-100 dark:border-slate-800 text-slate-500 text-[11px]">
+                    <th className="py-2 px-2">ชื่อ-สกุล</th>
+                    <th className="py-2 px-2 text-center">ชั้น</th>
+                    <th className="py-2 px-2 text-center">นน./สส.</th>
+                    <th className="py-2 px-2 text-center">BMI</th>
+                    <th className="py-2 px-2 text-center">น้ำหนัก/ส่วนสูง</th>
+                    <th className="py-2 px-2 text-center">ส่วนสูง/อายุ</th>
+                    <th className="py-2 px-2">ข้อเสนอแนะเชิงรุก (สาธารณสุข)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {(dash?.riskWatchlist || []).map((w) => (
+                    <tr key={w.student_id}>
+                      <td className="py-2 px-2 font-bold text-slate-900 dark:text-white">
+                        {w.full_name}
+                      </td>
+                      <td className="py-2 px-2 text-center font-bold">
+                        {w.grade_level}/{w.room_number}
+                      </td>
+                      <td className="py-2 px-2 text-center font-mono">
+                        {w.weight_kg} กก. / {w.height_cm} ซม.
+                      </td>
+                      <td className="py-2 px-2 text-center font-mono font-black">{w.bmi}</td>
+                      <td className="py-2 px-2 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-black ${wfhBadgeClass(
+                            w.wfh_status
+                          )}`}
+                        >
+                          {w.wfh_status}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-black ${hfaBadgeClass(
+                            w.hfa_status
+                          )}`}
+                        >
+                          {w.hfa_status}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-[11px] text-slate-600 dark:text-slate-300">
+                        {w.recommendation}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 2: DAILY SCHOOL MILK INTAKE LOG (บันทึกทุกวัน)                   */}
+      {/* =================================================================== */}
+      {activeTab === 'milk' && (
+        <div className="space-y-4">
+          <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="flex items-center gap-1.5">
+                <CalendarDays className="w-4 h-4 text-teal-600" />
+                <span className="font-bold">วันที่ดื่มนม:</span>
+                <input
+                  type="date"
+                  value={milkDate}
+                  onChange={(e) => setMilkDate(e.target.value)}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-bold"
+                />
+              </label>
+
+              <select
+                value={selectedClassKey}
+                onChange={(e) => setSelectedClassKey(e.target.value)}
+                className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-slate-950 px-3 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
+              >
+                {availableClasses.map((c) => (
+                  <option
+                    key={`${c.grade_level}__${c.room_number}`}
+                    value={`${c.grade_level}__${c.room_number}`}
+                  >
+                    ชั้น {c.grade_level}/{c.room_number} ({c.student_count} คน)
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={milkType}
+                onChange={(e) => setMilkType(e.target.value as 'UHT' | 'PASTEURIZED')}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 font-bold"
+              >
+                <option value="PASTEURIZED">นมพาสเจอร์ไรส์ (ถุง)</option>
+                <option value="UHT">นม UHT (กล่อง)</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next: Record<string, MilkIntakeStatus> = {};
+                  for (const s of milkQuery.data?.students || []) {
+                    next[s.id] = 'DRANK_FULL';
+                  }
+                  setMilkDraft(next);
+                }}
+                className="px-3.5 py-2 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Droplets className="w-3.5 h-3.5" /> ทุกคนดื่มหมด ({milkSummary.total} คน)
+              </button>
+
+              <button
+                type="button"
+                disabled={saveMilkMutation.isPending}
+                onClick={() => saveMilkMutation.mutate()}
+                className="px-5 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>{saveMilkMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกการดื่มนมวันนี้'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Summary Pills + Recent Recorded Dates */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex flex-wrap gap-2 text-[11px] font-black">
+              <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
+                ดื่มหมด {milkSummary.full} คน
+              </span>
+              <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800">
+                ดื่มบางส่วน {milkSummary.partial} คน
+              </span>
+              <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-800">
+                ไม่ดื่ม/แพ้นม {milkSummary.notDrank} คน
+              </span>
+              <span className="px-3 py-1 rounded-full bg-slate-200 text-slate-700">
+                ขาดเรียน {milkSummary.absent} คน
+              </span>
+            </div>
+
+            {(milkQuery.data?.recentDates.length ?? 0) > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-500">วันที่บันทึกแล้ว:</span>
+                {milkQuery.data!.recentDates.slice(0, 6).map((d) => (
+                  <button
+                    key={d.date}
+                    type="button"
+                    onClick={() => setMilkDate(d.date)}
+                    className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold cursor-pointer border ${
+                      d.date === milkDate
+                        ? 'bg-teal-600 text-white border-teal-600'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 border-slate-200 hover:border-teal-400'
+                    }`}
+                  >
+                    {d.date} ({d.drank_full}/{d.total})
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Daily Milk Student Rows */}
+          <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 shadow-xs overflow-hidden">
+            {(milkQuery.data?.students || []).map((stu) => {
+              const curStatus = milkDraft[stu.id] || 'DRANK_FULL';
+              return (
+                <div
+                  key={stu.id}
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-7 h-7 rounded-full bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-200 font-black flex items-center justify-center">
+                      {stu.student_number}
+                    </span>
+                    <div>
+                      <div className="font-black text-slate-900 dark:text-white">{stu.full_name}</div>
+                      <div className="text-[10.5px] text-slate-500">
+                        รหัส {stu.student_code || '-'} · ชั้น {gradeLevel}/{roomNumber}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['DRANK_FULL', 'DRANK_PARTIAL', 'NOT_DRANK', 'ABSENT'] as const).map((st) => {
+                      const meta = MILK_STATUS_META[st];
+                      const active = curStatus === st;
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setMilkDraft((prev) => ({ ...prev, [stu.id]: st }))}
+                          className={`px-3 py-1.5 rounded-full border font-black text-[11px] cursor-pointer transition ${
+                            active ? meta.activeCls : meta.idleCls
+                          }`}
+                        >
+                          {meta.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 3: MONTHLY WEIGHT & HEIGHT RECORDS (รายเดือน + BMI สธ.)          */}
+      {/* =================================================================== */}
+      {activeTab === 'growth' && (
+        <div className="space-y-4">
+          <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-bold text-slate-600 dark:text-slate-300">ประจำเดือน:</span>
+              <select
+                value={monthKey}
+                onChange={(e) => setMonthKey(e.target.value)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 font-black"
+              >
+                {MONTH_OPTIONS.map((m) => (
+                  <option key={m.key} value={m.key}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={selectedClassKey}
+                onChange={(e) => setSelectedClassKey(e.target.value)}
+                className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-slate-950 px-3 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
+              >
+                {availableClasses.map((c) => (
+                  <option
+                    key={`${c.grade_level}__${c.room_number}`}
+                    value={`${c.grade_level}__${c.room_number}`}
+                  >
+                    ชั้น {c.grade_level}/{c.room_number} ({c.student_count} คน)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              disabled={saveGrowthMutation.isPending}
+              onClick={() => saveGrowthMutation.mutate()}
+              className="px-5 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" />
+              <span>
+                {saveGrowthMutation.isPending
+                  ? 'กำลังคำนวณ & บันทึก...'
+                  : 'บันทึกน้ำหนัก-ส่วนสูงทั้งห้อง (คำนวณ BMI สธ.)'}
+              </span>
+            </button>
+          </div>
+
+          <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs overflow-x-auto">
+            <table className="w-full min-w-[820px] text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 text-[11px]">
+                  <th className="py-2 px-2 w-12 text-center">เลขที่</th>
+                  <th className="py-2 px-2">ชื่อ-สกุล (ดึงจากฐานข้อมูล)</th>
+                  <th className="py-2 px-2 w-28 text-center">น้ำหนัก (กก.)</th>
+                  <th className="py-2 px-2 w-28 text-center">ส่วนสูง (ซม.)</th>
+                  <th className="py-2 px-2 w-20 text-center">BMI สด</th>
+                  <th className="py-2 px-2 text-center">เทียบเดือนก่อน</th>
+                  <th className="py-2 px-2 text-center">น้ำหนัก/ส่วนสูง (สธ.)</th>
+                  <th className="py-2 px-2 text-center">ส่วนสูง/อายุ (สธ.)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {(growthQuery.data?.students || []).map((stu) => {
+                  const row = growthDraft[stu.student_id] || {
+                    weight_kg: '',
+                    height_cm: '',
+                    note: '',
+                  };
+                  const wNum = Number(row.weight_kg);
+                  const hNum = Number(row.height_cm);
+                  const liveBmi =
+                    wNum > 0 && hNum > 50 ? (wNum / ((hNum / 100) * (hNum / 100))).toFixed(2) : '-';
+                  const dw =
+                    wNum > 0 && stu.prev_weight_kg !== null
+                      ? Number((wNum - stu.prev_weight_kg).toFixed(1))
+                      : null;
+                  const dh =
+                    hNum > 0 && stu.prev_height_cm !== null
+                      ? Number((hNum - stu.prev_height_cm).toFixed(1))
+                      : null;
+
+                  return (
+                    <tr key={stu.student_id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-2 px-2 text-center font-black text-slate-600">
+                        {stu.student_number}
+                      </td>
+                      <td className="py-2 px-2">
+                        <div className="font-black text-slate-900 dark:text-white">
+                          {stu.full_name}
+                        </div>
+                        <div className="text-[10px] text-slate-400">รหัส {stu.student_code || '-'}</div>
+                      </td>
+                      <td className="py-2 px-2 text-center">
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="5"
+                          max="150"
+                          value={row.weight_kg}
+                          onChange={(e) =>
+                            setGrowthDraft((prev) => ({
+                              ...prev,
+                              [stu.student_id]: { ...row, weight_kg: e.target.value },
+                            }))
+                          }
+                          placeholder="กก."
+                          className="w-24 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-center font-mono font-bold"
+                        />
+                      </td>
+                      <td className="py-2 px-2 text-center">
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="60"
+                          max="220"
+                          value={row.height_cm}
+                          onChange={(e) =>
+                            setGrowthDraft((prev) => ({
+                              ...prev,
+                              [stu.student_id]: { ...row, height_cm: e.target.value },
+                            }))
+                          }
+                          placeholder="ซม."
+                          className="w-24 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-center font-mono font-bold"
+                        />
+                      </td>
+                      <td className="py-2 px-2 text-center font-mono font-black text-indigo-700 dark:text-indigo-300">
+                        {liveBmi}
+                      </td>
+                      <td className="py-2 px-2 text-center text-[10.5px] font-mono">
+                        {dw !== null || dh !== null ? (
+                          <span className="text-emerald-700 dark:text-emerald-300 font-bold">
+                            {dw !== null ? `${dw >= 0 ? '+' : ''}${dw} กก.` : ''}
+                            {dw !== null && dh !== null ? ' / ' : ''}
+                            {dh !== null ? `${dh >= 0 ? '+' : ''}${dh} ซม.` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-2 text-center">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${wfhBadgeClass(
+                            stu.wfh_status
+                          )}`}
+                        >
+                          {stu.wfh_status || 'รอบันทึก'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2 text-center">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${hfaBadgeClass(
+                            stu.hfa_status
+                          )}`}
+                        >
+                          {stu.hfa_status || 'รอบันทึก'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

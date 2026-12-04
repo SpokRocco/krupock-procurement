@@ -606,6 +606,41 @@ export interface SchoolStudentReportCardEntity {
   updated_at: string;
 }
 
+export type MilkIntakeStatus = 'DRANK_FULL' | 'DRANK_PARTIAL' | 'NOT_DRANK' | 'ABSENT';
+
+export type MophWfhStatus = 'ผอม' | 'ค่อนข้างผอม' | 'สมส่วน' | 'ท้วม' | 'เริ่มอ้วน' | 'อ้วน';
+
+export type MophHfaStatus = 'เตี้ย' | 'ค่อนข้างเตี้ย' | 'สูงตามเกณฑ์' | 'ค่อนข้างสูง' | 'สูง';
+
+export interface DailyMilkLogEntity {
+  id: string;
+  date: string; // YYYY-MM-DD
+  grade_level: string;
+  room_number: string;
+  milk_type: 'UHT' | 'PASTEURIZED';
+  records: Record<string, MilkIntakeStatus>; // key: student_id
+  note: string;
+  recorded_by: string | null;
+  updated_at: string;
+}
+
+export interface MonthlyGrowthRecordEntity {
+  id: string;
+  month_key: string; // e.g. '2569-12'
+  student_id: string;
+  grade_level: string;
+  room_number: string;
+  weight_kg: number;
+  height_cm: number;
+  bmi: number;
+  wfh_status: MophWfhStatus;
+  hfa_status: MophHfaStatus;
+  meets_moph_standard: boolean;
+  note: string;
+  recorded_by: string | null;
+  updated_at: string;
+}
+
 export interface PlatformDatabase {
   settings: {
     brandName: string;
@@ -664,6 +699,8 @@ export interface PlatformDatabase {
   schoolCurriculumSubjects?: SchoolCurriculumSubjectEntity[];
   schoolStudentReportCards?: SchoolStudentReportCardEntity[];
   schoolReportDefaultHeaderFooter?: SchoolReportHeaderFooterConfig;
+  dailyMilkLogs?: DailyMilkLogEntity[];
+  monthlyGrowthRecords?: MonthlyGrowthRecordEntity[];
   generalTasks: GeneralTaskEntity[];
   auditLogs: AuditLogEntity[];
 }

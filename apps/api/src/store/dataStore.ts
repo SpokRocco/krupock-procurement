@@ -13,6 +13,7 @@ import { ensureLycheeDefaults } from './lycheeDefaults.js';
 import { ensurePp5Defaults } from './pp5Defaults.js';
 import { ensureTimetableRosterDefaults } from './timetableRosterDefaults.js';
 import { ensureCurriculumReportDefaults } from './curriculumReportDefaults.js';
+import { ensureHealthMilkDefaults } from './healthMilkDefaults.js';
 import {
   isTursoConfigured,
   loadDbFromTurso,
@@ -826,6 +827,9 @@ export async function hydrateStoreFromTursoIfNeeded(): Promise<void> {
       ensureCmsDefaults(remote);
       ensureLycheeDefaults(remote);
       ensurePp5Defaults(remote);
+      ensureTimetableRosterDefaults(remote);
+      ensureCurriculumReportDefaults(remote);
+      ensureHealthMilkDefaults(remote);
       cachedDb = remote;
       lastTursoSyncAt = Date.now();
       return;
@@ -864,6 +868,7 @@ export function getDb(): PlatformDatabase {
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
     ensureCurriculumReportDefaults(cachedDb);
+    ensureHealthMilkDefaults(cachedDb);
     return cachedDb;
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -875,6 +880,7 @@ export function getDb(): PlatformDatabase {
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
     ensureCurriculumReportDefaults(cachedDb);
+    ensureHealthMilkDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }
@@ -887,6 +893,7 @@ export function getDb(): PlatformDatabase {
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
     ensureCurriculumReportDefaults(cachedDb);
+    ensureHealthMilkDefaults(cachedDb);
     return cachedDb;
   } catch {
     cachedDb = createInitialDb();
@@ -896,6 +903,7 @@ export function getDb(): PlatformDatabase {
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
     ensureCurriculumReportDefaults(cachedDb);
+    ensureHealthMilkDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }
