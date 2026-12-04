@@ -236,9 +236,43 @@ academicDocRouter.post(
     const db = getDb();
     const cfg = db.academicSchoolConfig;
     const nowIso = new Date().toISOString();
+
+    // Auto-import active students for this grade_level/room_number from School Master Roster when students list is empty
+    let initialStudents = parsed.data.students || [];
+    if (initialStudents.length === 0) {
+      const rosterMatches = (db.schoolMasterStudents || [])
+        .filter(
+          (s) =>
+            s.status === 'ACTIVE' &&
+            s.grade_level === parsed.data.grade_level &&
+            s.room_number === parsed.data.room_number
+        )
+        .sort((a, b) => a.student_number - b.student_number);
+
+      initialStudents = rosterMatches.map((ms, idx) => ({
+        id: `stu-${ms.id}`,
+        no: ms.student_number || idx + 1,
+        studentCode: ms.student_code,
+        fullName: ms.full_name,
+        attendedHours: parsed.data.total_hours || 20,
+        indicatorScores: Object.fromEntries((parsed.data.indicators || []).map((i) => [i.id, 0])),
+        formativeScore: 0,
+        midtermScore: 0,
+        finalScore: 0,
+        specialStatus: '' as const,
+        retest1: '',
+        retest2: '',
+        finalAfterRetest: '',
+        traitsScores: [3, 3, 3, 3, 3, 3, 3, 3],
+        rtwLevel: 3,
+        note: '',
+      }));
+    }
+
     const draft: AcademicDocumentEntity = {
       id: `adoc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ...parsed.data,
+      students: initialStudents,
       registrar_name: parsed.data.registrar_name || cfg?.registrar_name || '',
       academic_head_name: parsed.data.academic_head_name || cfg?.academic_head_name || '',
       director_name: parsed.data.director_name || cfg?.director_name || '',
@@ -459,6 +493,126 @@ academicDocRouter.delete(
     doc.updated_at = new Date().toISOString();
     saveDb(db);
     res.json({ ok: true, item: doc, completion: comp });
+  }
+);
+
+/**
+ * Auto-Generate Attendance Sessions Matching Teacher Timetable Schedule into ปพ.5!
+ * Body: {
+ *   startDate: 'YYYY-MM-DD',
+ *   endDate: 'YYYY-MM-DD',
+ *   daysOfWeek?: number[], // 1=Mon..5=Fri; auto-detected from teacherTimetableSlots if omitted
+ *   hoursPerSession?: number,
+ *   defaultMark?: 'PRESENT' | 'LATE' | 'SICK' | 'PERSONAL' | 'ABSENT'
+ * }
+ */
+academicDocRouter.post(
+  '/:id/auto-generate-attendance',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'update'),
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const doc = (db.academicDocuments || []).find((d) => d.id === req.params.id);
+    if (!doc) {
+      res.status(404).json({ ok: false, error: 'ไม่พบเอกสาร ปพ.5 ที่ระบุ' });
+      return;
+    }
+
+    const startStr = String(req.body?.startDate || '').trim();
+    const endStr = String(req.body?.endDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startStr) || !/^\d{4}-\d{2}-\d{2}$/.test(endStr)) {
+      res.status(400).json({ ok: false, error: 'กรุณาระบุวันที่เริ่มต้นและสิ้นสุด (YYYY-MM-DD)' });
+      return;
+    }
+    const startDt = new Date(`${startStr}T00:00:00`);
+    const endDt = new Date(`${endStr}T00:00:00`);
+    if (Number.isNaN(startDt.getTime()) || Number.isNaN(endDt.getTime()) || startDt > endDt) {
+      res.status(400).json({ ok: false, error: 'ช่วงวันที่ไม่ถูกต้อง (วันเริ่มต้นต้องไม่เกินวันสิ้นสุด)' });
+      return;
+    }
+
+    // Detect scheduled weekdays from linked/matching timetable slots if daysOfWeek not explicitly passed
+    let daysOfWeek: number[] = Array.isArray(req.body?.daysOfWeek)
+      ? (req.body.daysOfWeek as unknown[])
+          .map((d) => Number(d))
+          .filter((d) => d >= 1 && d <= 5)
+      : [];
+
+    if (daysOfWeek.length === 0) {
+      const normCode = (s: string) => s.replace(/\s+/g, '').toLowerCase();
+      const linkedSlots = (db.teacherTimetableSlots || []).filter(
+        (sl) =>
+          sl.linked_academic_doc_id === doc.id ||
+          (sl.grade_level === doc.grade_level &&
+            sl.room_number === doc.room_number &&
+            ((doc.subject_code && normCode(sl.subject_code) === normCode(doc.subject_code)) ||
+              sl.subject_name.trim() === doc.subject_name.trim()))
+      );
+      daysOfWeek = Array.from(new Set(linkedSlots.map((sl) => sl.day_of_week)));
+    }
+
+    if (daysOfWeek.length === 0) {
+      res.status(400).json({
+        ok: false,
+        error: 'ไม่พบวันสอนในตารางสอน กรุณาเลือกวันในสัปดาห์ (จันทร์–ศุกร์) อย่างน้อย 1 วัน',
+      });
+      return;
+    }
+
+    const hoursPerSession = Number(req.body?.hoursPerSession) > 0 ? Number(req.body.hoursPerSession) : 1;
+    const markParsed = AttendancePenCodeSchema.safeParse(req.body?.defaultMark || 'PRESENT');
+    const defaultMark = markParsed.success ? markParsed.data : 'PRESENT';
+
+    const existingDates = new Set(doc.attendance_sessions.map((s) => s.date));
+    let addedSessions = 0;
+    const cursor = new Date(startDt.getTime());
+    let guard = 0;
+
+    while (cursor <= endDt && guard < 366) {
+      guard += 1;
+      const jsDay = cursor.getDay(); // 0=Sun, 1=Mon..5=Fri
+      if (daysOfWeek.includes(jsDay)) {
+        const y = cursor.getFullYear();
+        const m = String(cursor.getMonth() + 1).padStart(2, '0');
+        const d = String(cursor.getDate()).padStart(2, '0');
+        const iso = `${y}-${m}-${d}`;
+        if (!existingDates.has(iso)) {
+          doc.attendance_sessions.push({
+            date: iso,
+            hours: hoursPerSession,
+            marks: Object.fromEntries(doc.students.map((stu) => [stu.id, defaultMark])),
+          });
+          existingDates.add(iso);
+          addedSessions += 1;
+        }
+      }
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    doc.attendance_sessions.sort((a, b) => a.date.localeCompare(b.date));
+    recalculateStudentAttendanceFromSessions(doc);
+    const comp = computeAcademicDocCompletion(doc);
+    doc.completion_pct = comp.pct;
+    doc.updated_at = new Date().toISOString();
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'ACADEMIC_ATTENDANCE',
+      'AcademicDocument',
+      `สร้างตารางวันเช็คชื่ออัตโนมัติตามตารางสอน (+${addedSessions} คาบ, ช่วง ${startStr} ถึง ${endStr}) · ${doc.title_th}`,
+      doc.id
+    );
+
+    res.json({
+      ok: true,
+      addedSessions,
+      totalSessions: doc.attendance_sessions.length,
+      daysOfWeek,
+      item: doc,
+      completion: comp,
+    });
   }
 );
 

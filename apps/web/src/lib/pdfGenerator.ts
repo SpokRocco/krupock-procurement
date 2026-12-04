@@ -81,13 +81,13 @@ export async function generateA4PdfFromIframe(
       windowWidth: el.scrollWidth,
       windowHeight: el.scrollHeight,
       onclone: (clonedDoc) => {
-        // Preserve TH Sarabun 16pt proportion while compensating for html2canvas baseline offset
+        // Use webfont Sarabun / clean system Thai sans in html2canvas (avoids macOS TH Sarabun New canvas kerning overlap)
         const isSchoolCard = Boolean(clonedDoc.querySelector('.school-report-a4'));
         const fixStyle = clonedDoc.createElement('style');
         fixStyle.textContent = isSchoolCard
           ? `
           body {
-            font-family: "Sarabun", "TH Sarabun New", "Noto Sans Thai", -apple-system, sans-serif !important;
+            font-family: "Sarabun", "Noto Sans Thai", "Sukhumvit Set", "Thonburi", -apple-system, sans-serif !important;
           }
           th, td {
             padding-top: 1px !important;
@@ -103,7 +103,7 @@ export async function generateA4PdfFromIframe(
         `
           : `
           body {
-            font-family: "Sarabun", "TH Sarabun New", "Noto Sans Thai", -apple-system, sans-serif !important;
+            font-family: "Sarabun", "Noto Sans Thai", "Sukhumvit Set", "Thonburi", -apple-system, sans-serif !important;
           }
           th, td {
             padding-top: 2px !important;
