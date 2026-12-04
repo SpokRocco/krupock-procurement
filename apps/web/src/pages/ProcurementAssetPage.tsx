@@ -15,6 +15,7 @@ import { BookCodeScannerPanel } from '../components/procurement/BookCodeScannerP
 import { DeliveryNoteScannerPanel } from '../components/procurement/DeliveryNoteScannerPanel';
 import { PoWebAdapterPanel } from '../components/procurement/PoWebAdapterPanel';
 import { ProjectArchiveAndEditorPanel } from '../components/procurement/ProjectArchiveAndEditorPanel';
+import { AssetRegistryHub } from '../components/procurement/AssetRegistryHub';
 import type {
   PoTemplateDto,
   ProcurementCodeDto,
@@ -275,41 +276,7 @@ export const ProcurementAssetPage: React.FC<{ initialRoute: string }> = ({ initi
         />
       )}
 
-      {tab === 'assets' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {assetData.assets.map((a) => (
-            <div
-              key={a.id}
-              className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-mono font-bold text-amber-700 dark:text-amber-300">
-                  {a.assetCode}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-bold">
-                  {a.conditionStatus}
-                </span>
-              </div>
-              <div className="text-sm font-extrabold">{a.name}</div>
-              <div className="text-xs text-slate-500">
-                ที่ตั้ง: {a.location} · ผู้ดูแล: {a.custodianName}
-              </div>
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <span className="text-sm font-extrabold tabular-nums">
-                  {a.totalValue.toLocaleString()} ฿
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setQrModalAsset(a)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <QrCode className="w-3.5 h-3.5" /> QR Tag &amp; ตรวจนับ
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      {tab === 'assets' && <AssetRegistryHub />}
 
       {/* Unified A4 Paginated Preview & .DOCX / PDF Modal */}
       {previewState.open && (

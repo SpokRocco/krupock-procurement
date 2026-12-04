@@ -659,6 +659,97 @@ export interface StudentSavingEntryEntity {
   updated_at: string;
 }
 
+export interface AssetRegistryItemEntity {
+  id: string;
+  assetCode: string;
+  assetName: string;
+  modelBrand: string;
+  assetType: string;
+  assetAcquisitionDate: string;
+  assetPrice: number;
+  purchaseFundType: string;
+  assetLocation: string;
+  assetCustodian: string;
+  assetStatus: string;
+  usefulLife: number;
+  amount: number;
+  unit: string;
+  specifications: string;
+  transferLogs: string[];
+  images: string[];
+  sellerName: string;
+  sellerAddress: string;
+  sellerPhone: string;
+  acquisitionMethod: string;
+  updatedAt?: string;
+}
+
+export interface AssetTypeEntity {
+  id: string;
+  name: string;
+}
+
+export interface AssetLocationEntity {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface AssetRepairRequestEntity {
+  id: string;
+  assetId: string;
+  reporter: string;
+  description: string;
+  dateReported: string;
+  status: string;
+  images: string[];
+}
+
+export interface AssetInspectionPeriodEntity {
+  id: string;
+  year: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface AssetInspectionLogEntity {
+  id: string;
+  assetCode: string;
+  periodId: string;
+  status: string;
+  inspector: string;
+  date: string;
+  damageDescription: string;
+  notes: string;
+}
+
+export interface AssetReportSnapshotEntity {
+  id: string;
+  reportCode: string;
+  reportType: 'SCHOOL_OVERVIEW_A4' | 'INDIVIDUAL_LEDGER_A4';
+  titleTh: string;
+  fiscalYear: string;
+  filterSummary: string;
+  totalItems: number;
+  totalValue: number;
+  normalCount: number;
+  damagedCount: number;
+  repairingCount: number;
+  snapshotItems: AssetRegistryItemEntity[];
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AssetIntegrationConfigEntity {
+  googleSpreadsheetId: string;
+  driveFolderId: string;
+  appsScriptWebAppUrl: string;
+  slideTemplateId: string;
+  assetCodePrefix: string;
+  organizationName: string;
+  logoUrl: string;
+}
+
 export interface PlatformDatabase {
   settings: {
     brandName: string;
@@ -720,6 +811,14 @@ export interface PlatformDatabase {
   dailyMilkLogs?: DailyMilkLogEntity[];
   monthlyGrowthRecords?: MonthlyGrowthRecordEntity[];
   studentSavingEntries?: StudentSavingEntryEntity[];
+  assetRegistryItems?: AssetRegistryItemEntity[];
+  assetTypes?: AssetTypeEntity[];
+  assetLocations?: AssetLocationEntity[];
+  assetRepairRequests?: AssetRepairRequestEntity[];
+  assetInspectionPeriods?: AssetInspectionPeriodEntity[];
+  assetInspectionLogs?: AssetInspectionLogEntity[];
+  assetReportSnapshots?: AssetReportSnapshotEntity[];
+  assetIntegrationConfig?: AssetIntegrationConfigEntity;
   generalTasks: GeneralTaskEntity[];
   auditLogs: AuditLogEntity[];
 }
