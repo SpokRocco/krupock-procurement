@@ -81,43 +81,62 @@ export async function generateA4PdfFromIframe(
       windowWidth: el.scrollWidth,
       windowHeight: el.scrollHeight,
       onclone: (clonedDoc) => {
-        // Use webfont Sarabun / clean system Thai sans in html2canvas (avoids macOS TH Sarabun New canvas kerning overlap)
+        // Use clean system Thai sans with kerning/ligatures disabled in html2canvas so Canvas2D never overlaps Thai word boundaries
         const isSchoolCard = Boolean(clonedDoc.querySelector('.school-report-a4'));
         const fixStyle = clonedDoc.createElement('style');
         fixStyle.textContent = isSchoolCard
           ? `
-          body {
-            font-family: "Sarabun", "Noto Sans Thai", "Sukhumvit Set", "Thonburi", -apple-system, sans-serif !important;
+          html, body, .a4-page, table, th, td, div, span, p {
+            font-family: "Sukhumvit Set", "Thonburi", "Noto Sans Thai", -apple-system, sans-serif !important;
+            font-kerning: none !important;
+            font-variant-ligatures: none !important;
+          }
+          .a4-page {
+            padding: 6mm 10mm 9mm 10mm !important;
+            font-size: 13pt !important;
+          }
+          .doc-title {
+            font-size: 16pt !important;
+          }
+          .small {
+            font-size: 11.5pt !important;
+          }
+          .tiny {
+            font-size: 10pt !important;
           }
           th, td {
-            padding-top: 1px !important;
-            padding-bottom: 4px !important;
-            line-height: 1.18 !important;
+            font-size: 10.5pt !important;
+            padding-top: 2px !important;
+            padding-bottom: 3px !important;
+            line-height: 1.22 !important;
             vertical-align: middle !important;
           }
           .sig-table td {
+            font-size: 11pt !important;
             padding-top: 2px !important;
             padding-bottom: 3px !important;
-            line-height: 1.25 !important;
+            line-height: 1.28 !important;
           }
         `
           : `
-          body {
-            font-family: "Sarabun", "Noto Sans Thai", "Sukhumvit Set", "Thonburi", -apple-system, sans-serif !important;
+          html, body, .a4-page, table, th, td, div, span, p {
+            font-family: "Sukhumvit Set", "Thonburi", "Noto Sans Thai", -apple-system, sans-serif !important;
+            font-kerning: none !important;
+            font-variant-ligatures: none !important;
           }
           th, td {
             padding-top: 2px !important;
-            padding-bottom: 7px !important;
-            line-height: 1.32 !important;
+            padding-bottom: 6px !important;
+            line-height: 1.3 !important;
             vertical-align: middle !important;
           }
           .c5s th, .c5s td {
             padding-top: 2px !important;
-            padding-bottom: 6px !important;
+            padding-bottom: 5px !important;
           }
           .c5t th, .c5t td {
             padding-top: 1.5px !important;
-            padding-bottom: 5px !important;
+            padding-bottom: 4px !important;
           }
         `;
         clonedDoc.head.appendChild(fixStyle);

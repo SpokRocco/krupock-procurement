@@ -365,6 +365,36 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
     },
   });
 
+  const autoGenAttMutation = useMutation({
+    mutationFn: (payload: {
+      docId: string;
+      startDate: string;
+      endDate: string;
+      daysOfWeek: number[];
+      hoursPerSession: number;
+    }) =>
+      apiRequest<{ ok: boolean; addedSessions: number; totalSessions: number; item: AcademicDocumentDto }>(
+        `/academic-docs/${payload.docId}/auto-generate-attendance`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            startDate: payload.startDate,
+            endDate: payload.endDate,
+            daysOfWeek: payload.daysOfWeek,
+            hoursPerSession: payload.hoursPerSession,
+          }),
+        }
+      ),
+    onSuccess: async (res) => {
+      setEditingDoc(res.item);
+      await invalidateDocs();
+      showToast(
+        `สร้างวันเช็คชื่ออัตโนมัติตามตารางสอนเพิ่ม ${res.addedSessions} คาบ (รวม ${res.totalSessions} คาบ) เรียบร้อย!`
+      );
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'สร้างวันเช็คชื่ออัตโนมัติไม่สำเร็จ'),
+  });
+
   const syncMasterRosterMutation = useMutation({
     mutationFn: (payload: { docId: string; grade: string; room: string; mode: 'merge' | 'replace' }) =>
       apiRequest<{ ok: boolean; item: AcademicDocumentDto; addedCount: number; totalStudents: number }>(
@@ -1625,12 +1655,15 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         <DailyRetroactiveAttendanceModal
           open={dailyModalOpen}
           doc={editingDoc}
-          isSaving={saveDayAttMutation.isPending}
+          isSaving={saveDayAttMutation.isPending || autoGenAttMutation.isPending}
           onClose={() => setDailyModalOpen(false)}
           onSaveDay={(date, hours, marks) =>
             saveDayAttMutation.mutate({ docId: editingDoc.id, date, hours, marks })
           }
           onDeleteDay={(date) => deleteDayAttMutation.mutate({ docId: editingDoc.id, date })}
+          onAutoGenerate={(payload) =>
+            autoGenAttMutation.mutate({ docId: editingDoc.id, ...payload })
+          }
           onOpenWeeklyPen={() => {
             setDailyModalOpen(false);
             setWeeklyModalOpen(true);

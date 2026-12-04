@@ -138,7 +138,7 @@ export function buildSchoolReportCardsA4Html(
         ${
           options?.forWord
             ? 'width: 100%;'
-            : 'width: 210mm; min-height: 297mm; margin: 0 auto 16px auto; padding: 7mm 10mm; box-shadow: 0 6px 24px rgba(15,23,42,0.16); border-radius: 2px;'
+            : 'width: 210mm; min-height: 297mm; margin: 0 auto 16px auto; padding: 6mm 10mm 9mm 10mm; box-shadow: 0 6px 24px rgba(15,23,42,0.16); border-radius: 2px;'
         }
         display: flex;
         flex-direction: column;

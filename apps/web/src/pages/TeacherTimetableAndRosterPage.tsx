@@ -173,6 +173,8 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
   // Curriculum Subject DB states
   const [curGradeFilter, setCurGradeFilter] = useState<string>('ป.1');
   const [curSearch, setCurSearch] = useState('');
+  const [slotPickerSearch, setSlotPickerSearch] = useState('');
+  const [slotPickerGrade, setSlotPickerGrade] = useState<string>('ALL');
   const [curModal, setCurModal] = useState<{
     open: boolean;
     editingId?: string;
@@ -373,10 +375,22 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
     });
   }, [allCurriculumSubjects, curGradeFilter, curSearch]);
 
-  const slotGradeCurriculum = useMemo(
-    () => allCurriculumSubjects.filter((s) => s.grade_level === slotFormModal.grade_level),
-    [allCurriculumSubjects, slotFormModal.grade_level]
-  );
+  const searchableSlotCurriculum = useMemo(() => {
+    const q = slotPickerSearch.trim().toLowerCase();
+    return allCurriculumSubjects.filter((s) => {
+      if (slotPickerGrade !== 'ALL' && s.grade_level !== slotPickerGrade) return false;
+      if (
+        q &&
+        !s.subject_name.toLowerCase().includes(q) &&
+        !s.subject_code.toLowerCase().includes(q) &&
+        !s.grade_level.toLowerCase().includes(q) &&
+        !s.learning_area.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [allCurriculumSubjects, slotPickerSearch, slotPickerGrade]);
 
   const saveCurSubjectMutation = useMutation({
     mutationFn: () => {
@@ -530,6 +544,37 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
       await qc.invalidateQueries({ queryKey: ['teacher-timetable'] });
       showToast('ลบประวัติวันเช็คชื่อเรียบร้อย');
     },
+  });
+
+  const autoGenAttendanceMutation = useMutation({
+    mutationFn: (payload: {
+      docId: string;
+      startDate: string;
+      endDate: string;
+      daysOfWeek: number[];
+      hoursPerSession: number;
+    }) =>
+      apiRequest<{ ok: boolean; addedSessions: number; totalSessions: number; item: AcademicDocumentDto }>(
+        `/academic-docs/${payload.docId}/auto-generate-attendance`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            startDate: payload.startDate,
+            endDate: payload.endDate,
+            daysOfWeek: payload.daysOfWeek,
+            hoursPerSession: payload.hoursPerSession,
+          }),
+        }
+      ),
+    onSuccess: async (res) => {
+      setActiveAttendanceDoc(res.item);
+      await qc.invalidateQueries({ queryKey: ['teacher-timetable'] });
+      await qc.invalidateQueries({ queryKey: ['academic-docs-list'] });
+      showToast(
+        `สร้างวันเช็คชื่ออัตโนมัติตามตารางสอนเพิ่ม ${res.addedSessions} คาบ (รวม ${res.totalSessions} คาบ) ลง ปพ.5 เรียบร้อย!`
+      );
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'สร้างวันเช็คชื่ออัตโนมัติไม่สำเร็จ'),
   });
 
   const penAttMutation = useMutation({
@@ -1998,34 +2043,74 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                 </select>
               </label>
 
-              <label className="space-y-1 col-span-2">
-                <span className="font-bold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+              {/* Smart Searchable School Curriculum Subject Picker (by Name, Grade, or Code!) */}
+              <div className="col-span-2 rounded-2xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 p-3 space-y-2">
+                <div className="font-black text-indigo-800 dark:text-indigo-200 flex items-center gap-1.5">
                   <Library className="w-3.5 h-3.5" />
-                  เลือกรายวิชาจากโครงสร้างหลักสูตรโรงเรียน (ชั้น {slotFormModal.grade_level}) — หรือพิมพ์เองด้านล่าง
-                </span>
-                <select
-                  defaultValue=""
-                  onChange={(e) => {
-                    const picked = slotGradeCurriculum.find((c) => c.id === e.target.value);
-                    if (!picked) return;
-                    setSlotFormModal({
-                      ...slotFormModal,
-                      subject_code: picked.subject_code,
-                      subject_name: picked.subject_name,
-                      learning_area: picked.learning_area,
-                      color_key: picked.color_key,
-                    });
-                  }}
-                  className="w-full rounded-xl border-2 border-indigo-300 dark:border-indigo-700 bg-indigo-50/70 dark:bg-indigo-950/50 px-3 py-2 font-extrabold text-indigo-900 dark:text-indigo-200"
-                >
-                  <option value="">— เลือกรายวิชาในฐานข้อมูลโรงเรียน ({slotGradeCurriculum.length} วิชา) —</option>
-                  {slotGradeCurriculum.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.subject_code} · {c.subject_name} ({c.hours_per_semester} ชม./ภาค · {c.credits} นก.)
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  เลือกจากฐานข้อมูลรายวิชาโรงเรียน (ค้นหาด้วย ชื่อรายวิชา · รหัสวิชา · ระดับชั้น)
+                </div>
+                <div className="flex gap-1.5">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                    <input
+                      value={slotPickerSearch}
+                      onChange={(e) => setSlotPickerSearch(e.target.value)}
+                      placeholder="พิมพ์ชื่อวิชา รหัสวิชา หรือชั้น เช่น ว 21201, รักษ์ป่าน่าน, ป.4..."
+                      className="w-full rounded-xl border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <select
+                    value={slotPickerGrade}
+                    onChange={(e) => setSlotPickerGrade(e.target.value)}
+                    className="rounded-xl border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
+                  >
+                    <option value="ALL">ทุกชั้น</option>
+                    {['ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'].map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="max-h-32 overflow-y-auto divide-y divide-indigo-100 dark:divide-slate-800 bg-white dark:bg-slate-900 rounded-xl border border-indigo-100 dark:border-slate-800">
+                  {searchableSlotCurriculum.length === 0 ? (
+                    <div className="p-2.5 text-center text-[11px] text-slate-400">
+                      ไม่พบรายวิชาที่ค้นหา — สามารถพิมพ์ชื่อรายวิชาเองด้านล่างได้เลย
+                    </div>
+                  ) : (
+                    searchableSlotCurriculum.slice(0, 30).map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() =>
+                          setSlotFormModal({
+                            ...slotFormModal,
+                            grade_level: c.grade_level,
+                            subject_code: c.subject_code,
+                            subject_name: c.subject_name,
+                            learning_area: c.learning_area,
+                            color_key: c.color_key,
+                          })
+                        }
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
+                      >
+                        <div className="min-w-0 flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-200 font-black shrink-0">
+                            {c.grade_level}
+                          </span>
+                          <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
+                            {c.subject_code}
+                          </span>
+                          <span className="font-bold truncate">{c.subject_name}</span>
+                        </div>
+                        <span className="text-[10px] text-slate-400 shrink-0">
+                          {c.hours_per_semester} ชม.
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
 
               <label className="space-y-1 col-span-2">
                 <span className="font-bold">ชื่อรายวิชา *</span>
@@ -2598,7 +2683,24 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
       <DailyRetroactiveAttendanceModal
         open={dailyModalOpen}
         doc={activeAttendanceDoc}
-        isSaving={saveDayAttendanceMutation.isPending}
+        isSaving={saveDayAttendanceMutation.isPending || autoGenAttendanceMutation.isPending}
+        defaultDaysOfWeek={
+          activeAttendanceDoc
+            ? Array.from(
+                new Set(
+                  slots
+                    .filter(
+                      (s) =>
+                        s.linked_academic_doc_id === activeAttendanceDoc.id ||
+                        (s.grade_level === activeAttendanceDoc.grade_level &&
+                          s.room_number === activeAttendanceDoc.room_number &&
+                          s.subject_name === activeAttendanceDoc.subject_name)
+                    )
+                    .map((s) => s.day_of_week)
+                )
+              )
+            : undefined
+        }
         onClose={() => setDailyModalOpen(false)}
         onSaveDay={(date, hours, marks) => {
           if (!activeAttendanceDoc) return;
@@ -2612,6 +2714,13 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
         onDeleteDay={(date) => {
           if (!activeAttendanceDoc) return;
           deleteDayAttendanceMutation.mutate({ docId: activeAttendanceDoc.id, date });
+        }}
+        onAutoGenerate={(payload) => {
+          if (!activeAttendanceDoc) return;
+          autoGenAttendanceMutation.mutate({
+            docId: activeAttendanceDoc.id,
+            ...payload,
+          });
         }}
         onOpenWeeklyPen={() => {
           setDailyModalOpen(false);

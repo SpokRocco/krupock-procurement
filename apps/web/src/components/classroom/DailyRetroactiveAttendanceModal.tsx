@@ -7,6 +7,7 @@ import {
   Clock,
   History,
   Save,
+  Sparkles,
   Trash2,
   Users,
   X,
@@ -17,9 +18,16 @@ interface DailyRetroactiveAttendanceModalProps {
   open: boolean;
   doc: AcademicDocumentDto | null;
   isSaving?: boolean;
+  defaultDaysOfWeek?: number[];
   onClose: () => void;
   onSaveDay: (date: string, hours: number, marks: Record<string, AttendancePenCode>) => void;
   onDeleteDay?: (date: string) => void;
+  onAutoGenerate?: (payload: {
+    startDate: string;
+    endDate: string;
+    daysOfWeek: number[];
+    hoursPerSession: number;
+  }) => void;
   onOpenWeeklyPen?: () => void;
 }
 
@@ -91,15 +99,30 @@ export const DailyRetroactiveAttendanceModal: React.FC<DailyRetroactiveAttendanc
   open,
   doc,
   isSaving,
+  defaultDaysOfWeek,
   onClose,
   onSaveDay,
   onDeleteDay,
+  onAutoGenerate,
   onOpenWeeklyPen,
 }) => {
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const [selectedDate, setSelectedDate] = useState(todayIso);
   const [hours, setHours] = useState(1);
   const [marks, setMarks] = useState<Record<string, AttendancePenCode>>({});
+
+  // Auto-generate from timetable panel state
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [autoStartDate, setAutoStartDate] = useState('2026-05-18');
+  const [autoEndDate, setAutoEndDate] = useState('2026-09-30');
+  const [autoDays, setAutoDays] = useState<number[]>([3]);
+  const [autoHours, setAutoHours] = useState(1);
+
+  useEffect(() => {
+    if (open && defaultDaysOfWeek && defaultDaysOfWeek.length > 0) {
+      setAutoDays(defaultDaysOfWeek);
+    }
+  }, [open, defaultDaysOfWeek]);
 
   // Load saved marks whenever selectedDate or doc changes (supports retroactive editing!)
   useEffect(() => {
@@ -172,14 +195,27 @@ export const DailyRetroactiveAttendanceModal: React.FC<DailyRetroactiveAttendanc
             </h3>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onAutoGenerate && (
+              <button
+                type="button"
+                onClick={() => setAutoOpen((v) => !v)}
+                className={`px-3 py-1.5 rounded-full font-extrabold inline-flex items-center gap-1 cursor-pointer transition ${
+                  autoOpen
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-white/20 hover:bg-white/30 text-white'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" /> เช็คชื่ออัตโนมัติตามตารางสอน
+              </button>
+            )}
             {onOpenWeeklyPen && (
               <button
                 type="button"
                 onClick={onOpenWeeklyPen}
                 className="px-3 py-1.5 rounded-full bg-white/20 hover:bg-white/30 text-white font-extrabold cursor-pointer"
               >
-                สลับเป็นปากการายสัปดาห์
+                ปากการายสัปดาห์
               </button>
             )}
             <button
@@ -191,6 +227,96 @@ export const DailyRetroactiveAttendanceModal: React.FC<DailyRetroactiveAttendanc
             </button>
           </div>
         </div>
+
+        {/* Auto-Generate Attendance Sessions Matching Timetable Drawer */}
+        {autoOpen && onAutoGenerate && (
+          <div className="px-5 py-3 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900 space-y-2.5 shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-black text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-amber-600" />
+                สร้างวันเช็คชื่ออัตโนมัติตามตารางสอนลงสมุด ปพ.5 (ไม่ทับวันที่เคยแก้ไขย้อนหลังไว้)
+              </div>
+              <div className="flex items-center gap-1">
+                {[
+                  { d: 1, lbl: 'จ' },
+                  { d: 2, lbl: 'อ' },
+                  { d: 3, lbl: 'พ' },
+                  { d: 4, lbl: 'พฤ' },
+                  { d: 5, lbl: 'ศ' },
+                ].map((dayObj) => {
+                  const active = autoDays.includes(dayObj.d);
+                  return (
+                    <button
+                      key={dayObj.d}
+                      type="button"
+                      onClick={() =>
+                        setAutoDays((prev) =>
+                          prev.includes(dayObj.d)
+                            ? prev.filter((x) => x !== dayObj.d)
+                            : [...prev, dayObj.d].sort()
+                        )
+                      }
+                      className={`w-7 h-7 rounded-full font-black cursor-pointer transition ${
+                        active
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-white dark:bg-slate-900 border border-amber-300 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {dayObj.lbl}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-amber-300 rounded-xl px-2.5 py-1 font-bold">
+                  <span>เริ่ม:</span>
+                  <input
+                    type="date"
+                    value={autoStartDate}
+                    onChange={(e) => setAutoStartDate(e.target.value)}
+                    className="bg-transparent font-mono outline-none"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-amber-300 rounded-xl px-2.5 py-1 font-bold">
+                  <span>ถึง:</span>
+                  <input
+                    type="date"
+                    value={autoEndDate}
+                    onChange={(e) => setAutoEndDate(e.target.value)}
+                    className="bg-transparent font-mono outline-none"
+                  />
+                </label>
+                <select
+                  value={autoHours}
+                  onChange={(e) => setAutoHours(Number(e.target.value) || 1)}
+                  className="rounded-xl border border-amber-300 bg-white dark:bg-slate-900 px-2.5 py-1 font-bold"
+                >
+                  <option value={1}>1 ชม./คาบ</option>
+                  <option value={2}>2 ชม./คาบ</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                disabled={isSaving || autoDays.length === 0}
+                onClick={() =>
+                  onAutoGenerate({
+                    startDate: autoStartDate,
+                    endDate: autoEndDate,
+                    daysOfWeek: autoDays,
+                    hoursPerSession: autoHours,
+                  })
+                }
+                className="px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-105 text-white font-black shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                ⚡ สร้างวันเช็คชื่ออัตโนมัติลง ปพ.5
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Date Picker + Retroactive Quick Selectors */}
         <div className="px-5 py-3 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
