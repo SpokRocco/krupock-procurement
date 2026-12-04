@@ -306,6 +306,15 @@ export function ensureMasterDirectoryDefaults(db: PlatformDatabase): boolean {
     changed = true;
   }
 
+  // Always purge legacy mock อ.2 starter rows if previously persisted (school runs อ.3–ม.3 only)
+  if (Array.isArray(db.schoolMasterStudents)) {
+    const before = db.schoolMasterStudents.length;
+    db.schoolMasterStudents = db.schoolMasterStudents.filter(
+      (s) => s.grade_level !== 'อ.2' && !s.id.startsWith('ms-k2-')
+    );
+    if (db.schoolMasterStudents.length !== before) changed = true;
+  }
+
   // 3. Seed central Master Teachers table (Required: full_name + assigned_grades; Optional: phone/email/line_id/etc.)
   if (!Array.isArray(db.schoolMasterTeachers) || db.schoolMasterTeachers.length === 0) {
     const seedTeachers: SchoolMasterTeacherEntity[] = [

@@ -98,13 +98,9 @@ function makeMasterStudent(
 }
 
 export function createDefaultMasterStudents(): SchoolMasterStudentEntity[] {
-  // Complete extended-opportunity school roster across ALL 11 grades (อ.2 – ม.3)
+  // Complete extended-opportunity school roster across ALL 10 grades (อ.3 – ม.3)
   return [
-    // ปฐมวัย: อ.2/1 & อ.3/1
-    makeMasterStudent('ms-k2-01', 'อ.2', '1', 1, '3401', 'เด็กชายต้นกล้า น่านนคร'),
-    makeMasterStudent('ms-k2-02', 'อ.2', '1', 2, '3402', 'เด็กหญิงใบบัว หาดเค็ด'),
-    makeMasterStudent('ms-k2-03', 'อ.2', '1', 3, '3403', 'เด็กชายปุณณวิชญ์ ใจใส'),
-
+    // ปฐมวัย: อ.3/1
     makeMasterStudent('ms-k3-01', 'อ.3', '1', 1, '3301', 'เด็กหญิงแก้มใส สุขใจ'),
     makeMasterStudent('ms-k3-02', 'อ.3', '1', 2, '3302', 'เด็กชายภูผา ดอยภูคา'),
     makeMasterStudent('ms-k3-03', 'อ.3', '1', 3, '3303', 'เด็กหญิงน้ำหวาน ศรีน่าน'),
@@ -356,15 +352,16 @@ export function createDefaultAcademicSchoolConfig(
 }
 
 export function ensureTimetableRosterDefaults(db: PlatformDatabase): void {
-  const defaults = createDefaultMasterStudents();
-  if (!Array.isArray(db.schoolMasterStudents) || db.schoolMasterStudents.length === 0) {
-    db.schoolMasterStudents = defaults;
-  } else {
-    // Ensure every grade อ.2 – ม.3 has starter students without overwriting existing grades
-    const existingGrades = new Set(db.schoolMasterStudents.map((s) => s.grade_level));
-    const missing = defaults.filter((s) => !existingGrades.has(s.grade_level));
-    if (missing.length > 0) {
-      db.schoolMasterStudents = [...db.schoolMasterStudents, ...missing];
+  if (!db.masterStudents2569T2Synced) {
+    const defaults = createDefaultMasterStudents();
+    if (!Array.isArray(db.schoolMasterStudents) || db.schoolMasterStudents.length === 0) {
+      db.schoolMasterStudents = defaults;
+    } else {
+      const existingGrades = new Set(db.schoolMasterStudents.map((s) => s.grade_level));
+      const missing = defaults.filter((s) => !existingGrades.has(s.grade_level));
+      if (missing.length > 0) {
+        db.schoolMasterStudents = [...db.schoolMasterStudents, ...missing];
+      }
     }
   }
   if (!Array.isArray(db.teacherTimetableSlots)) {
