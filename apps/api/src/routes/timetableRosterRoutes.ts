@@ -617,7 +617,11 @@ timetableRosterRouter.post(
     const db = getDb();
     const teacherId = req.authUser!.id;
     const period = parsed.data.period_no as 1 | 2 | 3 | 4 | 5 | 6 | 7;
-    const times = PERIOD_TIME_SLOTS[period];
+    const canSpan2 = period !== 3 && period !== 7;
+    const periodSpan: 1 | 2 = parsed.data.period_span === 2 && canSpan2 ? 2 : 1;
+    const startTimes = PERIOD_TIME_SLOTS[period];
+    const endPeriod = (periodSpan === 2 ? period + 1 : period) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    const endTimes = PERIOD_TIME_SLOTS[endPeriod];
     const nowIso = new Date().toISOString();
 
     const slot: TeacherTimetableSlotEntity = {
@@ -627,8 +631,9 @@ timetableRosterRouter.post(
       semester: parsed.data.semester || db.academicSchoolConfig?.semester || '1',
       day_of_week: parsed.data.day_of_week as 1 | 2 | 3 | 4 | 5,
       period_no: period,
-      start_time: parsed.data.start_time || times.start,
-      end_time: parsed.data.end_time || times.end,
+      period_span: periodSpan,
+      start_time: parsed.data.start_time || startTimes.start,
+      end_time: parsed.data.end_time || endTimes.end,
       subject_code: parsed.data.subject_code.trim(),
       subject_name: parsed.data.subject_name.trim(),
       learning_area: parsed.data.learning_area,
@@ -650,18 +655,30 @@ timetableRosterRouter.post(
       slot.linked_academic_doc_id = createdDoc.id;
     }
 
-    // Replace existing slot if exact same teacher + term + day + period, otherwise append
+    // Replace existing slot if exact same teacher + day + covered period, and shrink any overlapping previous 2-hour slot
     const existing = db.teacherTimetableSlots || [];
-    const filtered = existing.filter(
-      (s) =>
-        !(
+    const coveredPeriods = new Set<number>(periodSpan === 2 ? [period, period + 1] : [period]);
+    const filtered = existing
+      .filter(
+        (s) =>
+          !(
+            s.teacher_user_id === slot.teacher_user_id &&
+            s.day_of_week === slot.day_of_week &&
+            coveredPeriods.has(s.period_no)
+          )
+      )
+      .map((s) => {
+        if (
           s.teacher_user_id === slot.teacher_user_id &&
-          s.academic_year === slot.academic_year &&
-          s.semester === slot.semester &&
           s.day_of_week === slot.day_of_week &&
-          s.period_no === slot.period_no
-        )
-    );
+          (s.period_span || 1) === 2 &&
+          coveredPeriods.has(s.period_no + 1)
+        ) {
+          const singleT = PERIOD_TIME_SLOTS[s.period_no];
+          return { ...s, period_span: 1 as const, end_time: singleT.end, updated_at: nowIso };
+        }
+        return s;
+      });
     db.teacherTimetableSlots = [...filtered, slot];
     saveDb(db);
 
@@ -700,25 +717,57 @@ timetableRosterRouter.put(
     }
 
     const cur = list[idx];
+    const nextDay = (parsed.data.day_of_week || cur.day_of_week) as 1 | 2 | 3 | 4 | 5;
     const nextPeriod = (parsed.data.period_no || cur.period_no) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
-    const times = PERIOD_TIME_SLOTS[nextPeriod];
+    const rawSpan = parsed.data.period_span ?? cur.period_span ?? 1;
+    const canSpan2 = nextPeriod !== 3 && nextPeriod !== 7;
+    const nextSpan: 1 | 2 = rawSpan === 2 && canSpan2 ? 2 : 1;
+    const startTimes = PERIOD_TIME_SLOTS[nextPeriod];
+    const endPeriod = (nextSpan === 2 ? nextPeriod + 1 : nextPeriod) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    const endTimes = PERIOD_TIME_SLOTS[endPeriod];
+    const nowIso = new Date().toISOString();
+
     const updated: TeacherTimetableSlotEntity = {
       ...cur,
       ...parsed.data,
-      day_of_week: (parsed.data.day_of_week || cur.day_of_week) as 1 | 2 | 3 | 4 | 5,
+      day_of_week: nextDay,
       period_no: nextPeriod,
-      start_time: parsed.data.start_time || times.start,
-      end_time: parsed.data.end_time || times.end,
+      period_span: nextSpan,
+      start_time: parsed.data.start_time || startTimes.start,
+      end_time: parsed.data.end_time || endTimes.end,
       color_key: (parsed.data.color_key || cur.color_key) as TimetableColorKey,
       linked_academic_doc_id:
         parsed.data.linked_academic_doc_id !== undefined
           ? parsed.data.linked_academic_doc_id
           : cur.linked_academic_doc_id,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     };
 
-    list[idx] = updated;
-    db.teacherTimetableSlots = list;
+    const coveredPeriods = new Set<number>(nextSpan === 2 ? [nextPeriod, nextPeriod + 1] : [nextPeriod]);
+    const cleaned = list
+      .filter(
+        (s) =>
+          s.id === updated.id ||
+          !(
+            s.teacher_user_id === updated.teacher_user_id &&
+            s.day_of_week === nextDay &&
+            coveredPeriods.has(s.period_no)
+          )
+      )
+      .map((s) => {
+        if (s.id === updated.id) return updated;
+        if (
+          s.teacher_user_id === updated.teacher_user_id &&
+          s.day_of_week === nextDay &&
+          (s.period_span || 1) === 2 &&
+          coveredPeriods.has(s.period_no + 1)
+        ) {
+          const singleT = PERIOD_TIME_SLOTS[s.period_no];
+          return { ...s, period_span: 1 as const, end_time: singleT.end, updated_at: nowIso };
+        }
+        return s;
+      });
+    db.teacherTimetableSlots = cleaned;
     saveDb(db);
     res.json({ ok: true, item: updated });
   }
@@ -905,6 +954,10 @@ timetableRosterRouter.put(
             : cur.academic_year,
         semester:
           typeof c.semester === 'string' && c.semester.trim() ? c.semester.trim() : cur.semester,
+        timetable_term_label:
+          typeof c.timetable_term_label === 'string'
+            ? c.timetable_term_label.trim()
+            : cur.timetable_term_label || '',
         registrar_name:
           typeof c.registrar_name === 'string' ? c.registrar_name.trim() : cur.registrar_name,
         academic_head_name:

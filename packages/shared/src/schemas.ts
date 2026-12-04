@@ -595,6 +595,7 @@ export const UpsertTimetableSlotSchema = z.object({
   semester: z.string().max(10).default('1'),
   day_of_week: z.number().int().min(1).max(5),
   period_no: z.number().int().min(1).max(7),
+  period_span: z.number().int().min(1).max(2).default(1),
   start_time: z.string().max(16).optional(),
   end_time: z.string().max(16).optional(),
   subject_code: z.string().max(40).default(''),

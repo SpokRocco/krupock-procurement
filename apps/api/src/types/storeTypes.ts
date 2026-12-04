@@ -489,6 +489,7 @@ export interface TeacherTimetableSlotEntity {
   semester: string;
   day_of_week: 1 | 2 | 3 | 4 | 5;
   period_no: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  period_span?: 1 | 2;
   start_time: string;
   end_time: string;
   subject_code: string;
@@ -509,6 +510,7 @@ export interface AcademicSchoolConfigEntity {
   affiliation: string;
   academic_year: string;
   semester: string;
+  timetable_term_label?: string;
   registrar_name: string;
   academic_head_name: string;
   director_name: string;

@@ -8,6 +8,7 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Edit3,
   FileSpreadsheet,
@@ -41,6 +42,7 @@ import { useAuth } from '../context/AuthContext';
 import { DailyRetroactiveAttendanceModal } from '../components/classroom/DailyRetroactiveAttendanceModal';
 import { WeeklyPenAttendanceModal } from '../components/classroom/WeeklyPenAttendanceModal';
 import { Pp5PrintSpoolModal } from '../components/classroom/Pp5PrintSpoolModal';
+import { TimetableA4ExportModal } from '../components/classroom/TimetableA4ExportModal';
 
 interface TeacherTimetableAndRosterPageProps {
   onNavigate: (route: string) => void;
@@ -201,11 +203,19 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
   });
 
   // Timetable modals
+  const [timetableExportOpen, setTimetableExportOpen] = useState(false);
+  const [editingTermHeader, setEditingTermHeader] = useState(false);
+  const [termHeaderDraft, setTermHeaderDraft] = useState({
+    semester: '1',
+    academic_year: '2569',
+    timetable_term_label: '',
+  });
   const [slotFormModal, setSlotFormModal] = useState<{
     open: boolean;
     editingId?: string;
     day_of_week: 1 | 2 | 3 | 4 | 5;
     period_no: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    period_span: 1 | 2;
     subject_code: string;
     subject_name: string;
     learning_area: string;
@@ -218,6 +228,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
     open: false,
     day_of_week: 1,
     period_no: 1,
+    period_span: 1,
     subject_code: '',
     subject_name: '',
     learning_area: 'วิทยาศาสตร์และเทคโนโลยี',
@@ -437,6 +448,11 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
   useEffect(() => {
     if (configQuery.data?.config) {
       setCfgForm(configQuery.data.config);
+      setTermHeaderDraft({
+        semester: configQuery.data.config.semester || '1',
+        academic_year: configQuery.data.config.academic_year || '2569',
+        timetable_term_label: configQuery.data.config.timetable_term_label || '',
+      });
     }
     if (configQuery.data?.myProfile) {
       setMyProfileForm({
@@ -451,11 +467,35 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
   // =========================================================================
   // MUTATIONS
   // =========================================================================
+  const saveTermHeaderMutation = useMutation({
+    mutationFn: () =>
+      apiRequest('/school-academic/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          config: {
+            semester: termHeaderDraft.semester.trim() || '1',
+            academic_year: termHeaderDraft.academic_year.trim() || '2569',
+            timetable_term_label: termHeaderDraft.timetable_term_label.trim(),
+          },
+        }),
+      }),
+    onSuccess: async () => {
+      setEditingTermHeader(false);
+      await qc.invalidateQueries({ queryKey: ['academic-school-config'] });
+      showToast('อัปเดตข้อความภาคเรียน/ปีการศึกษาบนหัวตารางสอนเรียบร้อย!');
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกภาคเรียนไม่สำเร็จ'),
+  });
+
   const saveSlotMutation = useMutation({
     mutationFn: () => {
+      const canSpan2 = slotFormModal.period_no !== 3 && slotFormModal.period_no !== 7;
       const payload = {
+        academic_year: cfgForm?.academic_year || termHeaderDraft.academic_year || '2569',
+        semester: cfgForm?.semester || termHeaderDraft.semester || '1',
         day_of_week: slotFormModal.day_of_week,
         period_no: slotFormModal.period_no,
+        period_span: slotFormModal.period_span === 2 && canSpan2 ? 2 : 1,
         subject_code: slotFormModal.subject_code,
         subject_name: slotFormModal.subject_name,
         learning_area: slotFormModal.learning_area,
@@ -708,13 +748,40 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
   // HELPERS
   // =========================================================================
   const slots = timetableQuery.data?.items || [];
-  const slotMap = useMemo(() => {
+  const { slotMap, coveredSlotSet, totalPeriodsCount } = useMemo(() => {
     const map = new Map<string, TeacherTimetableSlotDto>();
+    const covered = new Set<string>();
+    let total = 0;
     for (const s of slots) {
+      const span = s.period_span === 2 && s.period_no !== 3 && s.period_no !== 7 ? 2 : 1;
       map.set(`${s.day_of_week}-${s.period_no}`, s);
+      total += span;
+      if (span === 2) {
+        covered.add(`${s.day_of_week}-${s.period_no + 1}`);
+      }
     }
-    return map;
+    return { slotMap: map, coveredSlotSet: covered, totalPeriodsCount: total };
   }, [slots]);
+
+  const quickToggleSpanMutation = useMutation({
+    mutationFn: (slot: TeacherTimetableSlotDto) => {
+      const nextSpan: 1 | 2 = (slot.period_span || 1) === 2 ? 1 : 2;
+      return apiRequest(`/school-academic/timetable/${slot.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ period_span: nextSpan }),
+      });
+    },
+    onSuccess: async () => {
+      setSelectedSlotPopup(null);
+      await qc.invalidateQueries({ queryKey: ['teacher-timetable'] });
+      showToast('ปรับช่วงเวลาสอน (1 ชม. / 2 ชม.ติดกัน) เรียบร้อย!');
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'ปรับช่วงเวลาสอนไม่สำเร็จ'),
+  });
+
+  const displayTermText =
+    cfgForm?.timetable_term_label?.trim() ||
+    `ภาคเรียนที่ ${cfgForm?.semester || '1'}/${cfgForm?.academic_year || '2569'}`;
 
   const handleLaunchFromSlot = async (
     slot: TeacherTimetableSlotDto,
@@ -741,64 +808,6 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'เปิดเอกสารรายวิชาไม่สำเร็จ');
-    }
-  };
-
-  const handlePrintTimetableA4 = () => {
-    const teacherName = user?.fullName || 'ครูผู้สอน';
-    const schoolName = cfgForm?.school_name || 'โรงเรียนบ้านหาดเค็ด';
-    const year = cfgForm?.academic_year || '2569';
-    const sem = cfgForm?.semester || '1';
-
-    const rowsHtml = DAYS.map((d) => {
-      const morning = [1, 2, 3]
-        .map((p) => {
-          const s = slotMap.get(`${d.id}-${p}`);
-          if (!s) return '<td style="color:#bbb;text-align:center;">-</td>';
-          const bg = COLOR_THEMES[s.color_key]?.hex || '#10b981';
-          return `<td style="background:${bg}22;border-left:4px solid ${bg};text-align:center;"><b>${s.subject_name}</b><br/><span style="font-size:13pt;">${s.subject_code} · ${s.grade_level}/${s.room_number}</span><br/><span style="font-size:12pt;color:#444;">${s.classroom_location || ''}</span></td>`;
-        })
-        .join('');
-      const afternoon = [4, 5, 6, 7]
-        .map((p) => {
-          const s = slotMap.get(`${d.id}-${p}`);
-          if (!s) return '<td style="color:#bbb;text-align:center;">-</td>';
-          const bg = COLOR_THEMES[s.color_key]?.hex || '#10b981';
-          return `<td style="background:${bg}22;border-left:4px solid ${bg};text-align:center;"><b>${s.subject_name}</b><br/><span style="font-size:13pt;">${s.subject_code} · ${s.grade_level}/${s.room_number}</span><br/><span style="font-size:12pt;color:#444;">${s.classroom_location || ''}</span></td>`;
-        })
-        .join('');
-      return `<tr><th style="background:#f1f5f9;">${d.full}</th>${morning}<td style="background:#fef3c7;text-align:center;font-weight:bold;">พักกลางวัน</td>${afternoon}</tr>`;
-    }).join('');
-
-    const html = `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"/><title>ตารางสอน ${teacherName}</title>
-      <style>
-        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap');
-        @page { size: A4 landscape; margin: 10mm; }
-        body { font-family: "TH SarabunPSK","TH Sarabun New","Sarabun",sans-serif; font-size: 16pt; color: #111; margin: 0; }
-        h1 { text-align: center; font-size: 22pt; margin: 0 0 4pt; }
-        p.sub { text-align: center; font-size: 16pt; margin: 0 0 10pt; }
-        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        th, td { border: 1px solid #333; padding: 5pt 4pt; font-size: 14pt; vertical-align: middle; }
-        th { background: #e2e8f0; font-weight: 700; text-align: center; }
-      </style></head><body>
-      <h1>ตารางสอนประจำสัปดาห์ — ${teacherName}</h1>
-      <p class="sub">${schoolName} · ภาคเรียนที่ ${sem} ปีการศึกษา ${year} (จำนวน ${slots.length} คาบ/สัปดาห์)</p>
-      <table>
-        <thead><tr>
-          <th style="width:9%;">วัน / คาบ</th>
-          <th>คาบ 1<br/>08:30–09:30</th><th>คาบ 2<br/>09:30–10:30</th><th>คาบ 3<br/>10:30–11:30</th>
-          <th style="width:8%;background:#fde68a;">พักกลางวัน<br/>11:30–12:30</th>
-          <th>คาบ 4<br/>12:30–13:30</th><th>คาบ 5<br/>13:30–14:30</th><th>คาบ 6<br/>14:30–15:30</th><th>คาบ 7<br/>15:30–16:15</th>
-        </tr></thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>
-      <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 350); };</script>
-    </body></html>`;
-    const win = window.open('', '_blank', 'width=1180,height=780');
-    if (win) {
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
     }
   };
 
@@ -861,10 +870,10 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
             </button>
             <button
               type="button"
-              onClick={handlePrintTimetableA4}
+              onClick={() => setTimetableExportOpen(true)}
               className="px-4 py-2 rounded-full bg-white text-indigo-800 hover:bg-amber-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
             >
-              <Printer className="w-4 h-4" /> พิมพ์ตารางสอน A4
+              <Printer className="w-4 h-4" /> พิมพ์ / ส่งออก A4 แนวนอน (PDF · Google Docs)
             </button>
           </div>
         </div>
@@ -875,7 +884,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
             {
               id: 'timetable' as const,
               icon: CalendarDays,
-              label: `ตารางสอนของฉัน (${slots.length} คาบ/สัปดาห์)`,
+              label: `ตารางสอนของฉัน (${totalPeriodsCount} คาบ/สัปดาห์)`,
             },
             {
               id: 'roster' as const,
@@ -919,41 +928,120 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
       {/* =================================================================== */}
       {activeTab === 'timetable' && (
         <div className="space-y-4">
-          {/* Quick Action Strip & Color Legend */}
+          {/* Quick Action Strip & Editable Term Header */}
           <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-black text-slate-800 dark:text-slate-100">
                 ครูผู้สอน: {user?.fullName}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold">
-                ภาคเรียนที่ {cfgForm?.semester || '1'}/{cfgForm?.academic_year || '2569'}
-              </span>
+
+              {!editingTermHeader ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTermHeaderDraft({
+                      semester: cfgForm?.semester || '1',
+                      academic_year: cfgForm?.academic_year || '2569',
+                      timetable_term_label: cfgForm?.timetable_term_label || '',
+                    });
+                    setEditingTermHeader(true);
+                  }}
+                  title="คลิกเพื่อแก้ไขภาคเรียน / ปีการศึกษาประจำตารางสอน"
+                  className="px-3 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-200 font-black inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <span>{displayTermText}</span>
+                  <Edit3 className="w-3 h-3" />
+                </button>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-indigo-50/90 dark:bg-indigo-950/50 border border-indigo-300 dark:border-indigo-700">
+                  <span className="text-[11px] font-black text-indigo-800 dark:text-indigo-200 pl-1">
+                    ภาคเรียนที่
+                  </span>
+                  <select
+                    value={termHeaderDraft.semester}
+                    onChange={(e) =>
+                      setTermHeaderDraft({ ...termHeaderDraft, semester: e.target.value })
+                    }
+                    className="rounded-lg border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-bold text-xs"
+                  >
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="ฤดูร้อน">ฤดูร้อน</option>
+                  </select>
+                  <span className="text-[11px] font-bold text-slate-500">/ ปีการศึกษา</span>
+                  <input
+                    value={termHeaderDraft.academic_year}
+                    onChange={(e) =>
+                      setTermHeaderDraft({ ...termHeaderDraft, academic_year: e.target.value })
+                    }
+                    placeholder="2569"
+                    className="w-16 rounded-lg border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-bold text-center text-xs"
+                  />
+                  <input
+                    value={termHeaderDraft.timetable_term_label}
+                    onChange={(e) =>
+                      setTermHeaderDraft({
+                        ...termHeaderDraft,
+                        timetable_term_label: e.target.value,
+                      })
+                    }
+                    placeholder="หรือพิมพ์ข้อความหัวภาคเรียนเอง เช่น ภาคเรียนที่ 2 ปีการศึกษา 2569"
+                    className="w-60 rounded-lg border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-semibold"
+                  />
+                  <button
+                    type="button"
+                    disabled={saveTermHeaderMutation.isPending}
+                    onClick={() => saveTermHeaderMutation.mutate()}
+                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <Check className="w-3.5 h-3.5" /> บันทึก
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingTermHeader(false)}
+                    className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-[11px] cursor-pointer"
+                  >
+                    ยกเลิก
+                  </button>
+                </div>
+              )}
+
               <span className="text-slate-500">
-                · กดที่ช่องว่างเพื่อเพิ่มวิชา หรือคลิกที่รายวิชาเพื่อเช็คชื่อ/ทำ ปพ.5
+                · กดที่ช่องว่างเพื่อเพิ่มวิชา (รองรับ 1 ชม. หรือ 2 ชม.ติดกัน) หรือคลิกที่รายวิชาเพื่อเช็คชื่อ/ทำ ปพ.5
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                setSlotFormModal({
-                  open: true,
-                  day_of_week: 1,
-                  period_no: 1,
-                  subject_code: '',
-                  subject_name: '',
-                  learning_area: 'วิทยาศาสตร์และเทคโนโลยี',
-                  grade_level: 'ม.1',
-                  room_number: '1',
-                  classroom_location: 'ห้องคอมพิวเตอร์',
-                  color_key: 'emerald',
-                  autoCreatePp5: true,
-                })
-              }
-              className="px-4 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-            >
-              <Plus className="w-4 h-4" /> เพิ่มรายวิชาลงตารางสอน
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTimetableExportOpen(true)}
+                className="px-3.5 py-2 rounded-full border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" /> A4 แนวนอน (PDF / Google Docs)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSlotFormModal({
+                    open: true,
+                    day_of_week: 1,
+                    period_no: 1,
+                    period_span: 1,
+                    subject_code: '',
+                    subject_name: '',
+                    learning_area: 'วิทยาศาสตร์และเทคโนโลยี',
+                    grade_level: 'ม.1',
+                    room_number: '1',
+                    classroom_location: 'ห้องคอมพิวเตอร์',
+                    color_key: 'emerald',
+                    autoCreatePp5: true,
+                  })
+                }
+                className="px-4 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> เพิ่มรายวิชาลงตารางสอน
+              </button>
+            </div>
           </div>
 
           {/* Colorful Weekly Timetable Grid */}
@@ -1007,6 +1095,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
 
                     {/* Periods 1..3 */}
                     {([1, 2, 3] as const).map((pNo) => {
+                      if (coveredSlotSet.has(`${day.id}-${pNo}`)) return null;
                       const slot = slotMap.get(`${day.id}-${pNo}`);
                       if (!slot) {
                         return (
@@ -1018,6 +1107,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                                   open: true,
                                   day_of_week: day.id,
                                   period_no: pNo,
+                                  period_span: 1,
                                   subject_code: '',
                                   subject_name: '',
                                   learning_area: 'วิทยาศาสตร์และเทคโนโลยี',
@@ -1036,19 +1126,25 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                           </td>
                         );
                       }
+                      const span = slot.period_span === 2 && pNo !== 3 ? 2 : 1;
                       const theme = COLOR_THEMES[slot.color_key] || COLOR_THEMES.emerald;
                       return (
-                        <td key={pNo} className="p-0.5 align-top">
+                        <td key={pNo} colSpan={span} className="p-0.5 align-top">
                           <button
                             type="button"
                             onClick={() => setSelectedSlotPopup(slot)}
-                            className={`w-full min-h-[96px] text-left rounded-2xl border p-2.5 shadow-md hover:scale-[1.02] hover:brightness-105 transition cursor-pointer flex flex-col justify-between ${theme.cardCls}`}
+                            className={`w-full min-h-[96px] text-left rounded-2xl border p-2.5 shadow-md hover:scale-[1.01] hover:brightness-105 transition cursor-pointer flex flex-col justify-between ${theme.cardCls}`}
                           >
                             <div className="space-y-0.5">
                               <div className="flex items-center justify-between gap-1">
                                 <span className="px-1.5 py-0.5 rounded-md bg-black/20 text-[10px] font-black">
                                   {slot.grade_level}/{slot.room_number}
                                 </span>
+                                {span === 2 && (
+                                  <span className="px-1.5 py-0.5 rounded-full bg-white text-slate-900 text-[9.5px] font-black shadow-xs">
+                                    2 ชม.ติดกัน ({slot.start_time}–{slot.end_time})
+                                  </span>
+                                )}
                                 <span className="text-[10px] font-mono opacity-90 truncate">
                                   {slot.subject_code}
                                 </span>
@@ -1091,6 +1187,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
 
                     {/* Periods 4..7 */}
                     {([4, 5, 6, 7] as const).map((pNo) => {
+                      if (coveredSlotSet.has(`${day.id}-${pNo}`)) return null;
                       const slot = slotMap.get(`${day.id}-${pNo}`);
                       if (!slot) {
                         return (
@@ -1102,6 +1199,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                                   open: true,
                                   day_of_week: day.id,
                                   period_no: pNo,
+                                  period_span: 1,
                                   subject_code: '',
                                   subject_name: '',
                                   learning_area: 'วิทยาศาสตร์และเทคโนโลยี',
@@ -1120,19 +1218,25 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                           </td>
                         );
                       }
+                      const span = slot.period_span === 2 && pNo !== 7 ? 2 : 1;
                       const theme = COLOR_THEMES[slot.color_key] || COLOR_THEMES.emerald;
                       return (
-                        <td key={pNo} className="p-0.5 align-top">
+                        <td key={pNo} colSpan={span} className="p-0.5 align-top">
                           <button
                             type="button"
                             onClick={() => setSelectedSlotPopup(slot)}
-                            className={`w-full min-h-[96px] text-left rounded-2xl border p-2.5 shadow-md hover:scale-[1.02] hover:brightness-105 transition cursor-pointer flex flex-col justify-between ${theme.cardCls}`}
+                            className={`w-full min-h-[96px] text-left rounded-2xl border p-2.5 shadow-md hover:scale-[1.01] hover:brightness-105 transition cursor-pointer flex flex-col justify-between ${theme.cardCls}`}
                           >
                             <div className="space-y-0.5">
                               <div className="flex items-center justify-between gap-1">
                                 <span className="px-1.5 py-0.5 rounded-md bg-black/20 text-[10px] font-black">
                                   {slot.grade_level}/{slot.room_number}
                                 </span>
+                                {span === 2 && (
+                                  <span className="px-1.5 py-0.5 rounded-full bg-white text-slate-900 text-[9.5px] font-black shadow-xs">
+                                    2 ชม.ติดกัน ({slot.start_time}–{slot.end_time})
+                                  </span>
+                                )}
                                 <span className="text-[10px] font-mono opacity-90 truncate">
                                   {slot.subject_code}
                                 </span>
@@ -1849,8 +1953,10 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                 <div>
                   <span className="px-2.5 py-0.5 rounded-full bg-black/20 text-[11px] font-black">
                     {DAYS.find((d) => d.id === selectedSlotPopup.day_of_week)?.full} · คาบ{' '}
-                    {selectedSlotPopup.period_no} ({selectedSlotPopup.start_time}–
-                    {selectedSlotPopup.end_time})
+                    {selectedSlotPopup.period_span === 2
+                      ? `${selectedSlotPopup.period_no}–${selectedSlotPopup.period_no + 1} (2 ชม.ติดกัน)`
+                      : selectedSlotPopup.period_no}{' '}
+                    ({selectedSlotPopup.start_time}–{selectedSlotPopup.end_time})
                   </span>
                   <h3 className="text-lg font-black mt-2 leading-snug">
                     {selectedSlotPopup.subject_name}
@@ -1934,6 +2040,22 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                 </button>
               </div>
 
+              {selectedSlotPopup.period_no !== 3 && selectedSlotPopup.period_no !== 7 && (
+                <button
+                  type="button"
+                  disabled={quickToggleSpanMutation.isPending}
+                  onClick={() => quickToggleSpanMutation.mutate(selectedSlotPopup)}
+                  className="w-full py-2 px-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-indigo-100"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>
+                    {(selectedSlotPopup.period_span || 1) === 2
+                      ? 'ปรับกลับเป็นสอน 1 ชั่วโมง (1 คาบ)'
+                      : `ปรับเป็นสอน 2 ชั่วโมงติดกัน (คาบ ${selectedSlotPopup.period_no}–${selectedSlotPopup.period_no + 1})`}
+                  </span>
+                </button>
+              )}
+
               <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
@@ -1945,6 +2067,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                       editingId: s.id,
                       day_of_week: s.day_of_week,
                       period_no: s.period_no,
+                      period_span: s.period_span === 2 ? 2 : 1,
                       subject_code: s.subject_code,
                       subject_name: s.subject_name,
                       learning_area: s.learning_area,
@@ -2024,15 +2147,17 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
               </label>
 
               <label className="space-y-1">
-                <span className="font-bold">คาบเรียน</span>
+                <span className="font-bold">คาบเรียนเริ่มต้น</span>
                 <select
                   value={slotFormModal.period_no}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextP = Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
                     setSlotFormModal({
                       ...slotFormModal,
-                      period_no: Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7,
-                    })
-                  }
+                      period_no: nextP,
+                      period_span: nextP === 3 || nextP === 7 ? 1 : slotFormModal.period_span,
+                    });
+                  }}
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
                 >
                   {PERIODS.map((p) => (
@@ -2042,6 +2167,41 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                   ))}
                 </select>
               </label>
+
+              {/* 1-Hour vs 2-Consecutive-Hours Teaching Duration Selector */}
+              <div className="col-span-2 rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 space-y-1.5">
+                <div className="font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5 text-xs">
+                  <Clock className="w-3.5 h-3.5" />
+                  ช่วงเวลาที่สอน (รองรับรายวิชาที่สอน 2 ชั่วโมงติดกัน)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSlotFormModal({ ...slotFormModal, period_span: 1 })}
+                    className={`py-2 px-3 rounded-xl font-black text-xs border-2 transition cursor-pointer ${
+                      slotFormModal.period_span === 1
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                    }`}
+                  >
+                    1 คาบ (1 ชม.) · คาบ {slotFormModal.period_no}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={slotFormModal.period_no === 3 || slotFormModal.period_no === 7}
+                    onClick={() => setSlotFormModal({ ...slotFormModal, period_span: 2 })}
+                    className={`py-2 px-3 rounded-xl font-black text-xs border-2 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      slotFormModal.period_span === 2
+                        ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                    }`}
+                  >
+                    {slotFormModal.period_no === 3 || slotFormModal.period_no === 7
+                      ? '2 ชม.ติดกัน (ข้ามพักกลางวัน/หมดวันไม่ได้)'
+                      : `2 คาบติดกัน (2 ชม.) · คาบ ${slotFormModal.period_no}–${slotFormModal.period_no + 1}`}
+                  </button>
+                </div>
+              </div>
 
               {/* Smart Searchable School Curriculum Subject Picker (by Name, Grade, or Code!) */}
               <div className="col-span-2 rounded-2xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 p-3 space-y-2">
@@ -2750,6 +2910,22 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
         initialMode="FULL_PP5"
         initialOpenShare={printModal.openShare}
         onClose={() => setPrintModal({ ...printModal, open: false })}
+      />
+
+      <TimetableA4ExportModal
+        open={timetableExportOpen}
+        onClose={() => setTimetableExportOpen(false)}
+        slots={slots}
+        teacherName={user?.fullName || 'ครูผู้สอน'}
+        teacherPosition={myProfileForm.position || user?.position || ''}
+        schoolName={cfgForm?.school_name || 'โรงเรียนบ้านหาดเค็ด'}
+        affiliation={cfgForm?.affiliation || 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1'}
+        semester={cfgForm?.semester || '1'}
+        academicYear={cfgForm?.academic_year || '2569'}
+        termLabel={cfgForm?.timetable_term_label || ''}
+        academicHeadName={cfgForm?.academic_head_name || ''}
+        directorName={cfgForm?.director_name || ''}
+        onToast={showToast}
       />
     </div>
   );
