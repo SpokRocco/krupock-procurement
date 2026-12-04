@@ -321,7 +321,7 @@ export const ClassroomSavingsPage: React.FC = () => {
           <div className="text-2xl font-black mt-1">
             {(data?.summary.schoolMonthTotal ?? 0).toLocaleString('th-TH')} ฿
           </div>
-          <div className="text-[11px] opacity-90 mt-0.5">รวมทุกชั้น (อ.2–ม.3)</div>
+          <div className="text-[11px] opacity-90 mt-0.5">รวมทุกชั้น (อ.3–ม.3)</div>
         </div>
 
         <div className="rounded-2xl bg-gradient-to-br from-pink-500 to-rose-600 text-white p-4 shadow-sm">

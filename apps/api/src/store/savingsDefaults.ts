@@ -20,7 +20,7 @@ const AUTHENTIC_P4_STUDENTS: Array<{
   {
     id: 'ms-p4-01',
     num: 1,
-    code: '2951',
+    code: '2743',
     fullName: 'เด็กชายปกรกรรณ์ กาฬภักดี',
     decDeposits: { '2026-12-02': 5, '2026-12-03': 5 },
     novDeposits: { '2026-11-18': 5, '2026-11-20': 10, '2026-11-25': 5 },
@@ -28,7 +28,7 @@ const AUTHENTIC_P4_STUDENTS: Array<{
   {
     id: 'ms-p4-02',
     num: 2,
-    code: '2952',
+    code: '2760',
     fullName: 'เด็กหญิงทิพรดา เรืองสวัสดิ์',
     decDeposits: { '2026-12-02': 10, '2026-12-03': 5 },
     novDeposits: { '2026-11-18': 10, '2026-11-20': 5, '2026-11-25': 10, '2026-11-27': 5 },
@@ -36,15 +36,15 @@ const AUTHENTIC_P4_STUDENTS: Array<{
   {
     id: 'ms-p4-03',
     num: 3,
-    code: '2953',
-    fullName: 'เด็กหญิงภัทรลภา พันธวงศ์',
+    code: '2761',
+    fullName: 'เด็กหญิงภัทรลภา พันธวงค์',
     decDeposits: { '2026-12-02': 10, '2026-12-04': 5 },
     novDeposits: { '2026-11-18': 10, '2026-11-24': 10, '2026-11-27': 5 },
   },
   {
     id: 'ms-p4-04',
     num: 4,
-    code: '2954',
+    code: '2765',
     fullName: 'เด็กชายปรวัฒน์ เหล่าวงค์ศรี',
     decDeposits: {}, // ขาดฝากในเดือน ธ.ค. 2569 (ตรงสมุดจริง -> Financial Audit แจ้งเตือนทันที)
     novDeposits: { '2026-11-18': 5, '2026-11-24': 5 },
@@ -52,15 +52,15 @@ const AUTHENTIC_P4_STUDENTS: Array<{
   {
     id: 'ms-p4-05',
     num: 5,
-    code: '2955',
-    fullName: 'เด็กหญิงณิชกานต์ กันพิน',
+    code: '2774',
+    fullName: 'เด็กหญิงณิชกานต์ กันฟัน',
     decDeposits: { '2026-12-03': 10 },
     novDeposits: { '2026-11-16': 10, '2026-11-20': 10, '2026-11-25': 10 },
   },
   {
     id: 'ms-p4-06',
     num: 6,
-    code: '2956',
+    code: '2785',
     fullName: 'เด็กหญิงกันต์กมล หาดทะนะ',
     decDeposits: { '2026-12-02': 5, '2026-12-03': 5, '2026-12-04': 5 },
     novDeposits: { '2026-11-16': 5, '2026-11-18': 5, '2026-11-20': 5, '2026-11-25': 5, '2026-11-27': 5 },
@@ -68,7 +68,7 @@ const AUTHENTIC_P4_STUDENTS: Array<{
   {
     id: 'ms-p4-07',
     num: 7,
-    code: '2957',
+    code: '2759',
     fullName: 'เด็กหญิงขวัญจิรา ผัดผล',
     decDeposits: { '2026-12-02': 30, '2026-12-03': 10 }, // ฝากวันเดียว 30 บาท (สูงผิดปกติเทียบค่าเฉลี่ยห้อง ~8.8 บาท!)
     novDeposits: { '2026-11-18': 10, '2026-11-25': 10 },
@@ -136,83 +136,47 @@ export function ensureSavingsDefaults(db: PlatformDatabase): boolean {
     changed = true;
   }
 
-  // 3. Seed/Sync Authentic Grade ป.4 students & December 2569 ledger values (idempotent once)
+  // 3. Ensure authentic Grade ป.4 Dec 2569 savings entries exist (never overwrite master roster national_id/birth_date_th)
   if (!Array.isArray(db.studentSavingEntries)) {
     db.studentSavingEntries = [];
   }
-  if (!db.savingsP4AuthenticSynced && Array.isArray(db.schoolMasterStudents)) {
-    // Only replace mock ms-p4-01..04 entries if they are still generic seed names
-    const hasGenericP4 = db.schoolMasterStudents.some(
-      (s) => s.id === 'ms-p4-01' && s.full_name === 'เด็กชายณัชพล รักเรียน'
+  const hasAnyP4DecSavings = db.studentSavingEntries.some(
+    (e) => e.student_id === 'ms-p4-01' && e.month_key === '2569-12'
+  );
+  if (!db.savingsP4AuthenticSynced || !hasAnyP4DecSavings) {
+    db.studentSavingEntries = db.studentSavingEntries.filter(
+      (e) => !(e.grade_level === 'ป.4' && e.room_number === '1')
     );
-    const hasNoRealP4 = !db.schoolMasterStudents.some(
-      (s) => s.full_name === 'เด็กชายปกรกรรณ์ กาฬภักดี'
-    );
-    if (hasGenericP4 || hasNoRealP4) {
-      db.schoolMasterStudents = db.schoolMasterStudents.filter(
-        (s) => !(s.grade_level === 'ป.4' && s.room_number === '1')
-      );
-      for (const st of AUTHENTIC_P4_STUDENTS) {
-        const prefix = st.fullName.startsWith('เด็กหญิง') ? 'เด็กหญิง' : 'เด็กชาย';
-        const gender = prefix === 'เด็กหญิง' ? 'F' : 'M';
-        const bodyName = st.fullName.replace(prefix, '').trim();
-        const [first_name = bodyName, ...rest] = bodyName.split(/\s+/);
-        const last_name = rest.join(' ');
-        db.schoolMasterStudents.push({
-          id: st.id,
-          academic_year: '2569',
+    for (const st of AUTHENTIC_P4_STUDENTS) {
+      for (const [date, amt] of Object.entries(st.novDeposits)) {
+        db.studentSavingEntries.push({
+          id: `sav-${date}-${st.id}`,
+          student_id: st.id,
           grade_level: 'ป.4',
           room_number: '1',
-          student_number: st.num,
-          student_code: st.code,
-          prefix,
-          first_name,
-          last_name,
-          full_name: st.fullName,
-          gender,
-          guardian_name: '',
-          guardian_phone: '',
-          note: 'รายชื่อจริงจากแบบบันทึกการออมทรัพย์ ป.4 ธ.ค. 2569',
-          status: 'ACTIVE',
-          created_at: nowIso,
+          date,
+          month_key: '2569-11',
+          amount: amt,
+          tx_type: 'DEPOSIT',
+          note: 'ยอดออมเดือน พ.ย. 2569 (ฐานตั้งต้น)',
+          recorded_by: 'usr-super-admin',
           updated_at: nowIso,
         });
       }
-      // Replace ป.4 mock savings with exact authentic Dec 2569 entries from physical ledger book
-      db.studentSavingEntries = db.studentSavingEntries.filter(
-        (e) => !(e.grade_level === 'ป.4' && e.room_number === '1')
-      );
-      for (const st of AUTHENTIC_P4_STUDENTS) {
-        for (const [date, amt] of Object.entries(st.novDeposits)) {
-          db.studentSavingEntries.push({
-            id: `sav-${date}-${st.id}`,
-            student_id: st.id,
-            grade_level: 'ป.4',
-            room_number: '1',
-            date,
-            month_key: '2569-11',
-            amount: amt,
-            tx_type: 'DEPOSIT',
-            note: 'ยอดออมเดือน พ.ย. 2569 (ฐานตั้งต้น)',
-            recorded_by: 'usr-super-admin',
-            updated_at: nowIso,
-          });
-        }
-        for (const [date, amt] of Object.entries(st.decDeposits)) {
-          db.studentSavingEntries.push({
-            id: `sav-${date}-${st.id}`,
-            student_id: st.id,
-            grade_level: 'ป.4',
-            room_number: '1',
-            date,
-            month_key: '2569-12',
-            amount: amt,
-            tx_type: 'DEPOSIT',
-            note: 'ออมทรัพย์ประจำวัน (ตรงรูปเล่ม ป.4 ธ.ค. 69)',
-            recorded_by: 'usr-super-admin',
-            updated_at: nowIso,
-          });
-        }
+      for (const [date, amt] of Object.entries(st.decDeposits)) {
+        db.studentSavingEntries.push({
+          id: `sav-${date}-${st.id}`,
+          student_id: st.id,
+          grade_level: 'ป.4',
+          room_number: '1',
+          date,
+          month_key: '2569-12',
+          amount: amt,
+          tx_type: 'DEPOSIT',
+          note: 'ออมทรัพย์ประจำวัน (ตรงรูปเล่ม ป.4 ธ.ค. 69)',
+          recorded_by: 'usr-super-admin',
+          updated_at: nowIso,
+        });
       }
     }
     db.savingsP4AuthenticSynced = true;

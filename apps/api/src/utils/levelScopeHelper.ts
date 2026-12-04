@@ -15,9 +15,9 @@ export const LEVEL_GROUP_META: Record<
 > = {
   EARLY_CHILDHOOD: {
     key: 'EARLY_CHILDHOOD',
-    labelTh: 'ปฐมวัย (อ.2–อ.3)',
+    labelTh: 'ปฐมวัย (อ.3)',
     division: 'EARLY_CHILDHOOD',
-    grades: ['อ.2', 'อ.3'],
+    grades: ['อ.3'],
   },
   LOWER_PRIMARY: {
     key: 'LOWER_PRIMARY',
@@ -44,7 +44,7 @@ export const SCHOOL_DIVISIONS: Array<{
   labelTh: string;
   grades: string[];
 }> = [
-  { key: 'EARLY_CHILDHOOD', labelTh: 'ระดับปฐมวัย (อ.2–อ.3)', grades: ['อ.2', 'อ.3'] },
+  { key: 'EARLY_CHILDHOOD', labelTh: 'ระดับปฐมวัย (อ.3)', grades: ['อ.3'] },
   {
     key: 'PRIMARY',
     labelTh: 'ระดับประถมศึกษา (ป.1–ป.6)',
@@ -80,7 +80,15 @@ export function resolveTeacherAccessScope(req: AuthenticatedRequest, db: Platfor
   const isAdmin = isSuperAdmin;
   const userRec = db.users.find((u) => u.id === req.authUser?.id);
 
-  // Also check explicit multi-teacher homeroom assignments by userId or exact fullName
+  // Check explicit assignments in BOTH schoolMasterTeachers AND classHomeroomAssignments
+  const masterTeacherRec = (db.schoolMasterTeachers || []).find(
+    (t) =>
+      t.status === 'ACTIVE' &&
+      ((t.linked_user_id && t.linked_user_id === req.authUser?.id) ||
+        (userRec?.fullName && t.full_name.trim() === userRec.fullName.trim()))
+  );
+  const masterTeacherGrades = masterTeacherRec?.assigned_grades || [];
+
   const assignedClasses = (db.classHomeroomAssignments || [])
     .filter((a) =>
       a.teachers.some(
@@ -92,7 +100,10 @@ export function resolveTeacherAccessScope(req: AuthenticatedRequest, db: Platfor
     .map((a) => ({ grade_level: a.grade_level, room_number: a.room_number }));
 
   const homeroomGrade =
-    userRec?.homeroomGradeLevel || assignedClasses[0]?.grade_level || 'ป.4';
+    userRec?.homeroomGradeLevel ||
+    masterTeacherGrades[0] ||
+    assignedClasses[0]?.grade_level ||
+    'ป.4';
   const homeroomRoom =
     userRec?.homeroomRoomNumber || assignedClasses[0]?.room_number || '1';
   const homeroomLevelGroup = (userRec?.homeroomLevelGroup ||
@@ -100,11 +111,15 @@ export function resolveTeacherAccessScope(req: AuthenticatedRequest, db: Platfor
 
   const baseLevelGrades = LEVEL_GROUP_META[homeroomLevelGroup]?.grades || [homeroomGrade];
   const mergedTeacherGrades = Array.from(
-    new Set([...baseLevelGrades, ...assignedClasses.map((c) => c.grade_level)])
-  );
+    new Set([
+      ...baseLevelGrades,
+      ...masterTeacherGrades,
+      ...assignedClasses.map((c) => c.grade_level),
+    ])
+  ).filter((g) => g !== 'อ.2');
 
   const allowedGrades = isSuperAdmin
-    ? ['อ.2', 'อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3']
+    ? ['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3']
     : mergedTeacherGrades;
 
   return {

@@ -20,7 +20,6 @@ export const THAI_MONTHS = [
 ];
 
 export const ALL_GRADES = [
-  'อ.2',
   'อ.3',
   'ป.1',
   'ป.2',
@@ -34,7 +33,7 @@ export const ALL_GRADES = [
 ];
 
 export const LEVEL_GROUP_LABEL: Record<string, string> = {
-  EARLY_CHILDHOOD: 'ปฐมวัย (อ.2–อ.3)',
+  EARLY_CHILDHOOD: 'ปฐมวัย (อ.3)',
   LOWER_PRIMARY: 'ประถมศึกษาตอนต้น (ป.1–ป.3)',
   UPPER_PRIMARY: 'ประถมศึกษาตอนปลาย (ป.4–ป.6)',
   LOWER_SECONDARY: 'มัธยมศึกษาตอนต้น (ม.1–ม.3)',

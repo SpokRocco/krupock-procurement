@@ -469,19 +469,67 @@ export type TimetableColorKey =
 export interface SchoolMasterStudentEntity {
   id: string;
   student_code: string;
+  national_id?: string;
   prefix: string;
   first_name: string;
   last_name: string;
   full_name: string;
   gender: 'M' | 'F';
+  birth_date_th?: string;
   grade_level: string;
   room_number: string;
   student_number: number;
   academic_year: string;
+  semester?: string;
+  term_key?: string;
+  address?: string;
+  phone?: string;
   status: 'ACTIVE' | 'TRANSFERRED' | 'GRADUATED';
   guardian_name: string;
   guardian_phone: string;
   note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SchoolMasterTeacherEntity {
+  id: string;
+  prefix: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  /** Array of assigned grades e.g. ["ป.4", "ป.5"] or ["ม.3"] (REQUIRED >= 1) */
+  assigned_grades: string[];
+  /** Dual-role mode: SUPER_ADMIN (all school) or HOMEROOM_TEACHER (scoped to assigned grades/level group) */
+  role_mode: 'SUPER_ADMIN' | 'HOMEROOM_TEACHER';
+  /** All fields below are OPTIONAL per user request */
+  position: string;
+  subject_group: string;
+  phone: string;
+  email: string;
+  line_id: string;
+  employee_code: string;
+  note: string;
+  linked_user_id?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SchoolTermRosterSnapshotEntity {
+  term_key: string; // e.g. '2569-2'
+  academic_year: string; // '2569'
+  semester: string; // '2'
+  label_th: string; // 'ภาคเรียนที่ 2 ปีการศึกษา 2569'
+  source_term_key?: string;
+  transition_type: 'INITIAL' | 'CLONE_SAME_YEAR' | 'AUTO_PROMOTE_NEW_YEAR';
+  total_students: number;
+  male_count: number;
+  female_count: number;
+  graduated_count?: number;
+  students: SchoolMasterStudentEntity[];
+  is_active: boolean;
+  created_by: string;
   created_at: string;
   updated_at: string;
 }
@@ -803,6 +851,10 @@ export interface PlatformDatabase {
   lycheeChatLogs?: LycheeChatLogEntity[];
   academicDocuments?: AcademicDocumentEntity[];
   schoolMasterStudents?: SchoolMasterStudentEntity[];
+  schoolMasterTeachers?: SchoolMasterTeacherEntity[];
+  schoolTermRosterSnapshots?: SchoolTermRosterSnapshotEntity[];
+  activeTermKey?: string;
+  masterStudents2569T2Synced?: boolean;
   teacherTimetableSlots?: TeacherTimetableSlotEntity[];
   academicSchoolConfig?: AcademicSchoolConfigEntity;
   schoolCurriculumSubjects?: SchoolCurriculumSubjectEntity[];

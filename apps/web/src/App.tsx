@@ -14,6 +14,7 @@ import { TeacherTimetableAndRosterPage } from './pages/TeacherTimetableAndRoster
 import { SchoolReportCardPage } from './pages/SchoolReportCardPage';
 import { ClassroomHealthMilkPage } from './pages/ClassroomHealthMilkPage';
 import { ClassroomSavingsPage } from './pages/ClassroomSavingsPage';
+import { MasterDirectoryPage } from './pages/MasterDirectoryPage';
 import { PublicSharedPp5Page } from './pages/PublicSharedPp5Page';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
 import { InnovationIotFarmPage } from './pages/InnovationIotFarmPage';
@@ -130,6 +131,9 @@ function MainRouter() {
     if (basePath.startsWith('/custom/')) {
       const slug = basePath.replace('/custom/', '').replace(/\/$/, '');
       return <DynamicCustomPage slug={slug} />;
+    }
+    if (basePath.startsWith('/classroom/master-directory')) {
+      return <MasterDirectoryPage />;
     }
     if (basePath.startsWith('/classroom/savings')) {
       return <ClassroomSavingsPage />;

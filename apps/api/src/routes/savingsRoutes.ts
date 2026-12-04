@@ -443,7 +443,7 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
 
   let scopedStudents = allAllowedStudents;
   let scopeTitle = access.isAdmin
-    ? 'ภาพรวมทั้งโรงเรียน (อ.2 – ม.3)'
+    ? 'ภาพรวมทั้งโรงเรียน (อ.3 – ม.3)'
     : `ช่วงชั้นที่รับผิดชอบ: ${access.homeroomLevelLabel}`;
 
   if (scope === 'class') {

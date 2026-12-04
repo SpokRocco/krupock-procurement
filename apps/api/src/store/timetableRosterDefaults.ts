@@ -7,7 +7,6 @@ import type {
 } from '../types/storeTypes.js';
 
 export const SCHOOL_GRADE_LEVELS = [
-  'อ.2',
   'อ.3',
   'ป.1',
   'ป.2',

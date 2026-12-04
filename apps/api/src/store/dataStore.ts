@@ -17,6 +17,7 @@ import { ensureHealthMilkDefaults } from './healthMilkDefaults.js';
 import { ensureSavingsDefaults } from './savingsDefaults.js';
 import { ensureAssetRegistryDefaults } from './assetRegistryDefaults.js';
 import { ensureIotFarmDefaults } from './iotFarmDefaults.js';
+import { ensureMasterDirectoryDefaults } from './masterDirectoryDefaults.js';
 import {
   isTursoConfigured,
   loadDbFromTurso,
@@ -831,6 +832,7 @@ export async function hydrateStoreFromTursoIfNeeded(): Promise<void> {
       ensureLycheeDefaults(remote);
       ensurePp5Defaults(remote);
       ensureTimetableRosterDefaults(remote);
+      ensureMasterDirectoryDefaults(remote);
       ensureCurriculumReportDefaults(remote);
       ensureHealthMilkDefaults(remote);
       ensureSavingsDefaults(remote);
@@ -873,6 +875,7 @@ export function getDb(): PlatformDatabase {
     ensureLycheeDefaults(cachedDb);
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
+    ensureMasterDirectoryDefaults(cachedDb);
     ensureCurriculumReportDefaults(cachedDb);
     ensureHealthMilkDefaults(cachedDb);
     ensureSavingsDefaults(cachedDb);
@@ -888,6 +891,7 @@ export function getDb(): PlatformDatabase {
     ensureLycheeDefaults(cachedDb);
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
+    ensureMasterDirectoryDefaults(cachedDb);
     ensureCurriculumReportDefaults(cachedDb);
     ensureHealthMilkDefaults(cachedDb);
     ensureSavingsDefaults(cachedDb);
@@ -904,6 +908,7 @@ export function getDb(): PlatformDatabase {
     ensureLycheeDefaults(cachedDb);
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
+    ensureMasterDirectoryDefaults(cachedDb);
     ensureCurriculumReportDefaults(cachedDb);
     ensureHealthMilkDefaults(cachedDb);
     ensureSavingsDefaults(cachedDb);
@@ -917,6 +922,7 @@ export function getDb(): PlatformDatabase {
     ensureLycheeDefaults(cachedDb);
     ensurePp5Defaults(cachedDb);
     ensureTimetableRosterDefaults(cachedDb);
+    ensureMasterDirectoryDefaults(cachedDb);
     ensureCurriculumReportDefaults(cachedDb);
     ensureHealthMilkDefaults(cachedDb);
     ensureSavingsDefaults(cachedDb);
