@@ -29,6 +29,7 @@ import {
   Users,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
+import { useSiteSettings } from '../../context/SiteSettingsContext';
 import { formatThaiMonthKey } from './HomeroomSetupBar';
 import {
   ClassHomeroomAssignmentDto,
@@ -146,6 +147,7 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
   onOpenInfographicReport,
   onToast,
 }) => {
+  const { formatGrade } = useSiteSettings();
   const [dashTab, setDashTab] = useState<'overview' | 'leaderboards' | 'audit' | 'individual' | 'homerooms'>('overview');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [scope, setScope] = useState<'school' | 'division' | 'level' | 'class'>('school');
@@ -208,7 +210,7 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
     const maxTicks = 18;
     const timer = window.setInterval(() => {
       const rand = drawCandidates[Math.floor(Math.random() * drawCandidates.length)];
-      setSpinHighlightName(`${rand.full_name} (${rand.grade_level}/${rand.room_number})`);
+      setSpinHighlightName(`${rand.full_name} (${formatGrade(rand.grade_level, rand.room_number)})`);
       ticks += 1;
       if (ticks >= maxTicks) {
         window.clearInterval(timer);
@@ -313,7 +315,7 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
                   scope === 'class' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'
                 }`}
               >
-                เฉพาะห้อง {selectedGrade}/{selectedRoom}
+                เฉพาะชั้น {formatGrade(selectedGrade, selectedRoom)}
               </button>
             </div>
           )}
@@ -332,7 +334,7 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
                   key={`${c.grade_level}__${c.room_number}`}
                   value={`${c.grade_level}__${c.room_number}`}
                 >
-                  ชั้น {c.grade_level}/{c.room_number} ({c.student_count} คน)
+                  ชั้น {formatGrade(c.grade_level, c.room_number)} ({c.student_count} คน)
                 </option>
               ))}
             </select>
@@ -503,7 +505,7 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
                   <div className="my-2">
                     <div className="font-black text-sm leading-snug">{stu.full_name}</div>
                     <div className="text-[11px] font-bold opacity-85">
-                      ชั้น {stu.grade_level}/{stu.room_number} · ออม {stu.saving_days} วัน
+                      ชั้น {formatGrade(stu.grade_level, stu.room_number)} · ออม {stu.saving_days} วัน
                     </div>
                   </div>
                   <div className="pt-2 border-t border-black/10 flex items-baseline justify-between">
@@ -528,7 +530,7 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
                     <ArrowUpRight className="w-3.5 h-3.5" /> ยอดฝากสูงสุดในกลุ่ม
                   </div>
                   <div className="font-black text-slate-900 dark:text-white mt-0.5">
-                    {d.highestSaver.full_name} ({d.highestSaver.grade_level}/{d.highestSaver.room_number})
+                    {d.highestSaver.full_name} ({formatGrade(d.highestSaver.grade_level, d.highestSaver.room_number)})
                   </div>
                 </div>
                 <div className="text-right">
@@ -547,7 +549,7 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
                     <ArrowDownRight className="w-3.5 h-3.5" /> ยอดฝากต่ำสุด / กระตุ้นการออม
                   </div>
                   <div className="font-black text-slate-900 dark:text-white mt-0.5">
-                    {d.lowestSaver.full_name} ({d.lowestSaver.grade_level}/{d.lowestSaver.room_number})
+                    {d.lowestSaver.full_name} ({formatGrade(d.lowestSaver.grade_level, d.lowestSaver.room_number)})
                   </div>
                 </div>
                 <div className="text-right">
@@ -625,7 +627,7 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
                     🎉 {winner.full_name}
                   </div>
                   <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                    ชั้น {winner.grade_level}/{winner.room_number} · ออมเดือนนี้{' '}
+                    ชั้น {formatGrade(winner.grade_level, winner.room_number)} · ออมเดือนนี้{' '}
                     {winner.month_total.toLocaleString('th-TH')}฿ · รางวัล: {winner.prize}
                   </div>
                 </div>

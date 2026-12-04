@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Check, Edit3, GraduationCap, Sparkles } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import { useAuth } from '../../context/AuthContext';
+import { useSiteSettings } from '../../context/SiteSettingsContext';
 
 export const THAI_MONTHS = [
   { num: '01', label: 'มกราคม', short: 'ม.ค.' },
@@ -107,6 +108,7 @@ interface HomeroomSetupBarProps {
 
 export const HomeroomSetupBar: React.FC<HomeroomSetupBarProps> = ({ onApplied, onToast }) => {
   const { user, refreshMe } = useAuth();
+  const { showRoomNumber, formatGrade } = useSiteSettings();
   const [editing, setEditing] = useState(false);
   const [grade, setGrade] = useState(user?.homeroomGradeLevel || 'ม.1');
   const [room, setRoom] = useState(user?.homeroomRoomNumber || '1');
@@ -163,7 +165,7 @@ export const HomeroomSetupBar: React.FC<HomeroomSetupBarProps> = ({ onApplied, o
           ครูประจำชั้นที่รับผิดชอบ:
         </span>
         <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white font-black">
-          ชั้น {curGrade}/{curRoom}
+          ชั้น {formatGrade(curGrade, curRoom)}
         </span>
         <span className="px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200 font-bold">
           ช่วงชั้น: {LEVEL_GROUP_LABEL[curLevel] || curLevel}
@@ -200,12 +202,16 @@ export const HomeroomSetupBar: React.FC<HomeroomSetupBarProps> = ({ onApplied, o
               </option>
             ))}
           </select>
-          <span className="font-bold">ห้อง</span>
-          <input
-            value={room}
-            onChange={(e) => setRoom(e.target.value)}
-            className="w-12 rounded-lg border border-indigo-300 bg-white dark:bg-slate-900 px-2 py-1 text-center font-black"
-          />
+          {showRoomNumber && (
+            <>
+              <span className="font-bold">ห้อง</span>
+              <input
+                value={room}
+                onChange={(e) => setRoom(e.target.value)}
+                className="w-12 rounded-lg border border-indigo-300 bg-white dark:bg-slate-900 px-2 py-1 text-center font-black"
+              />
+            </>
+          )}
           <button
             type="button"
             disabled={saveHomeroomMutation.isPending}

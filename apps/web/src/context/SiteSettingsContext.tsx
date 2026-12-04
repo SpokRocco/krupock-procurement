@@ -15,6 +15,7 @@ const FALLBACK_SITE_SETTINGS: SiteSettingsDto = {
   tagline_th: 'นวัตกรรมการเรียนรู้สู่ความเป็นเลิศ · โรงเรียนขยายโอกาส (ป.1–ม.3)',
   organization_name_th: 'โรงเรียนบ้านหาดเค็ด สังกัด สพป.น่าน เขต 1',
   director_name_th: '',
+  show_room_number: false,
   logo_light_url: '',
   logo_dark_url: '',
   favicon_url: '',
@@ -77,8 +78,21 @@ const FALLBACK_SITE_SETTINGS: SiteSettingsDto = {
   updated_at: '',
 };
 
+export function formatGradeRoom(
+  grade: string,
+  room?: string | null,
+  showRoomNumber = false
+): string {
+  const g = String(grade || '').trim();
+  const r = String(room || '').trim();
+  if (showRoomNumber && r) return `${g}/${r}`;
+  return g;
+}
+
 interface SiteSettingsContextValue {
   siteSettings: SiteSettingsDto;
+  showRoomNumber: boolean;
+  formatGrade: (grade: string, room?: string | null) => string;
   publicMenus: MenuNodeDto[];
   contents: CmsPublicContentDto[];
   grouped: CmsPublicBootstrapDto['grouped'];
@@ -99,6 +113,9 @@ export const SiteSettingsProvider: React.FC<{ children: React.ReactNode }> = ({ 
   });
 
   const siteSettings = data?.siteSettings || FALLBACK_SITE_SETTINGS;
+  const showRoomNumber = Boolean(siteSettings.show_room_number ?? false);
+  const formatGrade = (grade: string, room?: string | null) =>
+    formatGradeRoom(grade, room, showRoomNumber);
   const publicMenus = data?.publicMenus || [];
   const contents = data?.contents || [];
   const grouped = data?.grouped || {
@@ -150,6 +167,8 @@ export const SiteSettingsProvider: React.FC<{ children: React.ReactNode }> = ({ 
     <SiteSettingsContext.Provider
       value={{
         siteSettings,
+        showRoomNumber,
+        formatGrade,
         publicMenus,
         contents,
         grouped,

@@ -27,6 +27,7 @@ import {
   YAxis,
 } from 'recharts';
 import { apiRequest } from '../../lib/apiClient';
+import { useSiteSettings } from '../../context/SiteSettingsContext';
 
 export interface HomeroomTeacherDto {
   id: string;
@@ -188,6 +189,7 @@ export const LevelGroupLeaderboardsView: React.FC<{
   leaderboards: LevelGroupLeaderboardDto[];
   onInspectStudent: (studentId: string) => void;
 }> = ({ leaderboards, onInspectStudent }) => {
+  const { formatGrade } = useSiteSettings();
   return (
     <div className="space-y-4">
       <div className="rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 text-white p-4 shadow-md flex flex-wrap items-center justify-between gap-2">
@@ -244,7 +246,7 @@ export const LevelGroupLeaderboardsView: React.FC<{
                             {stu.full_name}
                           </div>
                           <div className="text-[10px] text-slate-500">
-                            ชั้น {stu.grade_level}/{stu.room_number} · ฝาก {stu.saving_days} วันในเดือนนี้
+                            ชั้น {formatGrade(stu.grade_level, stu.room_number)} · ฝาก {stu.saving_days} วันในเดือนนี้
                           </div>
                         </div>
                       </div>
@@ -282,6 +284,7 @@ export const FinancialAuditView: React.FC<{
   scopeTitle: string;
   onInspectStudent: (studentId: string) => void;
 }> = ({ audit, scopeTitle, onInspectStudent }) => {
+  const { formatGrade } = useSiteSettings();
   const [filterFlag, setFilterFlag] = useState<string>('ALL');
 
   const filtered = useMemo(() => {
@@ -407,7 +410,7 @@ export const FinancialAuditView: React.FC<{
                       {item.full_name}
                     </span>
                     <span className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900 text-[10.5px] font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                      ชั้น {item.grade_level}/{item.room_number} · เลขที่ {item.student_number}
+                      ชั้น {formatGrade(item.grade_level, item.room_number)} · เลขที่ {item.student_number}
                     </span>
                     <span className="font-mono text-[10.5px] font-bold text-slate-500">
                       Z={item.zScore}
@@ -444,6 +447,7 @@ export const IndividualStudentAnalysisView: React.FC<{
   selectedStudentId: string;
   onSelectStudent: (id: string) => void;
 }> = ({ profiles, selectedStudentId, onSelectStudent }) => {
+  const { formatGrade } = useSiteSettings();
   const [search, setSearch] = useState('');
   const [periodTab, setPeriodTab] = useState<'daily' | 'weekly' | 'monthly'>('daily');
 
@@ -505,7 +509,7 @@ export const IndividualStudentAnalysisView: React.FC<{
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <span className="text-[10px] text-slate-500 font-bold">
-                      {p.grade_level}/{p.room_number}
+                      {formatGrade(p.grade_level, p.room_number)}
                     </span>
                     <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${pSt.badge}`}>
                       {p.auditBadge}
@@ -533,7 +537,7 @@ export const IndividualStudentAnalysisView: React.FC<{
                 {active.full_name}
               </h3>
               <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                ชั้น {active.grade_level}/{active.room_number} · เลขที่ {active.student_number} · รหัส {active.student_code} · {active.level_group_label}
+                ชั้น {formatGrade(active.grade_level, active.room_number)} · เลขที่ {active.student_number} · รหัส {active.student_code} · {active.level_group_label}
               </p>
             </div>
             <div className="text-right">
@@ -678,6 +682,7 @@ export const MultiHomeroomTeachersPanel: React.FC<{
   onSaved?: (msg: string) => void;
 }> = ({ assignments, isSuperAdmin, onSaved }) => {
   const qc = useQueryClient();
+  const { formatGrade } = useSiteSettings();
   const [selectedKey, setSelectedKey] = useState(
     assignments[0] ? `${assignments[0].grade_level}__${assignments[0].room_number}` : 'ป.4__1'
   );
@@ -714,7 +719,7 @@ export const MultiHomeroomTeachersPanel: React.FC<{
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['school-savings-dashboard'] });
       await qc.invalidateQueries({ queryKey: ['school-savings-monthly'] });
-      onSaved?.(`บันทึกรายชื่อครูประจำชั้น ${current.grade_level}/${current.room_number} เรียบร้อย (ซิงค์เข้าแบบฟอร์ม A4 แล้ว)`);
+      onSaved?.(`บันทึกรายชื่อครูประจำชั้น ${formatGrade(current.grade_level, current.room_number)} เรียบร้อย (ซิงค์เข้าแบบฟอร์ม A4 แล้ว)`);
     },
   });
 
@@ -739,7 +744,7 @@ export const MultiHomeroomTeachersPanel: React.FC<{
         >
           {assignments.map((a) => (
             <option key={`${a.grade_level}__${a.room_number}`} value={`${a.grade_level}__${a.room_number}`}>
-              ชั้น {a.grade_level}/{a.room_number} ({a.teachers.filter((t) => t.fullName.trim()).length} ท่าน)
+              ชั้น {formatGrade(a.grade_level, a.room_number)} ({a.teachers.filter((t) => t.fullName.trim()).length} ท่าน)
             </option>
           ))}
         </select>
@@ -812,7 +817,7 @@ export const MultiHomeroomTeachersPanel: React.FC<{
           onClick={() => saveMutation.mutate()}
           className="px-5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
         >
-          <Save className="w-3.5 h-3.5" /> บันทึกครูประจำชั้น {current.grade_level}/{current.room_number}
+          <Save className="w-3.5 h-3.5" /> บันทึกครูประจำชั้น {formatGrade(current.grade_level, current.room_number)}
         </button>
       </div>
 
@@ -828,7 +833,7 @@ export const MultiHomeroomTeachersPanel: React.FC<{
               className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-left hover:border-emerald-400 transition cursor-pointer"
             >
               <div className="font-black text-xs text-slate-900 dark:text-white flex items-center gap-1">
-                <Users className="w-3 h-3 text-emerald-600" /> ชั้น {a.grade_level}/{a.room_number}
+                <Users className="w-3 h-3 text-emerald-600" /> ชั้น {formatGrade(a.grade_level, a.room_number)}
               </div>
               <div className="text-[10px] text-slate-500 mt-0.5 truncate">
                 {named.length > 0 ? named.map((t) => t.fullName).join(', ') : '(ยังไม่ระบุชื่อ — พิมพ์เส้นประ)'}

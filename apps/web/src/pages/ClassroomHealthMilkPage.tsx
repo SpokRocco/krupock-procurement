@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import { HomeroomSetupBar, ThaiMonthYearPicker } from '../components/classroom/HomeroomSetupBar';
 import { HealthMilkInfographicModal } from '../components/classroom/HealthMilkInfographicModal';
 
@@ -195,6 +196,7 @@ function hfaBadgeClass(status: string | null): string {
 export const ClassroomHealthMilkPage: React.FC = () => {
   const qc = useQueryClient();
   const { user } = useAuth();
+  const { formatGrade } = useSiteSettings();
   const [activeTab, setActiveTab] = useState<'spider' | 'milk' | 'growth'>('spider');
   const [toast, setToast] = useState('');
 
@@ -327,7 +329,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['school-health-milk'] });
       await qc.invalidateQueries({ queryKey: ['school-health-dashboard'] });
-      showToast(`บันทึกการดื่มนมรายวัน ชั้น ${gradeLevel}/${roomNumber} วันที่ ${milkDate} เรียบร้อย!`);
+      showToast(`บันทึกการดื่มนมรายวัน ชั้น ${formatGrade(gradeLevel, roomNumber)} วันที่ ${milkDate} เรียบร้อย!`);
     },
     onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกการดื่มนมไม่สำเร็จ'),
   });
@@ -356,7 +358,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
       await qc.invalidateQueries({ queryKey: ['school-health-growth'] });
       await qc.invalidateQueries({ queryKey: ['school-health-dashboard'] });
       showToast(
-        `บันทึกน้ำหนัก-ส่วนสูงรายเดือน (${monthKey}) ชั้น ${gradeLevel}/${roomNumber} สำเร็จ ${res.savedCount} คน!`
+        `บันทึกน้ำหนัก-ส่วนสูงรายเดือน (${monthKey}) ชั้น ${formatGrade(gradeLevel, roomNumber)} สำเร็จ ${res.savedCount} คน!`
       );
     },
     onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกน้ำหนัก-ส่วนสูงไม่สำเร็จ'),
@@ -574,7 +576,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
                       key={`${c.grade_level}__${c.room_number}`}
                       value={`${c.grade_level}__${c.room_number}`}
                     >
-                      ชั้น {c.grade_level}/{c.room_number} ({c.student_count} คน)
+                      ชั้น {formatGrade(c.grade_level, c.room_number)} ({c.student_count} คน)
                     </option>
                   ))}
                 </select>
@@ -795,7 +797,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
                     className="hover:bg-indigo-50/50 dark:hover:bg-slate-800/60 cursor-pointer transition"
                   >
                     <td className="py-2.5 px-2 font-black text-indigo-700 dark:text-indigo-300">
-                      ชั้น {g.grade_level}/{g.room_number}
+                      ชั้น {formatGrade(g.grade_level, g.room_number)}
                     </td>
                     <td className="py-2.5 px-2 text-center font-bold">{g.student_count} คน</td>
                     <td className="py-2.5 px-2 text-center font-bold">{g.measured_count} คน</td>
@@ -846,7 +848,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
                         {w.full_name}
                       </td>
                       <td className="py-2 px-2 text-center font-bold">
-                        {w.grade_level}/{w.room_number}
+                        {formatGrade(w.grade_level, w.room_number)}
                       </td>
                       <td className="py-2 px-2 text-center font-mono">
                         {w.weight_kg} กก. / {w.height_cm} ซม.
@@ -910,7 +912,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
                     key={`${c.grade_level}__${c.room_number}`}
                     value={`${c.grade_level}__${c.room_number}`}
                   >
-                    ชั้น {c.grade_level}/{c.room_number} ({c.student_count} คน)
+                    ชั้น {formatGrade(c.grade_level, c.room_number)} ({c.student_count} คน)
                   </option>
                 ))}
               </select>
@@ -1006,7 +1008,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
                     <div>
                       <div className="font-black text-slate-900 dark:text-white">{stu.full_name}</div>
                       <div className="text-[10.5px] text-slate-500">
-                        รหัส {stu.student_code || '-'} · ชั้น {gradeLevel}/{roomNumber}
+                        รหัส {stu.student_code || '-'} · ชั้น {formatGrade(gradeLevel, roomNumber)}
                       </div>
                     </div>
                   </div>
@@ -1059,7 +1061,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
                     key={`${c.grade_level}__${c.room_number}`}
                     value={`${c.grade_level}__${c.room_number}`}
                   >
-                    ชั้น {c.grade_level}/{c.room_number} ({c.student_count} คน)
+                    ชั้น {formatGrade(c.grade_level, c.room_number)} ({c.student_count} คน)
                   </option>
                 ))}
               </select>

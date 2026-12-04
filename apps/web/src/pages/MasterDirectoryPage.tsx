@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 
 interface MasterStudentDto {
   id: string;
@@ -154,6 +155,7 @@ const DEFAULT_GRADES = ['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', '�
 export const MasterDirectoryPage: React.FC = () => {
   const qc = useQueryClient();
   const { user, effectiveRole, setPreviewRole } = useAuth();
+  const { showRoomNumber, refreshSiteSettings } = useSiteSettings();
   const [subTab, setSubTab] = useState<'students' | 'teachers' | 'promotion' | 'templates'>('students');
   const [selectedTerm, setSelectedTerm] = useState<string>('');
   const [gradeFilter, setGradeFilter] = useState<string>('ALL');
@@ -238,6 +240,23 @@ export const MasterDirectoryPage: React.FC = () => {
     await qc.invalidateQueries({ queryKey: ['school-savings-monthly'] });
     await qc.invalidateQueries({ queryKey: ['school-savings-dashboard'] });
   };
+
+  const toggleRoomDisplayMutation = useMutation({
+    mutationFn: (nextVal: boolean) =>
+      apiRequest('/cms/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ show_room_number: nextVal }),
+      }),
+    onSuccess: async (_r, nextVal) => {
+      await refreshSiteSettings();
+      showToast(
+        nextVal
+          ? 'เปิดแสดงเลขห้อง (/1, /2) ทั้งระบบแล้ว (สำหรับโรงเรียนที่มีหลายห้อง)'
+          : 'ซ่อนเลขห้อง (/1) ทั้งระบบแล้ว — แสดงเฉพาะระดับชั้น เช่น อ.3, ป.4, ม.3'
+      );
+    },
+    onError: (e) => showToast(e instanceof Error ? e.message : 'เปลี่ยนการตั้งค่าไม่สำเร็จ'),
+  });
 
   const saveTeacherMutation = useMutation({
     mutationFn: () =>
@@ -596,6 +615,25 @@ export const MasterDirectoryPage: React.FC = () => {
                 ? 'สถานะ: เห็นและแก้ไขได้ครบ 10 ชั้น (อ.3–ม.3)'
                 : `สถานะ: จำกัดเฉพาะ ${d?.accessScope.homeroomLevelLabel || 'ช่วงชั้นของฉัน'} (${(d?.accessScope.allowedGrades || []).join(', ')})`}
             </div>
+            {isRealSuperAdmin && (
+              <button
+                type="button"
+                disabled={toggleRoomDisplayMutation.isPending}
+                onClick={() => toggleRoomDisplayMutation.mutate(!showRoomNumber)}
+                className="w-full mt-1 pt-1.5 border-t border-white/15 flex items-center justify-between gap-2 text-[10.5px] font-bold text-white/95 hover:text-amber-200 cursor-pointer"
+              >
+                <span>แสดงเลขทับ/ห้อง (เช่น ป.4/1)</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[9.5px] font-black ${
+                    showRoomNumber
+                      ? 'bg-emerald-400 text-slate-950'
+                      : 'bg-white/20 text-white'
+                  }`}
+                >
+                  {showRoomNumber ? 'เปิดอยู่' : 'ซ่อนอยู่ (ห้องเดียว)'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 

@@ -363,6 +363,7 @@ export const UpdateSiteSettingsSchema = z.object({
   tagline_th: z.string().max(255).optional(),
   organization_name_th: z.string().max(200).optional(),
   director_name_th: z.string().max(150).optional(),
+  show_room_number: z.boolean().optional(),
   logo_light_url: z.string().max(2_000_000).nullable().optional(),
   logo_dark_url: z.string().max(2_000_000).nullable().optional(),
   favicon_url: z.string().max(2_000_000).nullable().optional(),

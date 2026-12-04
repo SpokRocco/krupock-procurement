@@ -450,7 +450,9 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
     scopedStudents = allAllowedStudents.filter(
       (s) => s.grade_level === gradeLevel && s.room_number === roomNumber
     );
-    scopeTitle = `ระดับชั้น ${gradeLevel}/${roomNumber}`;
+    scopeTitle = db.siteSettings?.show_room_number
+      ? `ระดับชั้น ${gradeLevel}/${roomNumber}`
+      : `ระดับชั้น ${gradeLevel}`;
   } else if (scope === 'level') {
     scopedStudents = allAllowedStudents.filter(
       (s) => gradeToLevelGroupKey(s.grade_level) === levelGroup

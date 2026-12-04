@@ -13,6 +13,7 @@ export function createDefaultSiteSettings(existingDirectorName = ''): SiteSettin
     tagline_th: 'นวัตกรรมการเรียนรู้สู่ความเป็นเลิศ · โรงเรียนขยายโอกาส (ป.1–ม.3)',
     organization_name_th: 'โรงเรียนบ้านหาดเค็ด สังกัด สพป.น่าน เขต 1',
     director_name_th: existingDirectorName,
+    show_room_number: false,
     logo_light_url: '',
     logo_dark_url: '',
     favicon_url: '',

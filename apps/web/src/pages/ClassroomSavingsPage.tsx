@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import {
   formatThaiMonthKey,
   HomeroomSetupBar,
@@ -55,6 +56,7 @@ interface SavingsMonthlyResponse {
 export const ClassroomSavingsPage: React.FC = () => {
   const qc = useQueryClient();
   const { user } = useAuth();
+  const { showRoomNumber, formatGrade } = useSiteSettings();
 
   const [selectedClassKey, setSelectedClassKey] = useState(
     `${user?.homeroomGradeLevel || 'ม.1'}__${user?.homeroomRoomNumber || '1'}`
@@ -268,7 +270,7 @@ export const ClassroomSavingsPage: React.FC = () => {
                   key={`${c.grade_level}__${c.room_number}`}
                   value={`${c.grade_level}__${c.room_number}`}
                 >
-                  ชั้น {c.grade_level}/{c.room_number} ({c.student_count} คน)
+                  ชั้น {formatGrade(c.grade_level, c.room_number)} ({c.student_count} คน)
                 </option>
               ))}
             </select>
@@ -299,7 +301,7 @@ export const ClassroomSavingsPage: React.FC = () => {
       {/* 4 Colorful KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white p-4 shadow-sm">
-          <div className="text-[11px] font-bold opacity-90">ยอดออมเดือนนี้ (ชั้น {gradeLevel}/{roomNumber})</div>
+          <div className="text-[11px] font-bold opacity-90">ยอดออมเดือนนี้ (ชั้น {formatGrade(gradeLevel, roomNumber)})</div>
           <div className="text-2xl font-black mt-1">
             {(data?.summary.classMonthTotal ?? 0).toLocaleString('th-TH')} ฿
           </div>
@@ -307,7 +309,7 @@ export const ClassroomSavingsPage: React.FC = () => {
         </div>
 
         <div className="rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white p-4 shadow-sm">
-          <div className="text-[11px] font-bold opacity-90">ยอดสะสมสุทธิ (ชั้น {gradeLevel}/{roomNumber})</div>
+          <div className="text-[11px] font-bold opacity-90">ยอดสะสมสุทธิ (ชั้น {formatGrade(gradeLevel, roomNumber)})</div>
           <div className="text-2xl font-black mt-1">
             {(data?.summary.classCumulativeTotal ?? 0).toLocaleString('th-TH')} ฿
           </div>
@@ -593,7 +595,7 @@ export const ClassroomSavingsPage: React.FC = () => {
         onClose={() => setPdfModalOpen(false)}
         monthKey={monthKey}
         gradeLevel={gradeLevel}
-        roomNumber={roomNumber}
+        roomNumber={showRoomNumber ? roomNumber : ''}
         teacherName={
           (data?.homeroomTeachers || [])
             .map((t) => t.fullName.trim())

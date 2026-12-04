@@ -172,6 +172,7 @@ export const CmsSettingsPage: React.FC<{ onNavigate?: (route: string) => void }>
           tagline_th: draft.tagline_th,
           organization_name_th: draft.organization_name_th,
           director_name_th: draft.director_name_th,
+          show_room_number: Boolean(draft.show_room_number ?? false),
           logo_light_url: draft.logo_light_url,
           logo_dark_url: draft.logo_dark_url,
           favicon_url: draft.favicon_url,
@@ -417,6 +418,23 @@ export const CmsSettingsPage: React.FC<{ onNavigate?: (route: string) => void }>
                   onChange={(e) => setDraft({ ...draft, director_name_th: e.target.value })}
                   placeholder="เว้นว่างไว้เพื่อกรอกภายหลังได้"
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5"
+                />
+              </label>
+
+              <label className="sm:col-span-2 flex items-center justify-between gap-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 px-4 py-3 cursor-pointer">
+                <div>
+                  <div className="font-black text-indigo-900 dark:text-indigo-200">
+                    แสดงเลขทับ / ห้องเรียน (เช่น ป.4/1, ม.3/2)
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                    ปิดไว้สำหรับโรงเรียนที่มีระดับชั้นละ 1 ห้อง (แสดงแค่ อ.3, ป.1, ป.4, ม.3) · เปิดได้เมื่อเผยแพร่ให้โรงเรียนที่มีหลายห้อง
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft.show_room_number ?? false)}
+                  onChange={(e) => setDraft({ ...draft, show_room_number: e.target.checked })}
+                  className="w-5 h-5 accent-indigo-600 shrink-0"
                 />
               </label>
             </div>

@@ -62,7 +62,12 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   onNavigate,
 }) => {
   const qc = useQueryClient();
-  const { siteSettings } = useSiteSettings();
+  const { siteSettings, showRoomNumber, formatGrade } = useSiteSettings();
+
+  // Master student roster picker state (by level group or single grade)
+  const [rosterScopePicker, setRosterScopePicker] = useState<string>('GRADE:ม.1');
+  const [selectedRosterIds, setSelectedRosterIds] = useState<string[]>([]);
+  const [singleStudentPickId, setSingleStudentPickId] = useState<string>('');
 
   // Hub filters
   const [searchQ, setSearchQ] = useState('');
@@ -141,6 +146,69 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
       ),
   });
 
+  const masterRosterQuery = useQuery({
+    queryKey: ['master-directory-overview-for-pp5'],
+    queryFn: () =>
+      apiRequest<{
+        ok: boolean;
+        grades: string[];
+        students: Array<{
+          id: string;
+          student_code: string;
+          full_name: string;
+          grade_level: string;
+          room_number: string;
+          student_number: number;
+          status: string;
+        }>;
+      }>('/master-directory/overview'),
+  });
+
+  const masterStudentsActive = useMemo(
+    () => (masterRosterQuery.data?.students || []).filter((s) => s.status === 'ACTIVE'),
+    [masterRosterQuery.data?.students]
+  );
+
+  const pp5LevelGroups = useMemo(
+    () => [
+      { key: 'EARLY_CHILDHOOD', label: 'ช่วงชั้นปฐมวัย (อ.3)', grades: ['อ.3'] },
+      { key: 'LOWER_PRIMARY', label: 'ช่วงชั้นประถมศึกษาตอนต้น (ป.1–ป.3)', grades: ['ป.1', 'ป.2', 'ป.3'] },
+      { key: 'UPPER_PRIMARY', label: 'ช่วงชั้นประถมศึกษาตอนปลาย (ป.4–ป.6)', grades: ['ป.4', 'ป.5', 'ป.6'] },
+      { key: 'LOWER_SECONDARY', label: 'ช่วงชั้นมัธยมศึกษาตอนต้น (ม.1–ม.3)', grades: ['ม.1', 'ม.2', 'ม.3'] },
+    ],
+    []
+  );
+
+  const gradeCountMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const s of masterStudentsActive) {
+      map[s.grade_level] = (map[s.grade_level] || 0) + 1;
+    }
+    return map;
+  }, [masterStudentsActive]);
+
+  // Keep picker defaulted to the currently open document's grade
+  useEffect(() => {
+    if (editingDoc?.grade_level) {
+      setRosterScopePicker(`GRADE:${editingDoc.grade_level}`);
+    }
+  }, [editingDoc?.id, editingDoc?.grade_level]);
+
+  const pickerMatchedStudents = useMemo(() => {
+    if (rosterScopePicker === 'ALL') return masterStudentsActive;
+    if (rosterScopePicker.startsWith('LEVEL:')) {
+      const lk = rosterScopePicker.replace('LEVEL:', '');
+      const grp = pp5LevelGroups.find((g) => g.key === lk);
+      return grp ? masterStudentsActive.filter((s) => grp.grades.includes(s.grade_level)) : [];
+    }
+    const g = rosterScopePicker.replace('GRADE:', '');
+    return masterStudentsActive.filter((s) => s.grade_level === g);
+  }, [rosterScopePicker, masterStudentsActive, pp5LevelGroups]);
+
+  useEffect(() => {
+    setSelectedRosterIds(pickerMatchedStudents.map((s) => s.id));
+  }, [pickerMatchedStudents]);
+
   const wizardGradeCurriculum = useMemo(
     () =>
       (curriculumQuery.data?.items || []).filter(
@@ -156,7 +224,7 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         method: 'POST',
         body: JSON.stringify({
           doc_type: wizardForm.grade_level.startsWith('อ.') ? 'OB1_DEV' : 'PP5_SUBJECT',
-          title_th: `ปพ.5 ${wizardForm.subject_name} ${wizardForm.grade_level}/${wizardForm.room_number} ภาค ${wizardForm.semester}/${wizardForm.academic_year}`,
+          title_th: `ปพ.5 ${wizardForm.subject_name} ${formatGrade(wizardForm.grade_level, wizardForm.room_number)} ภาค ${wizardForm.semester}/${wizardForm.academic_year}`,
           school_name: 'โรงเรียนบ้านหาดเค็ด',
           affiliation: 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1',
           academic_year: wizardForm.academic_year,
@@ -396,7 +464,14 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   });
 
   const syncMasterRosterMutation = useMutation({
-    mutationFn: (payload: { docId: string; grade: string; room: string; mode: 'merge' | 'replace' }) =>
+    mutationFn: (payload: {
+      docId: string;
+      grade?: string;
+      room?: string;
+      levelGroup?: string;
+      studentIds?: string[];
+      mode: 'merge' | 'replace';
+    }) =>
       apiRequest<{ ok: boolean; item: AcademicDocumentDto; addedCount: number; totalStudents: number }>(
         `/academic-docs/${payload.docId}/sync-roster`,
         {
@@ -404,6 +479,8 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
           body: JSON.stringify({
             grade_level: payload.grade,
             room_number: payload.room,
+            level_group: payload.levelGroup,
+            student_ids: payload.studentIds,
             mode: payload.mode,
           }),
         }
@@ -644,20 +721,31 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
             </label>
 
             <label className="space-y-1">
-              <span className="font-bold">ระดับชั้น / ห้อง</span>
+              <span className="font-bold">{showRoomNumber ? 'ระดับชั้น / ห้อง' : 'ระดับชั้น (ดึงจากฐานข้อมูล)'}</span>
               <div className="flex gap-1.5">
-                <input
+                <select
                   value={editingDoc.grade_level}
                   onChange={(e) => setEditingDoc({ ...editingDoc, grade_level: e.target.value })}
-                  placeholder="ม.1"
-                  className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
-                />
-                <input
-                  value={editingDoc.room_number}
-                  onChange={(e) => setEditingDoc({ ...editingDoc, room_number: e.target.value })}
-                  placeholder="1"
-                  className="w-1/2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
-                />
+                  className={`${showRoomNumber ? 'w-2/3' : 'w-full'} rounded-xl border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 font-bold`}
+                >
+                  {pp5LevelGroups.map((grp) => (
+                    <optgroup key={grp.key} label={grp.label}>
+                      {grp.grades.map((g) => (
+                        <option key={g} value={g}>
+                          ชั้น {g} ({gradeCountMap[g] ?? 0} คน)
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                {showRoomNumber && (
+                  <input
+                    value={editingDoc.room_number}
+                    onChange={(e) => setEditingDoc({ ...editingDoc, room_number: e.target.value })}
+                    placeholder="1"
+                    className="w-1/3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-center"
+                  />
+                )}
               </div>
             </label>
             <label className="space-y-1">
@@ -1153,7 +1241,7 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                   syncMasterRosterMutation.mutate({
                     docId: editingDoc.id,
                     grade: editingDoc.grade_level,
-                    room: editingDoc.room_number,
+                    room: showRoomNumber ? editingDoc.room_number : '',
                     mode: 'merge',
                   })
                 }
@@ -1161,7 +1249,7 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               >
                 <Database className="w-4 h-4" />
                 <span>
-                  ดึงจากฐานข้อมูลโรงเรียน ({editingDoc.grade_level}/{editingDoc.room_number})
+                  ดึงจากฐานข้อมูลโรงเรียน ({formatGrade(editingDoc.grade_level, editingDoc.room_number)})
                 </span>
               </button>
               <button
@@ -1171,6 +1259,164 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               >
                 <Copy className="w-3.5 h-3.5 text-indigo-600" /> ดึงรายชื่อจากเอกสารเดิม
               </button>
+            </div>
+          </div>
+
+          {/* Live Database Dropdown & Level-Group Student Picker (ดึงรายชื่อจากฐานข้อมูลกลาง 74 คนเป็นช่วงชั้น) */}
+          <div className="rounded-2xl border-2 border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/20 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-black text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                <Database className="w-4 h-4 text-emerald-600" />
+                เลือกเพิ่มรายชื่อนักเรียนจากฐานข้อมูลกลาง (แบ่งตามช่วงชั้น · {masterStudentsActive.length} คน)
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <select
+                  aria-label="เลือกช่วงชั้นหรือระดับชั้นจากฐานข้อมูล"
+                  value={rosterScopePicker}
+                  onChange={(e) => setRosterScopePicker(e.target.value)}
+                  className="rounded-xl border border-emerald-300 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-black text-slate-900 dark:text-white"
+                >
+                  <optgroup label="★ ดึงทั้งช่วงชั้น (Level Groups)">
+                    {pp5LevelGroups.map((grp) => {
+                      const cnt = masterStudentsActive.filter((s) =>
+                        grp.grades.includes(s.grade_level)
+                      ).length;
+                      return (
+                        <option key={`LEVEL:${grp.key}`} value={`LEVEL:${grp.key}`}>
+                          ทั้ง{grp.label} ({cnt} คน)
+                        </option>
+                      );
+                    })}
+                    <option value="ALL">ทุกชั้นทั้งโรงเรียน อ.3–ม.3 ({masterStudentsActive.length} คน)</option>
+                  </optgroup>
+                  {pp5LevelGroups.map((grp) => (
+                    <optgroup key={grp.key} label={grp.label}>
+                      {grp.grades.map((g) => (
+                        <option key={`GRADE:${g}`} value={`GRADE:${g}`}>
+                          เฉพาะชั้น {g} ({gradeCountMap[g] ?? 0} คน)
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={selectedRosterIds.length === 0 || syncMasterRosterMutation.isPending}
+                  onClick={() =>
+                    syncMasterRosterMutation.mutate({
+                      docId: editingDoc.id,
+                      studentIds: selectedRosterIds,
+                      mode: 'merge',
+                    })
+                  }
+                  className="px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                >
+                  + ดึงที่เลือก ({selectedRosterIds.length} คน)
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedRosterIds.length === 0 || syncMasterRosterMutation.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `แทนที่รายชื่อทั้งหมดในเล่มนี้ด้วยนักเรียนที่เลือก ${selectedRosterIds.length} คนใช่หรือไม่?`
+                      )
+                    ) {
+                      syncMasterRosterMutation.mutate({
+                        docId: editingDoc.id,
+                        studentIds: selectedRosterIds,
+                        mode: 'replace',
+                      });
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-full border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-black cursor-pointer disabled:opacity-50"
+                >
+                  แทนที่ทั้งเล่ม
+                </button>
+              </div>
+            </div>
+
+            {/* Single-student quick dropdown + live preview pills grouped by grade */}
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <select
+                value={singleStudentPickId}
+                onChange={(e) => setSingleStudentPickId(e.target.value)}
+                className="flex-1 min-w-[220px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 font-bold"
+              >
+                <option value="">-- หรือเลือกเพิ่มนักเรียนทีละคนจากดรอปดาวน์ --</option>
+                {pp5LevelGroups.map((grp) => (
+                  <optgroup key={grp.key} label={grp.label}>
+                    {masterStudentsActive
+                      .filter((s) => grp.grades.includes(s.grade_level))
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          [{s.grade_level}] เลขที่ {s.student_number} · {s.student_code} {s.full_name}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!singleStudentPickId || syncMasterRosterMutation.isPending}
+                onClick={() => {
+                  syncMasterRosterMutation.mutate({
+                    docId: editingDoc.id,
+                    studentIds: [singleStudentPickId],
+                    mode: 'merge',
+                  });
+                  setSingleStudentPickId('');
+                }}
+                className="px-3 py-1 rounded-full bg-indigo-600 text-white font-black cursor-pointer disabled:opacity-40"
+              >
+                + เพิ่มคนนี้
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedRosterIds(
+                    selectedRosterIds.length === pickerMatchedStudents.length
+                      ? []
+                      : pickerMatchedStudents.map((s) => s.id)
+                  )
+                }
+                className="px-2.5 py-1 rounded-full bg-white dark:bg-slate-800 border border-emerald-300 font-bold text-emerald-800 cursor-pointer"
+              >
+                {selectedRosterIds.length === pickerMatchedStudents.length
+                  ? 'ยกเลิกเลือกทั้งหมด'
+                  : 'เลือกทั้งหมด'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-0.5">
+              {pickerMatchedStudents.map((s) => {
+                const checked = selectedRosterIds.includes(s.id);
+                return (
+                  <label
+                    key={s.id}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer transition ${
+                      checked
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setSelectedRosterIds(
+                          e.target.checked
+                            ? [...selectedRosterIds, s.id]
+                            : selectedRosterIds.filter((x) => x !== s.id)
+                        )
+                      }
+                      className="hidden"
+                    />
+                    <span className="opacity-80">[{s.grade_level}]</span>
+                    <span>{s.full_name}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
 
@@ -1711,9 +1957,9 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className={`grid ${showRoomNumber ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5`}>
               <label className="space-y-1">
-                <span className="font-bold">ระดับชั้น</span>
+                <span className="font-bold">ระดับชั้น (แยกช่วงชั้นจากฐานข้อมูล)</span>
                 <select
                   value={wizardForm.grade_level}
                   onChange={(e) =>
@@ -1721,25 +1967,29 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                   }
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
                 >
-                  {['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'].map(
-                    (g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    )
-                  )}
+                  {pp5LevelGroups.map((grp) => (
+                    <optgroup key={grp.key} label={grp.label}>
+                      {grp.grades.map((g) => (
+                        <option key={g} value={g}>
+                          ชั้น {g} ({gradeCountMap[g] ?? 0} คน)
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
                 </select>
               </label>
-              <label className="space-y-1">
-                <span className="font-bold">ห้อง</span>
-                <input
-                  value={wizardForm.room_number}
-                  onChange={(e) =>
-                    setWizardForm({ ...wizardForm, room_number: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
-                />
-              </label>
+              {showRoomNumber && (
+                <label className="space-y-1">
+                  <span className="font-bold">ห้อง</span>
+                  <input
+                    value={wizardForm.room_number}
+                    onChange={(e) =>
+                      setWizardForm({ ...wizardForm, room_number: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
+                  />
+                </label>
+              )}
               <label className="space-y-1">
                 <span className="font-bold">ภาค / ปีการศึกษา</span>
                 <div className="flex gap-1">
@@ -1850,7 +2100,7 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                 }
               />
               <span className="font-bold text-emerald-900 dark:text-emerald-200">
-                ดึงรายชื่อนักเรียนชั้น {wizardForm.grade_level}/{wizardForm.room_number} จากฐานข้อมูลโรงเรียนเข้าเล่มทันที
+                ดึงรายชื่อนักเรียนชั้น {formatGrade(wizardForm.grade_level, wizardForm.room_number)} จากฐานข้อมูลโรงเรียนเข้าเล่มทันที ({gradeCountMap[wizardForm.grade_level] ?? 0} คน)
               </span>
             </label>
 
@@ -2196,9 +2446,9 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className={`grid ${showRoomNumber ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5`}>
               <label className="space-y-1">
-                <span className="font-bold">ระดับชั้น</span>
+                <span className="font-bold">ระดับชั้น (แยกช่วงชั้นจากฐานข้อมูล)</span>
                 <select
                   value={wizardForm.grade_level}
                   onChange={(e) =>
@@ -2206,25 +2456,29 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                   }
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
                 >
-                  {['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'].map(
-                    (g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    )
-                  )}
+                  {pp5LevelGroups.map((grp) => (
+                    <optgroup key={grp.key} label={grp.label}>
+                      {grp.grades.map((g) => (
+                        <option key={g} value={g}>
+                          ชั้น {g} ({gradeCountMap[g] ?? 0} คน)
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
                 </select>
               </label>
-              <label className="space-y-1">
-                <span className="font-bold">ห้อง</span>
-                <input
-                  value={wizardForm.room_number}
-                  onChange={(e) =>
-                    setWizardForm({ ...wizardForm, room_number: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
-                />
-              </label>
+              {showRoomNumber && (
+                <label className="space-y-1">
+                  <span className="font-bold">ห้อง</span>
+                  <input
+                    value={wizardForm.room_number}
+                    onChange={(e) =>
+                      setWizardForm({ ...wizardForm, room_number: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-center font-bold"
+                  />
+                </label>
+              )}
               <label className="space-y-1">
                 <span className="font-bold">ภาค / ปีการศึกษา</span>
                 <div className="flex gap-1">
@@ -2335,7 +2589,7 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                 }
               />
               <span className="font-bold text-emerald-900 dark:text-emerald-200">
-                ดึงรายชื่อนักเรียนชั้น {wizardForm.grade_level}/{wizardForm.room_number} จากฐานข้อมูลโรงเรียนเข้าเล่มทันที
+                ดึงรายชื่อนักเรียนชั้น {formatGrade(wizardForm.grade_level, wizardForm.room_number)} จากฐานข้อมูลโรงเรียนเข้าเล่มทันที ({gradeCountMap[wizardForm.grade_level] ?? 0} คน)
               </span>
             </label>
 

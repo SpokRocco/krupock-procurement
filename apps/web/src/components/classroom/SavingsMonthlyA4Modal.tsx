@@ -347,6 +347,7 @@ export function buildSavingsMonthlyA4LandscapeHtml(params: {
   } = params;
 
   const thaiMonthLabel = formatThaiMonthKey(monthKey);
+  const gradeDisp = roomNumber ? `${gradeLevel}/${roomNumber}` : gradeLevel;
   const wordNs = forWord
     ? 'xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"'
     : '';
@@ -394,7 +395,7 @@ export function buildSavingsMonthlyA4LandscapeHtml(params: {
 <html lang="th" ${wordNs}>
 <head>
   <meta charset="utf-8" />
-  <title>ทะเบียนบันทึกการออมเงินนักเรียน ${esc(gradeLevel)}/${esc(roomNumber)} ${esc(thaiMonthLabel)}</title>
+  <title>ทะเบียนบันทึกการออมเงินนักเรียน ${esc(gradeDisp)} ${esc(thaiMonthLabel)}</title>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
     @page { size: A4 landscape; margin: 6mm 7mm; }
@@ -490,7 +491,7 @@ export function buildSavingsMonthlyA4LandscapeHtml(params: {
         <div class="hdr-title">แบบบันทึกการออมเงินนักเรียนประจำวัน · โครงการธนาคารโรงเรียน (สพฐ.)</div>
         <div class="hdr-sub">${esc(schoolName)} ${affiliation ? `(${esc(affiliation)})` : ''} · ประจำเดือน ${esc(thaiMonthLabel)}</div>
         <div class="hdr-meta">
-          <span><b>ระดับชั้น:</b> ${esc(gradeLevel)}/${esc(roomNumber)} (${rows.length} คน)</span>
+          <span><b>ระดับชั้น:</b> ${esc(gradeDisp)} (${rows.length} คน)</span>
           <span><b>ครูประจำชั้น:</b> ${esc(teacherName)}</span>
           <span><b>ยอดฝากเดือนนี้:</b> ${fmtMoney(classMonthTotal)} บาท · <b>ยอดสะสมรวม:</b> ${fmtMoney(classCumulativeTotal)} บาท</span>
         </div>
@@ -526,7 +527,7 @@ export function buildSavingsMonthlyA4LandscapeHtml(params: {
         <td>
           ลงชื่อ ...........................................<br/>
           (${esc(teacherName)})<br/>
-          ครูประจำชั้น ${esc(gradeLevel)}/${esc(roomNumber)}
+          ครูประจำชั้น ${esc(gradeDisp)}
         </td>
         <td>
           ลงชื่อ ...........................................<br/>
@@ -716,7 +717,7 @@ export function buildSavingsInfographicA4Html(params: {
 
     <table class="sig-table">
       <tr>
-        <td>ลงชื่อ ...........................................<br/>(${esc(teacherName)})<br/>ครูประจำชั้น ${esc(gradeLevel)}/${esc(roomNumber)}</td>
+        <td>ลงชื่อ ...........................................<br/>(${esc(teacherName)})<br/>ครูประจำชั้น ${esc(roomNumber ? `${gradeLevel}/${roomNumber}` : gradeLevel)}</td>
         <td>ลงชื่อ ...........................................<br/>(...........................................)<br/>เจ้าหน้าที่ธนาคารโรงเรียน / การเงิน</td>
         <td>ลงชื่อ ...........................................<br/>${directorLine}<br/>ผู้อำนวยการ${esc(schoolName)}</td>
       </tr>
@@ -896,7 +897,7 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
               แบบบันทึกการออมเงินนักเรียน 1 เดือน (รูปแบบ สพฐ. · A4 แนวนอน)
             </h3>
             <p className="text-[11px] text-white/90">
-              ชั้น {gradeLevel}/{roomNumber} · ประจำเดือน {formatThaiMonthKey(monthKey)} · ครบวันที่ 1–{calendarDays.length} ใน 1 แผ่น A4 แนวนอน
+              ชั้น {roomNumber ? `${gradeLevel}/${roomNumber}` : gradeLevel} · ประจำเดือน {formatThaiMonthKey(monthKey)} · ครบวันที่ 1–{calendarDays.length} ใน 1 แผ่น A4 แนวนอน
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

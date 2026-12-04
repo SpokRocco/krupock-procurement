@@ -86,6 +86,10 @@ cmsRouter.put(
       organization_name_th: data.organization_name_th ?? current.organization_name_th,
       director_name_th:
         data.director_name_th !== undefined ? data.director_name_th : current.director_name_th,
+      show_room_number:
+        data.show_room_number !== undefined
+          ? Boolean(data.show_room_number)
+          : Boolean(current.show_room_number ?? false),
       logo_light_url:
         data.logo_light_url !== undefined ? data.logo_light_url || '' : current.logo_light_url,
       logo_dark_url:

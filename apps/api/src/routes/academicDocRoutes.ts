@@ -17,6 +17,8 @@ import {
   buildPp5ExcelBuffer,
   type Pp5ExportMode,
 } from '../services/pp5DocumentExportService.js';
+import { SCHOOL_GRADE_LEVELS } from '../store/timetableRosterDefaults.js';
+import { LEVEL_GROUP_META, type LevelGroupKey } from '../utils/levelScopeHelper.js';
 import type {
   AcademicDocumentEntity,
   SocialSharePlatform,
@@ -633,17 +635,51 @@ academicDocRouter.post(
     }
 
     const grade = String(req.body?.grade_level || doc.grade_level).trim();
-    const room = String(req.body?.room_number || doc.room_number).trim();
+    const room = String(req.body?.room_number || '').trim();
+    const levelGroupRaw = String(req.body?.level_group || '').trim();
+    const studentIds: string[] = Array.isArray(req.body?.student_ids)
+      ? req.body.student_ids.map((x: unknown) => String(x).trim()).filter(Boolean)
+      : [];
     const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
+    const showRoom = Boolean(db.siteSettings?.show_room_number ?? false);
 
-    const roster = (db.schoolMasterStudents || [])
-      .filter((s) => s.status === 'ACTIVE' && s.grade_level === grade && s.room_number === room)
-      .sort((a, b) => a.student_number - b.student_number);
+    const gradeOrder = (g: string) => {
+      const i = (SCHOOL_GRADE_LEVELS as readonly string[]).indexOf(g);
+      return i === -1 ? 99 : i;
+    };
+
+    const allActive = (db.schoolMasterStudents || []).filter(
+      (s) => s.status === 'ACTIVE' && s.grade_level !== 'อ.2'
+    );
+
+    let roster = allActive;
+    let scopeDesc = showRoom && room ? `ชั้น ${grade}/${room}` : `ชั้น ${grade}`;
+
+    if (studentIds.length > 0) {
+      const idSet = new Set(studentIds);
+      roster = allActive.filter((s) => idSet.has(s.id));
+      scopeDesc = `รายชื่อที่เลือก (${roster.length} คน)`;
+    } else if (levelGroupRaw && levelGroupRaw === 'ALL') {
+      roster = allActive;
+      scopeDesc = 'ทั้งโรงเรียน (อ.3–ม.3)';
+    } else if (levelGroupRaw && levelGroupRaw in LEVEL_GROUP_META) {
+      const meta = LEVEL_GROUP_META[levelGroupRaw as LevelGroupKey];
+      roster = allActive.filter((s) => meta.grades.includes(s.grade_level));
+      scopeDesc = `ช่วงชั้น ${meta.labelTh}`;
+    } else {
+      roster = allActive.filter(
+        (s) => s.grade_level === grade && (!showRoom || !room || s.room_number === room)
+      );
+    }
+
+    roster = [...roster].sort(
+      (a, b) => gradeOrder(a.grade_level) - gradeOrder(b.grade_level) || a.student_number - b.student_number
+    );
 
     if (roster.length === 0) {
       res.status(404).json({
         ok: false,
-        error: `ไม่พบรายชื่อนักเรียนชั้น ${grade}/${room} ในฐานข้อมูลโรงเรียน`,
+        error: `ไม่พบรายชื่อนักเรียน ${scopeDesc} ในฐานข้อมูลโรงเรียน`,
       });
       return;
     }

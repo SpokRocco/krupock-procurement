@@ -39,6 +39,7 @@ import {
   TimetableColorKey,
 } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import { DailyRetroactiveAttendanceModal } from '../components/classroom/DailyRetroactiveAttendanceModal';
 import { WeeklyPenAttendanceModal } from '../components/classroom/WeeklyPenAttendanceModal';
 import { Pp5PrintSpoolModal } from '../components/classroom/Pp5PrintSpoolModal';
@@ -72,7 +73,6 @@ const PERIODS: Array<{
 ];
 
 const GRADE_OPTIONS = [
-  'อ.2',
   'อ.3',
   'ป.1',
   'ป.2',
@@ -166,6 +166,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
 }) => {
   const qc = useQueryClient();
   const { user, effectiveRole, refreshMe } = useAuth();
+  const { formatGrade } = useSiteSettings();
 
   const [activeTab, setActiveTab] = useState<'timetable' | 'roster' | 'curriculum' | 'backoffice'>(
     initialTab
@@ -1138,7 +1139,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                             <div className="space-y-0.5">
                               <div className="flex items-center justify-between gap-1">
                                 <span className="px-1.5 py-0.5 rounded-md bg-black/20 text-[10px] font-black">
-                                  {slot.grade_level}/{slot.room_number}
+                                  {formatGrade(slot.grade_level, slot.room_number)}
                                 </span>
                                 {span === 2 && (
                                   <span className="px-1.5 py-0.5 rounded-full bg-white text-slate-900 text-[9.5px] font-black shadow-xs">
@@ -1230,7 +1231,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                             <div className="space-y-0.5">
                               <div className="flex items-center justify-between gap-1">
                                 <span className="px-1.5 py-0.5 rounded-md bg-black/20 text-[10px] font-black">
-                                  {slot.grade_level}/{slot.room_number}
+                                  {formatGrade(slot.grade_level, slot.room_number)}
                                 </span>
                                 {span === 2 && (
                                   <span className="px-1.5 py-0.5 rounded-full bg-white text-slate-900 text-[9.5px] font-black shadow-xs">
@@ -1355,7 +1356,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                     : 'bg-indigo-50/80 dark:bg-slate-800 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100'
                 }`}
               >
-                {gs.grade_level}/{gs.room_number} ({gs.count})
+                {formatGrade(gs.grade_level, gs.room_number)} ({gs.count})
               </button>
             ))}
           </div>
@@ -1406,7 +1407,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                   <tr key={stu.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
                     <td className="p-2 text-center">
                       <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 font-extrabold">
-                        {stu.grade_level}/{stu.room_number}
+                        {formatGrade(stu.grade_level, stu.room_number)}
                       </span>
                     </td>
                     <td className="p-2 text-center font-mono font-bold text-slate-600 dark:text-slate-300">
@@ -1963,7 +1964,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                   </h3>
                   <p className="text-xs opacity-90">
                     รหัสวิชา {selectedSlotPopup.subject_code || '-'} · ชั้น{' '}
-                    {selectedSlotPopup.grade_level}/{selectedSlotPopup.room_number} ·{' '}
+                    {formatGrade(selectedSlotPopup.grade_level, selectedSlotPopup.room_number)} ·{' '}
                     {selectedSlotPopup.classroom_location || 'ห้องเรียน'}
                   </p>
                 </div>

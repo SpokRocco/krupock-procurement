@@ -75,6 +75,7 @@ export interface SiteSettingsEntity {
   tagline_th: string;
   organization_name_th: string;
   director_name_th: string;
+  show_room_number?: boolean;
   logo_light_url: string;
   logo_dark_url: string;
   favicon_url: string;
