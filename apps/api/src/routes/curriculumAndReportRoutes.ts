@@ -834,7 +834,6 @@ curriculumAndReportRouter.post(
     db.academicDocuments = [doc, ...(db.academicDocuments || [])];
     syncTimetableLinksAndHoursForDoc(db, doc);
     saveDb(db);
-    await flushPendingTursoWrites();
 
     logAudit(
       req.authUser!,

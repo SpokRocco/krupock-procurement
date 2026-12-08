@@ -47,14 +47,15 @@ app.use(morgan('dev'));
 getDb();
 
 app.get('/api/health', async (_req, res) => {
-  const [supabase, turso] = await Promise.all([
-    checkSupabaseHealth(),
-    checkTursoHealth(),
-  ]);
+  const supabase = await checkSupabaseHealth();
+  const turso = supabase.configured
+    ? { configured: false, connected: false }
+    : await checkTursoHealth();
   res.json({
     ok: true,
     brand: 'KRUPOCK.COM',
     creator: 'นายปิยะพันธุ์ ขันไร่',
+    region: process.env.VERCEL_REGION || 'local',
     pillars: Object.keys(PILLAR_METADATA),
     storage: {
       mode: supabase.connected
@@ -76,16 +77,36 @@ app.use('/api', async (req, res, next) => {
     next();
     return;
   }
+  const t0 = Date.now();
   await hydrateStoreFromTursoIfNeeded();
+  const hydrateMs = Date.now() - t0;
+
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
     const origJson = res.json.bind(res);
     res.json = ((body: unknown) => {
       if (hasPendingTursoWrite()) {
-        void flushPendingTursoWrites().finally(() => origJson(body));
+        const w0 = Date.now();
+        void flushPendingTursoWrites().finally(() => {
+          const writeMs = Date.now() - w0;
+          res.setHeader(
+            'Server-Timing',
+            `hydrate;dur=${hydrateMs}, dbwrite;dur=${writeMs}, region;desc="${process.env.VERCEL_REGION || 'local'}"`
+          );
+          origJson(body);
+        });
         return res;
       }
+      res.setHeader(
+        'Server-Timing',
+        `hydrate;dur=${hydrateMs}, region;desc="${process.env.VERCEL_REGION || 'local'}"`
+      );
       return origJson(body);
     }) as typeof res.json;
+  } else {
+    res.setHeader(
+      'Server-Timing',
+      `hydrate;dur=${hydrateMs}, region;desc="${process.env.VERCEL_REGION || 'local'}"`
+    );
   }
   next();
 });

@@ -227,3 +227,5 @@ CREATE OR REPLACE TRIGGER trg_sync_krupock_term_archives
 AFTER INSERT OR UPDATE OF payload_json ON public.krupock_state
 FOR EACH ROW
 EXECUTE FUNCTION public.fn_sync_krupock_term_archives();
+
+REVOKE EXECUTE ON FUNCTION public.fn_sync_krupock_term_archives() FROM PUBLIC, anon, authenticated;

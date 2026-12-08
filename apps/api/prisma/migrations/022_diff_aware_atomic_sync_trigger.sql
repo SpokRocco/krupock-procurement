@@ -1,0 +1,6 @@
+-- 022_diff_aware_atomic_sync_trigger.sql
+-- Performance upgrade: replaces 10 sequential PostgREST HTTP DELETE/POST calls per save
+-- with a single atomic, diff-aware Postgres 17 trigger that ONLY updates child tables
+-- whose JSONB slice actually changed (IS DISTINCT FROM).
+-- Combined with Vercel sin1 (Singapore) region + write coalescing + conditional ?since= load.
+-- Applied live via Supabase migration upgrade_diff_aware_atomic_sync_trigger.

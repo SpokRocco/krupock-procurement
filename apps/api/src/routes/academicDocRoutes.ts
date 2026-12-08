@@ -398,7 +398,6 @@ academicDocRouter.post(
     const db = getDb();
     const result = deduplicatePp5DocumentsInPlace(db);
     saveDb(db);
-    await flushPendingTursoWrites();
 
     if (result.mergedGroupsCount > 0) {
       logAudit(
@@ -537,7 +536,6 @@ academicDocRouter.post(
       syncTimetableLinksAndHoursForDoc(db, draft);
     }
     saveDb(db);
-    await flushPendingTursoWrites();
 
     logAudit(
       req.authUser!,

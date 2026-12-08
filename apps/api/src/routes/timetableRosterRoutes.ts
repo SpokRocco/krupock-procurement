@@ -883,7 +883,6 @@ timetableRosterRouter.post(
     // Keep term timetable snapshot up to date in DB & Supabase Postgres 17
     upsertTimetableTermSnapshot(db, teacherId, slot.academic_year, slot.semester);
     saveDb(db);
-    await flushPendingTursoWrites();
 
     logAudit(
       req.authUser!,
@@ -1090,7 +1089,6 @@ timetableRosterRouter.post(
 
     const snapshot = upsertTimetableTermSnapshot(db, teacherId, academicYear, semester, termLabelTh);
     saveDb(db);
-    await flushPendingTursoWrites();
 
     logAudit(
       req.authUser!,
@@ -1211,7 +1209,6 @@ timetableRosterRouter.post(
     upsertTimetableTermSnapshot(db, teacherId, sourceYear, sourceSem);
     const targetSnapshot = upsertTimetableTermSnapshot(db, teacherId, targetYear, targetSem);
     saveDb(db);
-    await flushPendingTursoWrites();
 
     logAudit(
       req.authUser!,
@@ -1283,7 +1280,6 @@ timetableRosterRouter.post(
     syncTimetableLinksAndHoursForDoc(db, createdDoc);
     upsertTimetableTermSnapshot(db, slot.teacher_user_id, slot.academic_year, slot.semester);
     saveDb(db);
-    await flushPendingTursoWrites();
 
     logAudit(
       req.authUser!,

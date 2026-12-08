@@ -30,7 +30,7 @@ import {
 } from './tursoAdapter.js';
 import {
   isSupabaseConfigured,
-  loadDbFromSupabase,
+  loadDbFromSupabaseConditional,
   saveDbToSupabase,
 } from './supabaseAdapter.js';
 
@@ -828,7 +828,15 @@ function createInitialDb(): PlatformDatabase {
 
 let cachedDb: PlatformDatabase | null = null;
 let pendingTursoPromise: Promise<void> | null = null;
+let dirtyForRemoteSync = false;
 let lastTursoSyncAt = 0;
+let lastRemoteUpdatedAt: string | null = null;
+let inFlightHydratePromise: Promise<void> | null = null;
+let localFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Warm serverless RAM cache window (10s): avoids hitting Supabase on rapid tab switches/parallel page fetches.
+// Beyond 10s, a lightweight conditional ?since=<updatedAt> check (60 bytes) verifies freshness without transferring 574 KB!
+const WARM_CACHE_TTL_MS = 10_000;
 
 function runAllDefaults(target: PlatformDatabase): boolean {
   ensureProcurementDefaults(target);
@@ -947,53 +955,117 @@ export async function hydrateStoreFromTursoIfNeeded(force = false): Promise<void
   const useSupa = isSupabaseConfigured();
   const useTurso = !useSupa && isTursoConfigured();
   if (!useSupa && !useTurso) return;
-  if (!force && cachedDb && Date.now() - lastTursoSyncAt < 1500) return;
 
-  try {
-    const remote = useSupa ? await loadDbFromSupabase() : await loadDbFromTurso();
-    if (remote) {
-      const mergedDuplicates = runAllDefaults(remote);
-      cachedDb = remote;
-      lastTursoSyncAt = Date.now();
-      if (mergedDuplicates) {
-        if (useSupa) {
-          await saveDbToSupabase(remote);
-        } else {
-          await saveDbToTurso(remote);
+  // Never overwrite pending unsaved mutations on this instance
+  if (dirtyForRemoteSync || pendingTursoPromise) return;
+  if (!force && cachedDb && Date.now() - lastTursoSyncAt < WARM_CACHE_TTL_MS) return;
+
+  // Coalesce concurrent requests (e.g. 5 parallel API calls on page load share ONE Supabase check!)
+  if (inFlightHydratePromise) {
+    await inFlightHydratePromise;
+    return;
+  }
+
+  inFlightHydratePromise = (async () => {
+    try {
+      if (useSupa) {
+        const res = await loadDbFromSupabaseConditional(force ? null : lastRemoteUpdatedAt);
+        if (res.unchanged && cachedDb) {
+          lastTursoSyncAt = Date.now();
+          if (res.updatedAt) lastRemoteUpdatedAt = res.updatedAt;
+          return;
+        }
+        if (res.found && res.payload) {
+          const mergedDuplicates = runAllDefaults(res.payload);
+          cachedDb = res.payload;
+          lastTursoSyncAt = Date.now();
+          lastRemoteUpdatedAt = res.updatedAt;
+          if (mergedDuplicates) {
+            const savedAt = await saveDbToSupabase(res.payload);
+            if (savedAt) lastRemoteUpdatedAt = savedAt;
+          }
+          return;
+        }
+      } else {
+        const remote = await loadDbFromTurso();
+        if (remote) {
+          const mergedDuplicates = runAllDefaults(remote);
+          cachedDb = remote;
+          lastTursoSyncAt = Date.now();
+          if (mergedDuplicates) {
+            await saveDbToTurso(remote);
+          }
+          return;
         }
       }
-      return;
+
+      // First-ever boot on a fresh cloud DB: initialize clean production DB (zero demo data!)
+      const seed = getDb();
+      if (useSupa && !seed.demoDataPurgedAt) {
+        purgeDemoDataInPlace(seed, 'PURGE_DEMO_ONLY');
+      }
+      if (useSupa) {
+        const savedAt = await saveDbToSupabase(seed);
+        if (savedAt) lastRemoteUpdatedAt = savedAt;
+      } else {
+        await saveDbToTurso(seed);
+      }
+      lastTursoSyncAt = Date.now();
+    } catch (err) {
+      console.warn('Remote DB hydrate skipped, falling back to local store:', err);
+    } finally {
+      inFlightHydratePromise = null;
     }
-    // First-ever boot on a fresh cloud Postgres DB: initialize clean production DB (zero demo data!)
-    const seed = getDb();
-    if (useSupa && !seed.demoDataPurgedAt) {
-      purgeDemoDataInPlace(seed, 'PURGE_DEMO_ONLY');
-    }
-    if (useSupa) {
-      await saveDbToSupabase(seed);
-    } else {
-      await saveDbToTurso(seed);
-    }
-    lastTursoSyncAt = Date.now();
-  } catch (err) {
-    console.warn('Remote DB hydrate skipped, falling back to local store:', err);
-  }
+  })();
+
+  await inFlightHydratePromise;
 }
 
 export function hasPendingTursoWrite(): boolean {
-  return pendingTursoPromise !== null;
+  return dirtyForRemoteSync || pendingTursoPromise !== null;
 }
 
+/**
+ * Coalesces ALL saveDb() + logAudit() mutations made during a single HTTP request
+ * into ONE atomic Supabase write instead of double-writing 574 KB back-to-back!
+ */
 export async function flushPendingTursoWrites(): Promise<void> {
-  if (!pendingTursoPromise) return;
-  const active = pendingTursoPromise;
-  try {
-    await active;
-  } catch (err) {
-    console.error('Remote DB write error:', err);
-  } finally {
-    if (pendingTursoPromise === active) {
-      pendingTursoPromise = null;
+  if (localFlushTimer) {
+    clearTimeout(localFlushTimer);
+    localFlushTimer = null;
+  }
+
+  if (pendingTursoPromise) {
+    try {
+      await pendingTursoPromise;
+    } catch (err) {
+      console.error('Remote DB write error:', err);
+    }
+  }
+
+  while (dirtyForRemoteSync && cachedDb) {
+    dirtyForRemoteSync = false;
+    const snapshot = cachedDb;
+    const run = (async () => {
+      if (isSupabaseConfigured()) {
+        const savedAt = await saveDbToSupabase(snapshot);
+        if (savedAt) lastRemoteUpdatedAt = savedAt;
+        lastTursoSyncAt = Date.now();
+      } else if (isTursoConfigured()) {
+        await saveDbToTurso(snapshot);
+        lastTursoSyncAt = Date.now();
+      }
+    })();
+
+    pendingTursoPromise = run;
+    try {
+      await run;
+    } catch (err) {
+      console.error('Remote DB write error:', err);
+    } finally {
+      if (pendingTursoPromise === run) {
+        pendingTursoPromise = null;
+      }
     }
   }
 }
@@ -1025,21 +1097,21 @@ export function getDb(): PlatformDatabase {
 
 export function saveDb(db: PlatformDatabase): void {
   cachedDb = db;
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf8');
+  if (!process.env.VERCEL) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf8');
+  }
 
-  if (isSupabaseConfigured()) {
+  if (isSupabaseConfigured() || isTursoConfigured()) {
+    dirtyForRemoteSync = true;
     lastTursoSyncAt = Date.now();
-    const prev = pendingTursoPromise || Promise.resolve();
-    pendingTursoPromise = prev
-      .catch(() => {})
-      .then(() => saveDbToSupabase(db));
-  } else if (isTursoConfigured()) {
-    lastTursoSyncAt = Date.now();
-    const prev = pendingTursoPromise || Promise.resolve();
-    pendingTursoPromise = prev
-      .catch(() => {})
-      .then(() => saveDbToTurso(db));
+    // On non-Vercel local server, schedule a quick coalesced flush if handler doesn't flush via res.json
+    if (!process.env.VERCEL && !localFlushTimer) {
+      localFlushTimer = setTimeout(() => {
+        localFlushTimer = null;
+        void flushPendingTursoWrites();
+      }, 30);
+    }
   }
 }
 

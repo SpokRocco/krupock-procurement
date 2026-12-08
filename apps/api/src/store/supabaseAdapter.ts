@@ -17,13 +17,41 @@ function getSyncUrl(): string {
   return `${url}/functions/v1/krupock-db-sync`;
 }
 
-export async function loadDbFromSupabase(): Promise<PlatformDatabase | null> {
+export interface SupabaseConditionalLoadResult {
+  found: boolean;
+  unchanged: boolean;
+  payload: PlatformDatabase | null;
+  updatedAt: string | null;
+}
+
+export async function loadDbFromSupabaseConditional(
+  sinceUpdatedAt?: string | null
+): Promise<SupabaseConditionalLoadResult> {
   const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
-  if (!url) return null;
+  if (!url) return { found: false, unchanged: false, payload: null, updatedAt: null };
 
   if (serviceRoleKey) {
+    if (sinceUpdatedAt) {
+      const metaRes = await fetch(
+        `${url}/rest/v1/krupock_state?id=eq.primary&select=updated_at&limit=1`,
+        {
+          headers: {
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
+          signal: AbortSignal.timeout(5000),
+        }
+      );
+      if (metaRes.ok) {
+        const metaRows = (await metaRes.json()) as Array<{ updated_at?: string }>;
+        if (metaRows[0]?.updated_at && metaRows[0].updated_at === sinceUpdatedAt) {
+          return { found: true, unchanged: true, payload: null, updatedAt: metaRows[0].updated_at };
+        }
+      }
+    }
+
     const res = await fetch(
-      `${url}/rest/v1/krupock_state?id=eq.primary&select=payload_json&limit=1`,
+      `${url}/rest/v1/krupock_state?id=eq.primary&select=payload_json,updated_at&limit=1`,
       {
         headers: {
           apikey: serviceRoleKey,
@@ -33,12 +61,20 @@ export async function loadDbFromSupabase(): Promise<PlatformDatabase | null> {
       }
     );
     if (!res.ok) throw new Error(`Supabase REST load error ${res.status}`);
-    const rows = (await res.json()) as Array<{ payload_json?: PlatformDatabase }>;
-    return rows[0]?.payload_json || null;
+    const rows = (await res.json()) as Array<{ payload_json?: PlatformDatabase; updated_at?: string }>;
+    return {
+      found: Boolean(rows[0]?.payload_json),
+      unchanged: false,
+      payload: rows[0]?.payload_json || null,
+      updatedAt: rows[0]?.updated_at || null,
+    };
   }
 
   if (bridgeSecret) {
-    const res = await fetch(`${getSyncUrl()}?action=load`, {
+    const qs = sinceUpdatedAt
+      ? `?action=load&since=${encodeURIComponent(sinceUpdatedAt)}`
+      : '?action=load';
+    const res = await fetch(`${getSyncUrl()}${qs}`, {
       method: 'GET',
       headers: {
         'x-krupock-secret': bridgeSecret,
@@ -48,16 +84,32 @@ export async function loadDbFromSupabase(): Promise<PlatformDatabase | null> {
     if (!res.ok) {
       throw new Error(`Supabase bridge load error ${res.status}: ${await res.text()}`);
     }
-    const json = (await res.json()) as { ok?: boolean; found?: boolean; payload?: PlatformDatabase | null };
-    return json.found && json.payload ? json.payload : null;
+    const json = (await res.json()) as {
+      ok?: boolean;
+      found?: boolean;
+      unchanged?: boolean;
+      payload?: PlatformDatabase | null;
+      updatedAt?: string | null;
+    };
+    return {
+      found: Boolean(json.found),
+      unchanged: Boolean(json.unchanged),
+      payload: json.found && !json.unchanged && json.payload ? json.payload : null,
+      updatedAt: json.updatedAt || null,
+    };
   }
 
-  return null;
+  return { found: false, unchanged: false, payload: null, updatedAt: null };
 }
 
-export async function saveDbToSupabase(db: PlatformDatabase): Promise<void> {
+export async function loadDbFromSupabase(): Promise<PlatformDatabase | null> {
+  const res = await loadDbFromSupabaseConditional(null);
+  return res.payload;
+}
+
+export async function saveDbToSupabase(db: PlatformDatabase): Promise<string | null> {
   const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
-  if (!url) return;
+  if (!url) return null;
 
   if (serviceRoleKey) {
     const nowIso = new Date().toISOString();
@@ -67,7 +119,7 @@ export async function saveDbToSupabase(db: PlatformDatabase): Promise<void> {
         apikey: serviceRoleKey,
         Authorization: `Bearer ${serviceRoleKey}`,
         'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates,return=minimal',
+        Prefer: 'resolution=merge-duplicates,return=representation',
       },
       body: JSON.stringify([
         {
@@ -82,7 +134,8 @@ export async function saveDbToSupabase(db: PlatformDatabase): Promise<void> {
     if (!res.ok) {
       throw new Error(`Supabase REST save error ${res.status}: ${await res.text()}`);
     }
-    return;
+    const rows = (await res.json().catch(() => [])) as Array<{ updated_at?: string }>;
+    return rows[0]?.updated_at || nowIso;
   }
 
   if (bridgeSecret) {
@@ -98,7 +151,11 @@ export async function saveDbToSupabase(db: PlatformDatabase): Promise<void> {
     if (!res.ok) {
       throw new Error(`Supabase bridge save error ${res.status}: ${await res.text()}`);
     }
+    const data = (await res.json().catch(() => ({}))) as { updatedAt?: string };
+    return data.updatedAt || null;
   }
+
+  return null;
 }
 
 export async function checkSupabaseHealth(): Promise<{
