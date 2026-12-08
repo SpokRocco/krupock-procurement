@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  CreditCard,
   Database,
   Edit3,
   FileSpreadsheet,
@@ -53,6 +54,10 @@ import {
   Pp5PrintSpoolModal,
 } from '../components/classroom/Pp5PrintSpoolModal';
 import { TimetableA4ExportModal } from '../components/classroom/TimetableA4ExportModal';
+import {
+  StudentIdQuickViewModal,
+  type StudentQuickViewProfile,
+} from '../components/classroom/StudentIdQuickViewModal';
 
 interface TeacherTimetableAndRosterPageProps {
   onNavigate: (route: string) => void;
@@ -181,6 +186,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
     initialTab
   );
   const [toast, setToast] = useState('');
+  const [quickViewStudent, setQuickViewStudent] = useState<StudentQuickViewProfile | null>(null);
 
   // Curriculum Subject DB states
   const [curGradeFilter, setCurGradeFilter] = useState<string>('ป.1');
@@ -1837,7 +1843,17 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                       {stu.student_number}
                     </td>
                     <td className="p-2 text-center font-mono">{stu.student_code || '-'}</td>
-                    <td className="p-2 font-bold text-slate-900 dark:text-white">{stu.full_name}</td>
+                    <td className="p-2 font-bold text-slate-900 dark:text-white">
+                      <button
+                        type="button"
+                        onClick={() => setQuickViewStudent(stu)}
+                        className="inline-flex items-center gap-1.5 text-left hover:text-indigo-700 dark:hover:text-indigo-300 cursor-pointer group"
+                        title="คลิกดูบัตรประจำตัวนักเรียน (Quick View)"
+                      >
+                        <CreditCard className="w-3.5 h-3.5 text-sky-600 opacity-75 group-hover:opacity-100 shrink-0" />
+                        <span className="group-hover:underline">{stu.full_name}</span>
+                      </button>
+                    </td>
                     <td className="p-2 text-slate-500">
                       {stu.guardian_name || stu.guardian_phone
                         ? `${stu.guardian_name} ${stu.guardian_phone}`.trim()
@@ -1845,6 +1861,14 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                     </td>
                     <td className="p-2 text-center">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setQuickViewStudent(stu)}
+                          className="p-1.5 rounded-lg border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 cursor-pointer"
+                          title="ดูบัตรประจำตัวนักเรียน (Quick View)"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() =>
@@ -3496,6 +3520,41 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
         academicHeadName={cfgForm?.academic_head_name || ''}
         directorName={cfgForm?.director_name || ''}
         onToast={showToast}
+      />
+
+      <StudentIdQuickViewModal
+        open={Boolean(quickViewStudent)}
+        student={quickViewStudent}
+        studentsList={rosterQuery.data?.items || []}
+        onSelectStudent={(s) => setQuickViewStudent(s)}
+        onClose={() => setQuickViewStudent(null)}
+        onEdit={(s) => {
+          const stu = (rosterQuery.data?.items || []).find((x) => x.id === s.id);
+          if (stu) {
+            setQuickViewStudent(null);
+            setStudentModal({
+              open: true,
+              editingId: stu.id,
+              student_code: stu.student_code,
+              prefix: stu.prefix,
+              first_name: stu.first_name,
+              last_name: stu.last_name,
+              grade_level: stu.grade_level,
+              room_number: stu.room_number,
+              student_number: stu.student_number,
+              guardian_name: stu.guardian_name,
+              guardian_phone: stu.guardian_phone,
+            });
+          }
+        }}
+        onOpenGisMap={() => {
+          setQuickViewStudent(null);
+          onNavigate('/classroom/home-visits');
+        }}
+        onOpenIdCardStudio={() => {
+          setQuickViewStudent(null);
+          onNavigate('/classroom/student-id-cards');
+        }}
       />
     </div>
   );

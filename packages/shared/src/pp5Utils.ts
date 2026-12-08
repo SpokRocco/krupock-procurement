@@ -144,12 +144,36 @@ export const ACADEMIC_DOC_CATALOG: AcademicDocCatalogItem[] = [
 ];
 
 export const SCORE_RATIO_PRESETS = [
-  { label: '60 : 20 : 20 (ระหว่างเรียน : กลางภาค : ปลายภาค)', formative: 60, midterm: 20, final: 20 },
-  { label: '70 : 10 : 20 (เน้นเก็บคะแนนรายตัวชี้วัด)', formative: 70, midterm: 10, final: 20 },
-  { label: '70 : 0 : 30 (ประถมศึกษา / ไม่มีสอบกลางภาค)', formative: 70, midterm: 0, final: 30 },
-  { label: '80 : 0 : 20 (เน้นปฏิบัติ / กิจกรรม / ศิลปะ)', formative: 80, midterm: 0, final: 20 },
-  { label: '50 : 20 : 30 (รายวิชาทฤษฎี)', formative: 50, midterm: 20, final: 30 },
+  { shortCode: '60:20:20', label: '60 : 20 : 20 (ระหว่างเรียน 60 : กลางภาค 20 : ปลายภาค 20)', formative: 60, midterm: 20, final: 20 },
+  { shortCode: '70:10:20', label: '70 : 10 : 20 (ระหว่างเรียน 70 : กลางภาค 10 : ปลายภาค 20)', formative: 70, midterm: 10, final: 20 },
+  { shortCode: '70:0:30', label: '70 : 0 : 30 (ระหว่างเรียน 70 : ปลายภาค 30 — ประถม/ไม่มีกลางภาค)', formative: 70, midterm: 0, final: 30 },
+  { shortCode: '80:20', label: '80 : 20 (ระหว่างเรียน 80 : ปลายภาค 20 — เน้นปฏิบัติ/ตัวชี้วัด)', formative: 80, midterm: 0, final: 20 },
+  { shortCode: '80:10:10', label: '80 : 10 : 10 (ระหว่างเรียน 80 : กลางภาค 10 : ปลายภาค 10)', formative: 80, midterm: 10, final: 10 },
+  { shortCode: '50:20:30', label: '50 : 20 : 30 (ระหว่างเรียน 50 : กลางภาค 20 : ปลายภาค 30)', formative: 50, midterm: 20, final: 30 },
 ];
+
+/**
+ * Distributes a formative score total (e.g. 60, 70, 80) into `count` clean integer weights
+ * whose sum ALWAYS equals `formativeTotal`. Prefers neat multiples of 5 whenever possible
+ * (e.g. 80 ÷ 5 -> [20, 15, 15, 15, 15], 70 ÷ 4 -> [20, 20, 15, 15], 60 ÷ 4 -> [15, 15, 15, 15]).
+ */
+export function distributeFormativeScore(formativeTotal: number, count: number): number[] {
+  const n = Math.max(1, Math.floor(count));
+  const total = Math.max(0, Math.round(formativeTotal));
+  if (total === 0) return Array.from({ length: n }, () => 0);
+
+  // Use clean multiples of 5 when total is a multiple of 5 and >= 5 * n
+  if (total % 5 === 0 && total >= n * 5) {
+    const units = total / 5;
+    const baseUnits = Math.floor(units / n);
+    const remUnits = units % n;
+    return Array.from({ length: n }, (_, i) => (baseUnits + (i < remUnits ? 1 : 0)) * 5);
+  }
+
+  const base = Math.floor(total / n);
+  const rem = total % n;
+  return Array.from({ length: n }, (_, i) => base + (i < rem ? 1 : 0));
+}
 
 export const OBEC_8_TRAITS_LABELS = [
   '1. รักชาติ ศาสน์ กษัตริย์',

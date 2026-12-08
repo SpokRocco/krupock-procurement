@@ -144,7 +144,7 @@ function MainRouter() {
       return <StudentIdCardStudioPage />;
     }
     if (basePath.startsWith('/classroom/master-directory')) {
-      return <MasterDirectoryPage />;
+      return <MasterDirectoryPage onNavigate={navigate} />;
     }
     if (basePath.startsWith('/classroom/savings')) {
       return <ClassroomSavingsPage />;

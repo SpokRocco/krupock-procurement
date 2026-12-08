@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CalendarClock,
   CheckCircle2,
+  CreditCard,
   Database,
   Download,
   Edit3,
@@ -24,6 +25,10 @@ import { apiRequest } from '../lib/apiClient';
 import { resizeImageFileToDataUrl } from '../lib/imageResizeHelper';
 import { useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
+import {
+  StudentIdQuickViewModal,
+  type StudentQuickViewProfile,
+} from '../components/classroom/StudentIdQuickViewModal';
 
 interface MasterStudentDto {
   id: string;
@@ -154,7 +159,11 @@ function downloadUtf8Csv(filename: string, headers: string[], rows: Array<Array<
 
 const DEFAULT_GRADES = ['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'];
 
-export const MasterDirectoryPage: React.FC = () => {
+interface MasterDirectoryPageProps {
+  onNavigate?: (route: string) => void;
+}
+
+export const MasterDirectoryPage: React.FC<MasterDirectoryPageProps> = ({ onNavigate }) => {
   const qc = useQueryClient();
   const { user, effectiveRole, setPreviewRole } = useAuth();
   const { showRoomNumber, refreshSiteSettings } = useSiteSettings();
@@ -163,6 +172,7 @@ export const MasterDirectoryPage: React.FC = () => {
   const [gradeFilter, setGradeFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
+  const [quickViewStudent, setQuickViewStudent] = useState<StudentQuickViewProfile | null>(null);
 
   // Teacher Modal
   const [teacherModalOpen, setTeacherModalOpen] = useState(false);
@@ -796,20 +806,25 @@ export const MasterDirectoryPage: React.FC = () => {
                       {s.student_code}
                     </td>
                     <td className="border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setQuickViewStudent(s)}
+                        className="inline-flex items-center gap-2 text-left hover:text-indigo-700 dark:hover:text-indigo-300 cursor-pointer group"
+                        title="คลิกดูบัตรประจำตัวนักเรียน (Quick View)"
+                      >
                         {s.photo_url ? (
                           <img
                             src={s.photo_url}
                             alt={s.full_name}
-                            className="w-7 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                            className="w-7 h-8 rounded-lg object-cover border border-slate-200 group-hover:border-indigo-400 shrink-0"
                           />
                         ) : (
-                          <span className="w-7 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 text-[10px] font-black inline-flex items-center justify-center shrink-0 border border-dashed border-slate-300">
+                          <span className="w-7 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 group-hover:bg-indigo-100 group-hover:text-indigo-700 text-[10px] font-black inline-flex items-center justify-center shrink-0 border border-dashed border-slate-300">
                             {s.gender === 'M' ? 'ช' : 'ญ'}
                           </span>
                         )}
-                        <span>{s.full_name}</span>
-                      </div>
+                        <span className="group-hover:underline">{s.full_name}</span>
+                      </button>
                       {s.status === 'GRADUATED' && (
                         <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9.5px]">
                           จบการศึกษา
@@ -835,6 +850,14 @@ export const MasterDirectoryPage: React.FC = () => {
                     </td>
                     <td className="border border-slate-200 dark:border-slate-800 px-1.5 text-center">
                       <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setQuickViewStudent(s)}
+                          className="p-1 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 cursor-pointer"
+                          title="ดูบัตรประจำตัวนักเรียน (Quick View)"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => openEditStudent(s)}
@@ -1574,6 +1597,38 @@ export const MasterDirectoryPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Smart Student ID Card Quick-View Modal */}
+      <StudentIdQuickViewModal
+        open={Boolean(quickViewStudent)}
+        student={quickViewStudent}
+        studentsList={filteredStudents}
+        onSelectStudent={(s) => setQuickViewStudent(s)}
+        onClose={() => setQuickViewStudent(null)}
+        onEdit={(s) => {
+          const found = (d?.students || []).find((x) => x.id === s.id);
+          if (found) {
+            setQuickViewStudent(null);
+            openEditStudent(found);
+          }
+        }}
+        onOpenGisMap={
+          onNavigate
+            ? () => {
+                setQuickViewStudent(null);
+                onNavigate('/classroom/home-visits');
+              }
+            : undefined
+        }
+        onOpenIdCardStudio={
+          onNavigate
+            ? () => {
+                setQuickViewStudent(null);
+                onNavigate('/classroom/student-id-cards');
+              }
+            : undefined
+        }
+      />
     </div>
   );
 };

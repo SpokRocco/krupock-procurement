@@ -5,6 +5,7 @@ import {
   type AcademicDocType,
   type AttendancePenCode,
   calculatePp5Grade,
+  distributeFormativeScore,
   normalizeThaiStudentLine,
   OBEC_8_TRAITS_LABELS,
   SCORE_RATIO_PRESETS,
@@ -13,10 +14,12 @@ import {
   Archive,
   ArrowLeft,
   Award,
+  BookMarked,
   CalendarCheck,
   CalendarDays,
   CheckCircle2,
   Copy,
+  CreditCard,
   Database,
   Edit3,
   Eraser,
@@ -33,10 +36,13 @@ import {
   Search,
   Share2,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   UserPlus,
   Users,
+  Wand2,
+  X,
 } from 'lucide-react';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import {
@@ -53,6 +59,22 @@ import {
   type Pp5ExportMode,
   Pp5PrintSpoolModal,
 } from '../components/classroom/Pp5PrintSpoolModal';
+import {
+  StudentIdQuickViewModal,
+  type StudentQuickViewProfile,
+} from '../components/classroom/StudentIdQuickViewModal';
+
+interface ObecIndicatorBankItemDto {
+  id: string;
+  grade_level: string;
+  level_group: string;
+  learning_area: string;
+  subject_focus: string;
+  standard_code: string;
+  code: string;
+  description: string;
+  indicator_type: 'ระหว่างทาง' | 'ปลายทาง';
+}
 
 interface Pp5DocumentsHubPageProps {
   initialDocId?: string;
@@ -94,6 +116,15 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   }>({ open: false, docId: '', title: '', mode: 'FULL_PP5', openShare: false });
   const [pdfDownloadingKey, setPdfDownloadingKey] = useState<string>('');
   const [showTraitsGrid, setShowTraitsGrid] = useState<boolean>(false);
+  const [autoSyncIndicatorsOnRatioChange, setAutoSyncIndicatorsOnRatioChange] = useState<boolean>(true);
+  const [obecBrowserOpen, setObecBrowserOpen] = useState<boolean>(false);
+  const [obecFilterGrade, setObecFilterGrade] = useState<string>('ป.5');
+  const [obecFilterArea, setObecFilterArea] = useState<string>('ALL');
+  const [obecFilterType, setObecFilterType] = useState<'ALL' | 'ระหว่างทาง' | 'ปลายทาง'>('ALL');
+  const [obecSearchQ, setObecSearchQ] = useState<string>('');
+  const [obecSelectedIds, setObecSelectedIds] = useState<string[]>([]);
+  const [obecApplyMode, setObecApplyMode] = useState<'replace' | 'append'>('replace');
+  const [quickViewStudent, setQuickViewStudent] = useState<StudentQuickViewProfile | null>(null);
   const [createWizardOpen, setCreateWizardOpen] = useState(false);
   const [wizardForm, setWizardForm] = useState({
     grade_level: 'ป.6',
@@ -188,13 +219,84 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         students: Array<{
           id: string;
           student_code: string;
+          national_id?: string;
+          prefix?: string;
+          first_name?: string;
+          last_name?: string;
           full_name: string;
+          gender?: 'M' | 'F';
+          birth_date_th?: string;
           grade_level: string;
           room_number: string;
           student_number: number;
+          academic_year?: string;
+          address?: string;
+          phone?: string;
+          guardian_phone?: string;
+          photo_url?: string;
           status: string;
         }>;
       }>('/master-directory/overview'),
+  });
+
+  // Auto-Fetch OBEC Core Curriculum indicators matching the currently opened ปพ.5 document
+  const obecRecommendedQuery = useQuery({
+    queryKey: [
+      'obec-indicators-recommended',
+      editingDoc?.grade_level || '',
+      editingDoc?.learning_area || '',
+      editingDoc?.subject_code || '',
+      editingDoc?.subject_name || '',
+    ],
+    enabled: Boolean(editingDoc),
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (editingDoc?.grade_level) qs.set('grade_level', editingDoc.grade_level);
+      if (editingDoc?.learning_area) qs.set('learning_area', editingDoc.learning_area);
+      if (editingDoc?.subject_code) qs.set('subject_code', editingDoc.subject_code);
+      if (editingDoc?.subject_name) qs.set('subject_name', editingDoc.subject_name);
+      return apiRequest<{
+        ok: boolean;
+        totalCount: number;
+        recommendedCount: number;
+        learningAreas: string[];
+        grades: string[];
+        recommendedForSubject: ObecIndicatorBankItemDto[];
+        items: ObecIndicatorBankItemDto[];
+      }>(`/school-academic/obec-indicators?${qs.toString()}`);
+    },
+  });
+
+  // Full searchable OBEC Core Curriculum indicator picker query (when modal is open)
+  const obecBrowserQuery = useQuery({
+    queryKey: [
+      'obec-indicators-browser',
+      obecFilterGrade,
+      obecFilterArea,
+      obecFilterType,
+      obecSearchQ,
+    ],
+    enabled: obecBrowserOpen,
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (obecFilterGrade && obecFilterGrade !== 'ALL') {
+        if (obecFilterGrade.startsWith('LEVEL:')) {
+          qs.set('level_group', obecFilterGrade.replace('LEVEL:', ''));
+        } else {
+          qs.set('grade_level', obecFilterGrade);
+        }
+      }
+      if (obecFilterArea && obecFilterArea !== 'ALL') qs.set('learning_area', obecFilterArea);
+      if (obecFilterType && obecFilterType !== 'ALL') qs.set('indicator_type', obecFilterType);
+      if (obecSearchQ.trim()) qs.set('q', obecSearchQ.trim());
+      return apiRequest<{
+        ok: boolean;
+        totalCount: number;
+        learningAreas: string[];
+        grades: string[];
+        items: ObecIndicatorBankItemDto[];
+      }>(`/school-academic/obec-indicators?${qs.toString()}`);
+    },
   });
 
   const masterStudentsActive = useMemo(
@@ -714,6 +816,201 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
     showToast(`ดึงรายชื่อ ${cloned.length} คนจาก "${donor.title_th}" สำเร็จ!`);
   };
 
+  // Detect whether current indicators are generic default placeholders
+  const isGenericPlaceholderIndicators = (
+    indicators: AcademicDocumentDto['indicators']
+  ): boolean => {
+    if (!indicators || indicators.length === 0) return true;
+    return indicators.every(
+      (ind) =>
+        /^(ตัวชี้วัด|ตชว\.|ข้อ\s*\d|ind)/i.test((ind.code || '').trim()) ||
+        (ind.code || '').includes('ข้อ 1') ||
+        (ind.code || '').includes('ข้อ 2') ||
+        (ind.description || '').includes('คำอธิบายตัวชี้วัด/ผลการเรียนรู้')
+    );
+  };
+
+  // Build StudentQuickViewProfile from a ปพ.5 student row enriched with Master Roster DB
+  const buildQuickViewFromDocStudent = (
+    stu: AcademicDocumentDto['students'][number],
+    doc: AcademicDocumentDto
+  ): StudentQuickViewProfile => {
+    const codeNorm = (stu.studentCode || '').trim();
+    const nameNorm = (stu.fullName || '').replace(/\s+/g, '').trim();
+    const matched = (masterRosterQuery.data?.students || []).find(
+      (m) =>
+        (codeNorm && m.student_code === codeNorm) ||
+        (nameNorm && m.full_name.replace(/\s+/g, '').trim() === nameNorm)
+    );
+    return {
+      id: matched?.id || stu.id,
+      student_code: matched?.student_code || stu.studentCode || '-',
+      full_name: matched?.full_name || stu.fullName || '-',
+      prefix: matched?.prefix,
+      first_name: matched?.first_name,
+      last_name: matched?.last_name,
+      gender: matched?.gender,
+      national_id: matched?.national_id,
+      birth_date_th: matched?.birth_date_th,
+      grade_level: matched?.grade_level || doc.grade_level,
+      room_number: matched?.room_number || doc.room_number,
+      student_number: stu.no || matched?.student_number,
+      academic_year: matched?.academic_year || doc.academic_year,
+      status: matched?.status || 'ACTIVE',
+      address: matched?.address,
+      phone: matched?.phone,
+      guardian_phone: matched?.guardian_phone,
+      photo_url: matched?.photo_url,
+    };
+  };
+
+  const docQuickViewList = useMemo<StudentQuickViewProfile[]>(() => {
+    if (!editingDoc) return [];
+    return editingDoc.students.map((s) => buildQuickViewFromDocStudent(s, editingDoc));
+  }, [editingDoc, masterRosterQuery.data?.students]);
+
+  const applyObecItemsToDoc = (
+    items: ObecIndicatorBankItemDto[],
+    targetFormative: number,
+    mode: 'replace' | 'append' = 'replace',
+    overrideRatio?: { formative: number; midterm: number; final: number }
+  ) => {
+    if (!editingDoc) return;
+    const baseList = mode === 'append' ? [...editingDoc.indicators] : [];
+    const existingCodes = new Set(baseList.map((b) => b.code.trim()));
+    const incoming = items
+      .filter((it) => mode === 'replace' || !existingCodes.has(it.code.trim()))
+      .map((it, idx) => ({
+        id: `ind-obec-${it.id}-${idx + 1}`,
+        orderNo: baseList.length + idx + 1,
+        code: it.code,
+        description: `[${it.indicator_type}] ${it.description}`,
+        maxScore: 0,
+      }));
+    const merged = [...baseList, ...incoming].map((ind, idx) => ({
+      ...ind,
+      orderNo: idx + 1,
+    }));
+    const splits = distributeFormativeScore(Math.max(0, targetFormative), merged.length);
+    const finalIndicators = merged.map((ind, idx) => ({
+      ...ind,
+      maxScore: splits[idx] ?? 0,
+    }));
+    const nextStudents = editingDoc.students.map((stu) => {
+      const nextScores: Record<string, number> = {};
+      for (const ind of finalIndicators) {
+        nextScores[ind.id] = Number(stu.indicatorScores?.[ind.id] || 0);
+      }
+      return { ...stu, indicatorScores: nextScores };
+    });
+
+    setEditingDoc({
+      ...editingDoc,
+      score_ratio: overrideRatio
+        ? {
+            ...editingDoc.score_ratio,
+            formative: overrideRatio.formative,
+            midterm: overrideRatio.midterm,
+            final: overrideRatio.final,
+          }
+        : editingDoc.score_ratio,
+      indicators: finalIndicators,
+      students: nextStudents,
+    });
+
+    showToast(
+      `ดึงตัวชี้วัดหลักสูตรแกนกลาง สพฐ. ${finalIndicators.length} ข้อ · แบ่งคะแนน ${splits.join('+')} = ${targetFormative} คะแนน เรียบร้อย!`
+    );
+  };
+
+  const handleScoreRatioChangeWithSync = (
+    nextRatio: { formative: number; midterm: number; final: number },
+    forceAutoFetchIfGeneric = true
+  ) => {
+    if (!editingDoc) return;
+    const updatedRatio = {
+      ...editingDoc.score_ratio,
+      formative: nextRatio.formative,
+      midterm: nextRatio.midterm,
+      final: nextRatio.final,
+    };
+
+    if (!autoSyncIndicatorsOnRatioChange) {
+      setEditingDoc({ ...editingDoc, score_ratio: updatedRatio });
+      return;
+    }
+
+    const recommended = obecRecommendedQuery.data?.recommendedForSubject || [];
+    const fallbackAll = obecRecommendedQuery.data?.items || [];
+    const pool = recommended.length > 0 ? recommended : fallbackAll;
+
+    if (
+      forceAutoFetchIfGeneric &&
+      isGenericPlaceholderIndicators(editingDoc.indicators) &&
+      pool.length > 0
+    ) {
+      const idealCount = Math.min(
+        pool.length,
+        Math.max(4, Math.min(6, Math.round(Math.max(40, nextRatio.formative) / 14)))
+      );
+      applyObecItemsToDoc(pool.slice(0, idealCount), nextRatio.formative, 'replace', nextRatio);
+      return;
+    }
+
+    if (editingDoc.indicators.length > 0) {
+      const splits = distributeFormativeScore(
+        Math.max(0, nextRatio.formative),
+        editingDoc.indicators.length
+      );
+      const rescaled = editingDoc.indicators.map((ind, idx) => ({
+        ...ind,
+        orderNo: idx + 1,
+        maxScore: splits[idx] ?? 0,
+      }));
+      setEditingDoc({
+        ...editingDoc,
+        score_ratio: updatedRatio,
+        indicators: rescaled,
+      });
+      showToast(
+        `ปรับสัดส่วน ${nextRatio.formative}:${nextRatio.midterm}:${nextRatio.final} และแบ่งคะแนนตัวชี้วัด ${rescaled.length} ข้อ (${splits.join('+')} = ${nextRatio.formative}) อัตโนมัติแล้ว!`
+      );
+      return;
+    }
+
+    setEditingDoc({ ...editingDoc, score_ratio: updatedRatio });
+  };
+
+  const handleRebalanceCurrentIndicators = (overrideIndicators?: AcademicDocumentDto['indicators']) => {
+    if (!editingDoc) return;
+    const targetList = overrideIndicators || editingDoc.indicators;
+    if (targetList.length === 0) return;
+    const targetTotal = Math.max(0, Number(editingDoc.score_ratio.formative) || 0);
+    const splits = distributeFormativeScore(targetTotal, targetList.length);
+    const next = targetList.map((ind, idx) => ({
+      ...ind,
+      orderNo: idx + 1,
+      maxScore: splits[idx] ?? 0,
+    }));
+    setEditingDoc({ ...editingDoc, indicators: next });
+    showToast(
+      `จัดแบ่งคะแนนตัวชี้วัด ${next.length} ข้อให้ลงตัว ${splits.join('+')} = ${targetTotal} คะแนนแล้ว!`
+    );
+  };
+
+  const openObecIndicatorBrowser = () => {
+    if (!editingDoc) return;
+    setObecFilterGrade(editingDoc.grade_level || 'ป.5');
+    setObecFilterArea(editingDoc.learning_area || 'ALL');
+    setObecFilterType('ALL');
+    setObecSearchQ('');
+    const preRec = obecRecommendedQuery.data?.recommendedForSubject || [];
+    const defaultCount = Math.min(preRec.length, 5);
+    setObecSelectedIds(preRec.slice(0, defaultCount).map((i) => i.id));
+    setObecApplyMode('replace');
+    setObecBrowserOpen(true);
+  };
+
   // =========================================================================
   // VIEW B: ACTIVE DOCUMENT EDITOR WORKBENCH (ปพ.5 & อบ.)
   // =========================================================================
@@ -956,13 +1253,18 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               <input
                 type="number"
                 value={editingDoc.score_ratio.formative}
-                onChange={(e) =>
-                  setEditingDoc({
-                    ...editingDoc,
-                    score_ratio: { ...editingDoc.score_ratio, formative: Number(e.target.value) || 0 },
-                  })
-                }
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                onChange={(e) => {
+                  const val = Math.max(0, Number(e.target.value) || 0);
+                  handleScoreRatioChangeWithSync(
+                    {
+                      formative: val,
+                      midterm: editingDoc.score_ratio.midterm,
+                      final: editingDoc.score_ratio.final,
+                    },
+                    false
+                  );
+                }}
+                className="w-full rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-950 px-3 py-2 font-black text-indigo-700 dark:text-indigo-300"
               />
             </label>
             <label className="space-y-1">
@@ -976,7 +1278,7 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                     score_ratio: { ...editingDoc.score_ratio, midterm: Number(e.target.value) || 0 },
                   })
                 }
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
               />
             </label>
             <label className="space-y-1">
@@ -990,10 +1292,120 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                     score_ratio: { ...editingDoc.score_ratio, final: Number(e.target.value) || 0 },
                   })
                 }
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
               />
             </label>
           </div>
+
+          {/* Interactive Score-Ratio Preset Strip + Auto-Fetch OBEC Indicators Control */}
+          {(() => {
+            const ratioSum =
+              Number(editingDoc.score_ratio.formative || 0) +
+              Number(editingDoc.score_ratio.midterm || 0) +
+              Number(editingDoc.score_ratio.final || 0);
+            const recCount =
+              obecRecommendedQuery.data?.recommendedForSubject?.length ||
+              obecRecommendedQuery.data?.items?.length ||
+              0;
+            return (
+              <div className="rounded-2xl border-2 border-indigo-200/90 dark:border-indigo-900 bg-gradient-to-r from-indigo-50/90 via-sky-50/70 to-emerald-50/80 dark:from-indigo-950/40 dark:via-slate-900 dark:to-emerald-950/30 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-black text-indigo-900 dark:text-indigo-200">
+                      <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
+                      เลือกสัดส่วนคะแนนมาตรฐาน สพฐ. (คลิกเพื่อ Auto-Fetch ตัวชี้วัด &amp; แบ่งคะแนนทันที)
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${
+                        ratioSum === 100
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                          : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-200'
+                      }`}
+                    >
+                      รวม {editingDoc.score_ratio.formative}:{editingDoc.score_ratio.midterm}:
+                      {editingDoc.score_ratio.final} = {ratioSum}/100{' '}
+                      {ratioSum === 100 ? '✓' : '⚠ ควรรวม 100'}
+                    </span>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoSyncIndicatorsOnRatioChange}
+                      onChange={(e) => setAutoSyncIndicatorsOnRatioChange(e.target.checked)}
+                      className="rounded accent-indigo-600"
+                    />
+                    <span>Auto-Fetch &amp; แบ่งคะแนนตัวชี้วัดอัตโนมัติเมื่อปรับสัดส่วน</span>
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SCORE_RATIO_PRESETS.map((p) => {
+                    const isActive =
+                      editingDoc.score_ratio.formative === p.formative &&
+                      editingDoc.score_ratio.midterm === p.midterm &&
+                      editingDoc.score_ratio.final === p.final;
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() =>
+                          handleScoreRatioChangeWithSync(
+                            {
+                              formative: p.formative,
+                              midterm: p.midterm,
+                              final: p.final,
+                            },
+                            true
+                          )
+                        }
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-black border transition cursor-pointer ${
+                          isActive
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                            : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-indigo-200 dark:border-slate-700 hover:bg-indigo-50'
+                        }`}
+                      >
+                        {p.shortCode || `${p.formative}:${p.midterm}:${p.final}`}
+                      </button>
+                    );
+                  })}
+
+                  <div className="flex-1" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pool =
+                        (obecRecommendedQuery.data?.recommendedForSubject?.length || 0) > 0
+                          ? obecRecommendedQuery.data!.recommendedForSubject
+                          : obecRecommendedQuery.data?.items || [];
+                      if (pool.length === 0) {
+                        openObecIndicatorBrowser();
+                        return;
+                      }
+                      const ideal = Math.min(
+                        pool.length,
+                        Math.max(4, Math.min(6, Math.round(Math.max(40, editingDoc.score_ratio.formative) / 14)))
+                      );
+                      applyObecItemsToDoc(pool.slice(0, ideal), editingDoc.score_ratio.formative, 'replace');
+                    }}
+                    className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105 text-white text-[11px] font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    Auto-Fetch ตัวชี้วัด สพฐ. {editingDoc.grade_level} ({recCount} ข้อ)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={openObecIndicatorBrowser}
+                    className="px-3.5 py-1.5 rounded-full bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 text-white text-[11px] font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <BookMarked className="w-3.5 h-3.5" />
+                    เลือกตัวชี้วัด สพฐ. เอง / กำหนดจำนวนข้อ
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Preset Ratio + Rounding Policy */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
@@ -1015,25 +1427,24 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
             </label>
 
             <label className="space-y-1">
-              <span className="font-bold">สัดส่วนคะแนนยอดนิยม (เลือกเพื่อเติม 3 ช่อง)</span>
+              <span className="font-bold">สัดส่วนคะแนนยอดนิยม (ดึงตัวชี้วัด + แบ่งคะแนนอัตโนมัติ)</span>
               <select
-                defaultValue=""
+                value=""
                 onChange={(e) => {
                   const chosen = SCORE_RATIO_PRESETS[Number(e.target.value)];
                   if (!chosen) return;
-                  setEditingDoc({
-                    ...editingDoc,
-                    score_ratio: {
-                      ...editingDoc.score_ratio,
+                  handleScoreRatioChangeWithSync(
+                    {
                       formative: chosen.formative,
                       midterm: chosen.midterm,
                       final: chosen.final,
                     },
-                  });
+                    true
+                  );
                 }}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-semibold"
               >
-                <option value="">— เลือกเพื่อเติม 3 ช่อง —</option>
+                <option value="">— เลือกเพื่อเติม 3 ช่อง &amp; ซิงค์ตัวชี้วัด —</option>
                 {SCORE_RATIO_PRESETS.map((p, idx) => (
                   <option key={p.label} value={idx}>
                     {p.label}
@@ -1074,8 +1485,35 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`px-2.5 py-1 rounded-full text-[11px] font-black ${
+                  indTotalMax === editingDoc.score_ratio.formative
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                    : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
+                }`}
+              >
+                ตัวชี้วัด {editingDoc.indicators.length} ข้อ · รวม {indTotalMax}/
+                {editingDoc.score_ratio.formative} คะแนน{' '}
+                {indTotalMax === editingDoc.score_ratio.formative ? '✓ ตรงสัดส่วน' : '⚠ ยังไม่ตรงสัดส่วน'}
+              </span>
+              {indTotalMax !== editingDoc.score_ratio.formative && editingDoc.indicators.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleRebalanceCurrentIndicators()}
+                  className="px-3 py-1.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-black cursor-pointer shadow-xs"
+                >
+                  แบ่งให้ครบ {editingDoc.score_ratio.formative} คะแนน
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openObecIndicatorBrowser}
+                className="px-3 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1 cursor-pointer shadow-xs"
+              >
+                <BookMarked className="w-3.5 h-3.5" /> คลังตัวชี้วัด สพฐ.
+              </button>
               <label className="inline-flex items-center gap-1.5 font-bold">
-                <span>เกณฑ์ผ่านตัวชี้วัด (%)</span>
+                <span>เกณฑ์ผ่าน (%)</span>
                 <input
                   type="number"
                   value={editingDoc.score_ratio.passIndicatorPct}
@@ -1088,26 +1526,28 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                       },
                     })
                   }
-                  className="w-16 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-center font-bold"
+                  className="w-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-center font-bold"
                 />
               </label>
               <button
                 type="button"
                 onClick={() => {
                   const nextIdx = editingDoc.indicators.length + 1;
-                  setEditingDoc({
-                    ...editingDoc,
-                    indicators: [
-                      ...editingDoc.indicators,
-                      {
-                        id: `ind-${Date.now()}`,
-                        orderNo: nextIdx,
-                        code: `ตัวชี้วัด ${nextIdx}`,
-                        description: 'คำอธิบายตัวชี้วัด/ผลการเรียนรู้',
-                        maxScore: 10,
-                      },
-                    ],
-                  });
+                  const appended = [
+                    ...editingDoc.indicators,
+                    {
+                      id: `ind-${Date.now()}`,
+                      orderNo: nextIdx,
+                      code: `ตัวชี้วัด ${nextIdx}`,
+                      description: 'คำอธิบายตัวชี้วัด/ผลการเรียนรู้',
+                      maxScore: 10,
+                    },
+                  ];
+                  if (autoSyncIndicatorsOnRatioChange) {
+                    handleRebalanceCurrentIndicators(appended);
+                  } else {
+                    setEditingDoc({ ...editingDoc, indicators: appended });
+                  }
                 }}
                 className="px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 font-bold cursor-pointer"
               >
@@ -1159,13 +1599,16 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                 />
                 <button
                   type="button"
-                  onClick={() =>
-                    setEditingDoc({
-                      ...editingDoc,
-                      indicators: editingDoc.indicators.filter((x) => x.id !== ind.id),
-                    })
-                  }
+                  onClick={() => {
+                    const remaining = editingDoc.indicators.filter((x) => x.id !== ind.id);
+                    if (autoSyncIndicatorsOnRatioChange && remaining.length > 0) {
+                      handleRebalanceCurrentIndicators(remaining);
+                    } else {
+                      setEditingDoc({ ...editingDoc, indicators: remaining });
+                    }
+                  }}
                   className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
+                  title="ลบตัวชี้วัดนี้"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -1240,7 +1683,19 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                   return (
                     <tr key={stu.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
                       <td className="p-2 text-center font-mono text-slate-500">{stu.no}</td>
-                      <td className="p-2 font-bold">{stu.fullName}</td>
+                      <td className="p-2 font-bold">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQuickViewStudent(buildQuickViewFromDocStudent(stu, editingDoc))
+                          }
+                          className="inline-flex items-center gap-1.5 text-left hover:text-indigo-700 dark:hover:text-indigo-300 cursor-pointer group"
+                          title="คลิกดูบัตรประจำตัวนักเรียน (Quick View)"
+                        >
+                          <CreditCard className="w-3.5 h-3.5 text-indigo-500 opacity-70 group-hover:opacity-100 shrink-0" />
+                          <span className="group-hover:underline">{stu.fullName}</span>
+                        </button>
+                      </td>
                       {editingDoc.indicators.map((ind) => {
                         const val = stu.indicatorScores?.[ind.id] ?? 0;
                         const cellOver = val > ind.maxScore;
@@ -1593,15 +2048,27 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                         />
                       </td>
                       <td className="p-1.5">
-                        <input
-                          value={stu.fullName}
-                          onChange={(e) => {
-                            const next = [...editingDoc.students];
-                            next[idx] = { ...next[idx], fullName: e.target.value };
-                            setEditingDoc({ ...editingDoc, students: next });
-                          }}
-                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
-                        />
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQuickViewStudent(buildQuickViewFromDocStudent(stu, editingDoc))
+                            }
+                            className="p-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer shrink-0"
+                            title="ดูบัตรประจำตัวนักเรียน (Quick View)"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                          </button>
+                          <input
+                            value={stu.fullName}
+                            onChange={(e) => {
+                              const next = [...editingDoc.students];
+                              next[idx] = { ...next[idx], fullName: e.target.value };
+                              setEditingDoc({ ...editingDoc, students: next });
+                            }}
+                            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
+                          />
+                        </div>
                       </td>
                       <td className="p-1.5 text-center">
                         <input
@@ -2054,6 +2521,319 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
             penAttMutation.mutate({ docId: editingDoc.id, date, markAll: 'PRESENT' })
           }
         />
+
+        {/* Student ID Card Quick-View Modal */}
+        <StudentIdQuickViewModal
+          open={Boolean(quickViewStudent)}
+          student={quickViewStudent}
+          studentsList={docQuickViewList}
+          onSelectStudent={(s) => setQuickViewStudent(s)}
+          onClose={() => setQuickViewStudent(null)}
+          onOpenGisMap={
+            onNavigate
+              ? () => {
+                  setQuickViewStudent(null);
+                  onNavigate('/classroom/home-visits');
+                }
+              : undefined
+          }
+          onOpenIdCardStudio={
+            onNavigate
+              ? () => {
+                  setQuickViewStudent(null);
+                  onNavigate('/classroom/student-id-cards');
+                }
+              : undefined
+          }
+        />
+
+        {/* OBEC Core Curriculum Indicator Picker Modal */}
+        {obecBrowserOpen && (() => {
+          const browserItems = obecBrowserQuery.data?.items || [];
+          const selectedItems = browserItems.filter((it) => obecSelectedIds.includes(it.id));
+          const targetTotal = Math.max(0, Number(editingDoc.score_ratio.formative) || 0);
+          const effectiveCount =
+            obecApplyMode === 'append'
+              ? editingDoc.indicators.length + selectedItems.length
+              : selectedItems.length;
+          const previewSplits = distributeFormativeScore(targetTotal, effectiveCount);
+          const selectedScoreMap = new Map<string, number>();
+          selectedItems.forEach((it, idx) => {
+            const pos = obecApplyMode === 'append' ? editingDoc.indicators.length + idx : idx;
+            selectedScoreMap.set(it.id, previewSplits[pos] ?? 0);
+          });
+
+          return (
+            <div
+              className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+              onClick={() => setObecBrowserOpen(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-[28px] bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-popup-spring"
+              >
+                {/* Modal Header */}
+                <div className="bg-gradient-to-r from-indigo-700 via-blue-700 to-emerald-600 text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-200">
+                      <BookMarked className="w-3.5 h-3.5" />
+                      คลังตัวชี้วัดหลักสูตรแกนกลางการศึกษาขั้นพื้นฐาน สพฐ. (อ.3 – ม.3)
+                    </div>
+                    <h3 className="text-base font-black mt-0.5">
+                      เลือกตัวชี้วัดแยกตามระดับชั้น / รายวิชา · แบ่งสัดส่วนคะแนนอัตโนมัติ ({targetTotal} คะแนน)
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setObecBrowserOpen(false)}
+                    className="p-2 rounded-full bg-white/15 hover:bg-white/25 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Filters */}
+                <div className="p-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-2.5 shrink-0">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <select
+                      value={obecFilterGrade}
+                      onChange={(e) => setObecFilterGrade(e.target.value)}
+                      className="rounded-xl border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-black"
+                    >
+                      <option value="ALL">ทุกระดับชั้น (อ.3 – ม.3)</option>
+                      <optgroup label="ตามช่วงชั้น">
+                        <option value="LEVEL:EARLY_CHILDHOOD">ช่วงชั้นปฐมวัย (อ.3)</option>
+                        <option value="LEVEL:LOWER_PRIMARY">ประถมต้น (ป.1–ป.3)</option>
+                        <option value="LEVEL:UPPER_PRIMARY">ประถมปลาย (ป.4–ป.6)</option>
+                        <option value="LEVEL:LOWER_SECONDARY">มัธยมต้น (ม.1–ม.3)</option>
+                      </optgroup>
+                      <optgroup label="แยกตามระดับชั้น">
+                        {['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'].map(
+                          (g) => (
+                            <option key={g} value={g}>
+                              ชั้น {g}
+                            </option>
+                          )
+                        )}
+                      </optgroup>
+                    </select>
+
+                    <select
+                      value={obecFilterArea}
+                      onChange={(e) => setObecFilterArea(e.target.value)}
+                      className="rounded-xl border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold"
+                    >
+                      <option value="ALL">ทุกกลุ่มสาระการเรียนรู้</option>
+                      {(obecBrowserQuery.data?.learningAreas || [
+                        'ภาษาไทย',
+                        'คณิตศาสตร์',
+                        'วิทยาศาสตร์และเทคโนโลยี',
+                        'สังคมศึกษา ศาสนา และวัฒนธรรม',
+                        'สุขศึกษาและพลศึกษา',
+                        'ศิลปะ',
+                        'การงานอาชีพ',
+                        'ภาษาต่างประเทศ',
+                        'ปฐมวัย',
+                      ]).map((area) => (
+                        <option key={area} value={area}>
+                          {area}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="flex items-center gap-1 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 p-1">
+                      {(['ALL', 'ระหว่างทาง', 'ปลายทาง'] as const).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setObecFilterType(t)}
+                          className={`flex-1 py-1 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                            obecFilterType === t
+                              ? 'bg-indigo-600 text-white'
+                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {t === 'ALL' ? 'ทั้งหมด' : t}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                      <input
+                        value={obecSearchQ}
+                        onChange={(e) => setObecSearchQ(e.target.value)}
+                        placeholder="ค้นหารหัส ค 1.1, ว 4.2, คำสำคัญ..."
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 py-2 text-xs font-semibold"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Quick Count Selection Strip + Live Split Preview */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-black text-slate-600 dark:text-slate-300">
+                        เลือกจำนวนข้อด่วน:
+                      </span>
+                      {[3, 4, 5, 6, 8].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          disabled={browserItems.length === 0}
+                          onClick={() =>
+                            setObecSelectedIds(browserItems.slice(0, n).map((i) => i.id))
+                          }
+                          className="px-2.5 py-1 rounded-full border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 hover:bg-indigo-50 text-[11px] font-black text-indigo-700 dark:text-indigo-300 cursor-pointer disabled:opacity-40"
+                        >
+                          {n} ข้อ
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={browserItems.length === 0}
+                        onClick={() => setObecSelectedIds(browserItems.map((i) => i.id))}
+                        className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black cursor-pointer disabled:opacity-40"
+                      >
+                        เลือกทั้งหมด ({browserItems.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setObecSelectedIds([])}
+                        className="px-2.5 py-1 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        ล้างที่เลือก
+                      </button>
+                    </div>
+
+                    <div className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-3 py-1 rounded-full">
+                      {effectiveCount > 0
+                        ? `แบ่ง ${targetTotal} คะแนน ÷ ${effectiveCount} ข้อ = ${previewSplits.join(' + ')}`
+                        : `กรุณาเลือกอย่างน้อย 1 ตัวชี้วัด (เป้าหมาย ${targetTotal} คะแนน)`}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Indicator List */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                  {obecBrowserQuery.isLoading ? (
+                    <div className="py-12 text-center text-slate-500 font-bold">
+                      กำลังโหลดคลังตัวชี้วัดหลักสูตรแกนกลาง สพฐ....
+                    </div>
+                  ) : browserItems.length === 0 ? (
+                    <div className="py-12 text-center text-slate-500 font-bold">
+                      ไม่พบตัวชี้วัดที่ตรงกับตัวกรอง ลองเปลี่ยนกลุ่มสาระฯ หรือคำค้นหา
+                    </div>
+                  ) : (
+                    browserItems.map((item) => {
+                      const checked = obecSelectedIds.includes(item.id);
+                      const assignedMax = selectedScoreMap.get(item.id);
+                      return (
+                        <label
+                          key={item.id}
+                          className={`flex items-start gap-3 p-3 rounded-2xl border-2 cursor-pointer transition ${
+                            checked
+                              ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/30 shadow-xs'
+                              : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-200'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setObecSelectedIds(
+                                e.target.checked
+                                  ? [...obecSelectedIds, item.id]
+                                  : obecSelectedIds.filter((id) => id !== item.id)
+                              )
+                            }
+                            className="mt-1 rounded accent-indigo-600 shrink-0"
+                          />
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-mono font-black text-[11px]">
+                                {item.code}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-[10.5px]">
+                                ชั้น {item.grade_level}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-200 font-bold text-[10.5px]">
+                                {item.subject_focus}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full font-black text-[10.5px] ${
+                                  item.indicator_type === 'ปลายทาง'
+                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+                                    : 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200'
+                                }`}
+                              >
+                                ตัวชี้วัด{item.indicator_type}
+                              </span>
+                            </div>
+                            <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-relaxed">
+                              {item.description}
+                            </p>
+                          </div>
+                          {checked && assignedMax !== undefined && (
+                            <div className="shrink-0 text-right">
+                              <div className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white font-black text-xs">
+                                {assignedMax} คะแนน
+                              </div>
+                            </div>
+                          )}
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Modal Footer */}
+                <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-3 text-xs font-bold">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="radio"
+                        checked={obecApplyMode === 'replace'}
+                        onChange={() => setObecApplyMode('replace')}
+                        className="accent-indigo-600"
+                      />
+                      <span>แทนที่ตัวชี้วัดเดิมทั้งหมด</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="radio"
+                        checked={obecApplyMode === 'append'}
+                        onChange={() => setObecApplyMode('append')}
+                        className="accent-indigo-600"
+                      />
+                      <span>เพิ่มต่อท้ายตัวชี้วัดเดิม</span>
+                    </label>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setObecBrowserOpen(false)}
+                      className="px-4 py-2 rounded-full bg-slate-200 dark:bg-slate-800 font-bold cursor-pointer"
+                    >
+                      ยกเลิก
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedItems.length === 0}
+                      onClick={() => {
+                        applyObecItemsToDoc(selectedItems, targetTotal, obecApplyMode);
+                        setObecBrowserOpen(false);
+                      }}
+                      className="px-5 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-emerald-600 hover:brightness-105 text-white font-black shadow-sm cursor-pointer disabled:opacity-40"
+                    >
+                      นำ {selectedItems.length} ตัวชี้วัดไปใช้ &amp; แบ่ง {targetTotal} คะแนน
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Smart Create ปพ.5 Wizard Modal (Pick from School Curriculum DB OR Any Custom Subject!) */}
       {createWizardOpen && (

@@ -7,8 +7,10 @@ import {
   Compass,
   CreditCard,
   Crosshair,
+  Database,
   ExternalLink,
   Eye,
+  Globe,
   Home,
   Layers,
   LocateFixed,
@@ -17,6 +19,7 @@ import {
   Navigation,
   Phone,
   PiggyBank,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Route,
@@ -33,6 +36,7 @@ import {
 import { apiRequest } from '../../lib/apiClient';
 import { resizeImageFileToDataUrl } from '../../lib/imageResizeHelper';
 import { useSiteSettings } from '../../context/SiteSettingsContext';
+import { StudentIdQuickViewModal, type StudentQuickViewProfile } from './StudentIdQuickViewModal';
 
 // ============================================================================
 // Types (mirror /api/home-visits-gis/overview)
@@ -67,6 +71,7 @@ interface GisStudent {
   google_maps_url: string;
   google_maps_nav_url: string;
   google_street_view_url: string;
+  google_maps_3d_url?: string;
   house_photo_url: string;
   visit_status: VisitStatus;
   visit_date: string;
@@ -135,12 +140,29 @@ interface SchoolCenter {
   default_cluster_radius_km: number;
 }
 
+interface SchoolDatabaseProfile {
+  schoolName: string;
+  schoolCodeObec: string;
+  schoolCodeSmis: string;
+  affiliation: string;
+  address: string;
+  directorName: string;
+  academicYear: string;
+  semester: string;
+  totalSchoolStudents: number;
+  totalSchoolTeachers: number;
+  serviceVillageCount: number;
+  googleMapsSchoolUrl: string;
+  googleMaps3dUrl: string;
+}
+
 interface GisOverviewDto {
   ok: boolean;
   access: { isSuperAdmin: boolean; role: string; allowedGrades: string[]; totalInScope: number };
   mode: 'village' | 'proximity';
   radiusKm: number;
   schoolCenter: SchoolCenter;
+  schoolDatabaseProfile?: SchoolDatabaseProfile;
   serviceVillages: ServiceVillage[];
   distanceRingsKm: number[];
   gradeCounts: Record<string, number>;
@@ -190,16 +212,62 @@ const COORD_META: Record<CoordSource, string> = {
   ESTIMATED: 'พิกัดประมาณการ',
 };
 
-type Basemap = 'satellite' | 'street' | 'vector';
+type Basemap =
+  | 'google_hybrid'
+  | 'google_satellite'
+  | 'google_roadmap'
+  | 'google_terrain'
+  | 'esri_satellite'
+  | 'vector';
 
 const BASEMAP_URL: Record<Exclude<Basemap, 'vector'>, (x: number, y: number, z: number) => string> = {
-  satellite: (x, y, z) =>
+  google_hybrid: (x, y, z) => `https://mt1.google.com/vt/lyrs=y&hl=th&x=${x}&y=${y}&z=${z}`,
+  google_satellite: (x, y, z) => `https://mt1.google.com/vt/lyrs=s&hl=th&x=${x}&y=${y}&z=${z}`,
+  google_roadmap: (x, y, z) => `https://mt1.google.com/vt/lyrs=m&hl=th&x=${x}&y=${y}&z=${z}`,
+  google_terrain: (x, y, z) => `https://mt1.google.com/vt/lyrs=p&hl=th&x=${x}&y=${y}&z=${z}`,
+  esri_satellite: (x, y, z) =>
     `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
-  street: (x, y, z) =>
-    `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
 };
+const ESRI_FALLBACK_TILE = (x: number, y: number, z: number) =>
+  `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
 const LABEL_OVERLAY_URL = (x: number, y: number, z: number) =>
   `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x}`;
+
+function toStudentQuickViewProfile(s: GisStudent): StudentQuickViewProfile {
+  return {
+    id: s.student_id,
+    student_code: s.student_code,
+    full_name: s.full_name,
+    prefix: s.prefix,
+    first_name: s.first_name,
+    last_name: s.last_name,
+    gender: s.gender,
+    national_id_masked: s.national_id_masked,
+    birth_date_th: s.birth_date_th,
+    grade_level: s.grade_level,
+    room_number: s.room_number,
+    student_number: s.student_number,
+    status: 'ACTIVE',
+    address: s.address_text,
+    phone: s.phone,
+    guardian_name: s.guardian_name,
+    guardian_phone: s.guardian_phone,
+    photo_url: s.photo_url,
+    latitude: s.latitude,
+    longitude: s.longitude,
+    moo_no: s.moo_no,
+    village_name: s.village_name,
+    distance_km: s.distance_km,
+    direction_th: s.direction_th,
+    visit_status: s.visit_status,
+    sdq_risk_level: s.sdq_risk_level,
+    sdq_score: s.sdq_score,
+    house_photo_url: s.house_photo_url,
+    google_maps_url: s.google_maps_url,
+    google_maps_nav_url: s.google_maps_nav_url,
+    google_street_view_url: s.google_street_view_url,
+  };
+}
 
 function projectPx(lat: number, lng: number, z = MAP_Z): { x: number; y: number } {
   const scale = TILE * 2 ** z;
@@ -357,23 +425,42 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
   const [clusterFilter, setClusterFilter] = useState('ALL');
   const [search, setSearch] = useState('');
 
-  // 2D / 2.5D camera
-  const [basemap, setBasemap] = useState<Basemap>('satellite');
+  // 2D / 2.5D / 3D Google Maps GIS camera
+  const [basemap, setBasemap] = useState<Basemap>('google_hybrid');
   const [showLabels, setShowLabels] = useState(true);
-  const [tilt, setTilt] = useState(48);
-  const [rotate, setRotate] = useState(-12);
-  const [zoom, setZoom] = useState(0.95);
-  const [pan, setPan] = useState({ x: 0, y: 30 });
+  const [tilt, setTilt] = useState(56);
+  const [rotate, setRotate] = useState(-18);
+  const [zoom, setZoom] = useState(1.05);
+  const [pan, setPan] = useState({ x: 0, y: 36 });
   const [showRings, setShowRings] = useState(true);
   const [showHalos, setShowHalos] = useState(true);
+  const [show3dPillars, setShow3dPillars] = useState(true);
 
   // Interaction
   const [hover, setHover] = useState<{ s: GisStudent; x: number; y: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [quickViewStudent, setQuickViewStudent] = useState<StudentQuickViewProfile | null>(null);
   const [googleTarget, setGoogleTarget] = useState<{ lat: number; lng: number; label: string } | null>(null);
   const [googleLayer, setGoogleLayer] = useState<'k' | 'm'>('k');
   const [toast, setToast] = useState('');
   const [centerEditOpen, setCenterEditOpen] = useState(false);
+
+  const autofetchSchoolDbMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{
+        ok: boolean;
+        schoolCodeObec: string;
+        reanchoredCount: number;
+        totalSyncedStudents: number;
+      }>('/home-visits-gis/autofetch-school-db', { method: 'POST' }),
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ['home-visits-gis'] });
+      showToast(
+        `Auto-Fetch ฐานข้อมูลจริง โรงเรียนบ้านหาดเค็ด (${res.schoolCodeObec}) สำเร็จ! ซิงค์นักเรียน ${res.totalSyncedStudents} คนครบ 5 หมู่บ้าน ต.เมืองจัง`
+      );
+    },
+    onError: (e: unknown) => showToast(e instanceof Error ? e.message : 'Auto-Fetch ไม่สำเร็จ'),
+  });
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ px: number; py: number; mode: 'pan' | 'rotate'; startPan: { x: number; y: number }; startRot: number; startTilt: number } | null>(null);
@@ -506,19 +593,30 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
     setPan({ x: -rx, y: -ry });
   };
 
-  const resetView = (mode: '2d' | '25d') => {
+  const resetView = (mode: '2d' | '25d' | '3d') => {
     if (mode === '2d') {
       setTilt(0);
       setRotate(0);
-      setZoom(0.85);
+      setZoom(0.9);
       setPan({ x: 0, y: 0 });
-    } else {
-      setTilt(48);
+    } else if (mode === '25d') {
+      setTilt(44);
       setRotate(-12);
-      setZoom(0.95);
-      setPan({ x: 0, y: 30 });
+      setZoom(0.98);
+      setPan({ x: 0, y: 24 });
+    } else {
+      setTilt(58);
+      setRotate(-22);
+      setZoom(1.12);
+      setPan({ x: 0, y: 42 });
+      setShow3dPillars(true);
     }
   };
+
+  const quickViewList = useMemo(
+    () => visibleStudents.map(toStudentQuickViewProfile),
+    [visibleStudents]
+  );
 
   const openStudent = (s: GisStudent) => {
     setSelectedId(s.student_id);
@@ -545,6 +643,8 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
   }
 
   const sm = data.summary;
+  const schoolProfile = data.schoolDatabaseProfile;
+  const is3dActive = tilt >= 50 && show3dPillars;
   const schoolStage = toStage(center.latitude, center.longitude);
   const gradeKeys = GRADE_ORDER.filter((g) => data.gradeCounts[g]);
   const selectedStage = selected ? toStage(selected.latitude, selected.longitude) : null;
@@ -552,6 +652,7 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
   const googleLat = googleTarget?.lat ?? selected?.latitude ?? center.latitude;
   const googleLng = googleTarget?.lng ?? selected?.longitude ?? center.longitude;
   const googleZoom = googleTarget || selected ? 17 : 15;
+  const google3dDirectUrl = `https://www.google.com/maps/@${googleLat},${googleLng},320a,35y,0h,55t/data=!3m1!1e3`;
 
   const cw = containerRef.current?.clientWidth || 900;
 
@@ -567,25 +668,51 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
       <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-gradient-to-br from-emerald-50 via-white to-sky-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 text-[11px] font-black">
-              GIS เยี่ยมบ้านนักเรียน · Google Maps · 2D / 2.5D
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 text-[11px] font-black">
+                Google Maps GIS · 2D / 2.5D / 3D · SDQ
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 text-[11px] font-black inline-flex items-center gap-1">
+                <Database className="w-3 h-3" />
+                รหัส สพฐ. {schoolProfile?.schoolCodeObec || '1055250417'} · SMIS{' '}
+                {schoolProfile?.schoolCodeSmis || '55010228'}
+              </span>
+            </div>
             <h2 className="text-lg sm:text-xl font-black mt-1 text-slate-900 dark:text-white flex items-center gap-2">
               <MapIcon className="w-5 h-5 text-emerald-600" /> แผนที่บ้านนักเรียน {center.school_name}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              ศูนย์กลาง: {center.address} ({center.latitude.toFixed(4)}, {center.longitude.toFixed(4)}) ·{' '}
+              พิกัดโรงเรียนจริง: {center.address} ({center.latitude.toFixed(6)}, {center.longitude.toFixed(6)}) ·{' '}
+              นักเรียนในฐานข้อมูลโรงเรียน {schoolProfile?.totalSchoolStudents ?? sm.totalStudents} คน · ครู{' '}
+              {schoolProfile?.totalSchoolTeachers ?? 0} ท่าน ·{' '}
               {data.access.isSuperAdmin ? 'Super Admin เห็นทุกช่วงชั้น' : `แสดงเฉพาะชั้น ${data.access.allowedGrades.join(', ')}`}
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              disabled={autofetchSchoolDbMutation.isPending}
+              onClick={() => autofetchSchoolDbMutation.mutate()}
+              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:brightness-105 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${autofetchSchoolDbMutation.isPending ? 'animate-spin' : ''}`} />
+              Auto-Fetch ฐานข้อมูลโรงเรียนจริง
+            </button>
+            <a
+              href={schoolProfile?.googleMaps3dUrl || google3dDirectUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-sky-700 text-white text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-110"
+            >
+              <Globe className="w-3.5 h-3.5 text-emerald-400" /> Google Maps 3D
+            </a>
             <a
               href={`https://www.google.com/maps?q=${center.latitude},${center.longitude}`}
               target="_blank"
               rel="noreferrer"
               className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-slate-50"
             >
-              <School className="w-3.5 h-3.5 text-indigo-600" /> โรงเรียนบน Google Maps
+              <School className="w-3.5 h-3.5 text-indigo-600" /> พิกัดโรงเรียน
             </a>
             {data.access.isSuperAdmin && (
               <button
@@ -623,8 +750,8 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
           <div className="flex flex-wrap gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl font-bold">
             {(
               [
-                { k: 'gis', label: 'แผนที่ GIS 2D / 2.5D (หมุน-เอียงได้)', icon: Box },
-                { k: 'google', label: 'Google Maps ดาวเทียม/ถนนจริง', icon: MapIcon },
+                { k: 'gis', label: 'Google Maps GIS 2D / 2.5D / 3D', icon: Box },
+                { k: 'google', label: 'Google Maps ฝังตรง + บัตร นร.', icon: MapIcon },
                 { k: 'clusters', label: 'จัดกลุ่มสายเยี่ยมบ้าน', icon: Route },
               ] as const
             ).map((v) => (
@@ -801,14 +928,21 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                       src={BASEMAP_URL[basemap](t.x, t.y, MAP_Z)}
                       alt=""
                       draggable={false}
+                      referrerPolicy="no-referrer"
                       onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
+                        const img = e.currentTarget as HTMLImageElement;
+                        if (!img.dataset.fallbackUsed && basemap !== 'esri_satellite') {
+                          img.dataset.fallbackUsed = '1';
+                          img.src = ESRI_FALLBACK_TILE(t.x, t.y, MAP_Z);
+                        } else {
+                          img.style.visibility = 'hidden';
+                        }
                       }}
                       className="absolute pointer-events-none"
                       style={{ left: t.left, top: t.top, width: TILE, height: TILE }}
                     />
                   ))}
-                {basemap === 'satellite' &&
+                {(basemap === 'esri_satellite' || basemap === 'google_satellite') &&
                   showLabels &&
                   tiles.map((t) => (
                     <img
@@ -819,7 +953,7 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                       onError={(e) => {
                         (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
                       }}
-                      className="absolute pointer-events-none opacity-90"
+                      className="absolute pointer-events-none opacity-85"
                       style={{ left: t.left, top: t.top, width: TILE, height: TILE }}
                     />
                   ))}
@@ -926,11 +1060,20 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                   );
                 })}
 
-                {/* School landmark (center) */}
+                {/* School landmark (center) with 3D extruded beacon in 3D mode */}
                 <div className="absolute" style={{ left: schoolStage.x, top: schoolStage.y, transformStyle: 'preserve-3d' }}>
+                  {is3dActive && (
+                    <div
+                      className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-indigo-400/80 bg-indigo-500/25 shadow-lg"
+                      style={{ width: 52, height: 52 }}
+                    />
+                  )}
                   <div
                     className="flex flex-col items-center"
-                    style={{ transform: `translate(-50%, -100%) ${billboard}`, transformOrigin: 'bottom center' }}
+                    style={{
+                      transform: `translate(-50%, -100%) ${billboard}`,
+                      transformOrigin: 'bottom center',
+                    }}
                   >
                     <div className="px-2.5 py-1 rounded-xl bg-indigo-700 text-white text-[11px] font-black shadow-xl whitespace-nowrap border-2 border-white flex items-center gap-1">
                       <School className="w-3.5 h-3.5" /> {center.school_name}
@@ -938,21 +1081,45 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                     <div className="w-11 h-11 mt-1 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 border-[3px] border-white shadow-2xl flex items-center justify-center">
                       <School className="w-5 h-5 text-white" />
                     </div>
-                    <div className="w-0 h-0 border-l-[7px] border-r-[7px] border-t-[11px] border-l-transparent border-r-transparent border-t-violet-600" />
+                    {is3dActive ? (
+                      <div className="w-2.5 h-10 bg-gradient-to-b from-indigo-500 via-violet-500 to-indigo-900/80 rounded-b-full border-x border-white/50 shadow-xl -mt-1" />
+                    ) : (
+                      <div className="w-0 h-0 border-l-[7px] border-r-[7px] border-t-[11px] border-l-transparent border-r-transparent border-t-violet-600" />
+                    )}
                   </div>
                 </div>
 
-                {/* Student home pins (billboards) */}
+                {/* Student home pins (billboards + 3D elevation pillars in 3D mode) */}
                 {visibleStudents.map((s) => {
                   const p = toStage(s.latitude, s.longitude);
                   const col = pinColor(s);
                   const isSel = s.student_id === selectedId;
+                  const pillarH = is3dActive
+                    ? isSel
+                      ? 38
+                      : s.sdq_risk_level === 'PROBLEM'
+                      ? 30
+                      : s.sdq_risk_level === 'RISK'
+                      ? 22
+                      : 16
+                    : 0;
                   return (
                     <div
                       key={s.student_id}
                       className="absolute"
                       style={{ left: p.x, top: p.y, transformStyle: 'preserve-3d', zIndex: isSel ? 30 : 10 }}
                     >
+                      {is3dActive && (
+                        <div
+                          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
+                          style={{
+                            width: isSel ? 22 : 14,
+                            height: isSel ? 22 : 14,
+                            background: `${col}55`,
+                            border: `1.5px solid ${col}`,
+                          }}
+                        />
+                      )}
                       <button
                         type="button"
                         data-map-ui="pin"
@@ -976,10 +1143,20 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                         >
                           <StudentAvatar s={s} size={30} ring="#ffffff" />
                         </div>
-                        <div
-                          className="w-0 h-0 border-l-[5px] border-r-[5px] border-t-[8px] border-l-transparent border-r-transparent -mt-[1px]"
-                          style={{ borderTopColor: col }}
-                        />
+                        {pillarH > 0 ? (
+                          <div
+                            className="w-[3px] rounded-b-full shadow-md -mt-[1px]"
+                            style={{
+                              height: pillarH,
+                              background: `linear-gradient(to bottom, ${col}, #0f172a)`,
+                            }}
+                          />
+                        ) : (
+                          <div
+                            className="w-0 h-0 border-l-[5px] border-r-[5px] border-t-[8px] border-l-transparent border-r-transparent -mt-[1px]"
+                            style={{ borderTopColor: col }}
+                          />
+                        )}
                         {isSel && (
                           <span className="mt-0.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black whitespace-nowrap">
                             {s.first_name}
@@ -1013,9 +1190,9 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
               {/* Camera controls */}
               <div
                 data-map-ui="controls"
-                className="absolute top-3 left-3 z-30 w-[230px] rounded-2xl bg-white/92 dark:bg-slate-900/92 backdrop-blur border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-2 text-[11px] cursor-default"
+                className="absolute top-3 left-3 z-30 w-[246px] rounded-2xl bg-white/92 dark:bg-slate-900/92 backdrop-blur border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-2 text-[11px] cursor-default"
               >
-                <div className="grid grid-cols-2 gap-1">
+                <div className="grid grid-cols-3 gap-1">
                   <button
                     type="button"
                     onClick={() => resetView('2d')}
@@ -1023,21 +1200,30 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                       tilt === 0 ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
                     }`}
                   >
-                    <Square className="w-3.5 h-3.5" /> 2D ตรง
+                    <Square className="w-3 h-3" /> 2D
                   </button>
                   <button
                     type="button"
                     onClick={() => resetView('25d')}
                     className={`py-1.5 rounded-lg font-black inline-flex items-center justify-center gap-1 cursor-pointer ${
-                      tilt > 0 ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
+                      tilt > 0 && tilt < 52 ? 'bg-sky-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
                     }`}
                   >
-                    <Box className="w-3.5 h-3.5" /> 2.5D กึ่ง 3 มิติ
+                    <Box className="w-3 h-3" /> 2.5D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => resetView('3d')}
+                    className={`py-1.5 rounded-lg font-black inline-flex items-center justify-center gap-1 cursor-pointer ${
+                      tilt >= 52 ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
+                    }`}
+                  >
+                    <Globe className="w-3 h-3" /> 3D
                   </button>
                 </div>
                 <label className="block">
                   <div className="flex justify-between font-bold"><span>เอียงมุมมอง (Tilt)</span><span>{tilt}°</span></div>
-                  <input type="range" min={0} max={62} value={tilt} onChange={(e) => setTilt(Number(e.target.value))} className="w-full accent-emerald-600" />
+                  <input type="range" min={0} max={64} value={tilt} onChange={(e) => setTilt(Number(e.target.value))} className="w-full accent-emerald-600" />
                 </label>
                 <label className="block">
                   <div className="flex justify-between font-bold"><span>หมุนแผนที่ (Rotate)</span><span>{rotate}°</span></div>
@@ -1060,15 +1246,19 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                     onChange={(e) => setBasemap(e.target.value as Basemap)}
                     className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1"
                   >
-                    <option value="satellite">ภาพดาวเทียม (Esri World Imagery)</option>
-                    <option value="street">แผนที่ถนน (Esri Street)</option>
+                    <option value="google_hybrid">Google Maps ดาวเทียม + ชื่อถนน/หมู่บ้าน</option>
+                    <option value="google_satellite">Google Maps ดาวเทียมล้วน</option>
+                    <option value="google_roadmap">Google Maps แผนที่ถนน (ไทย)</option>
+                    <option value="google_terrain">Google Maps ภูมิประเทศ (Terrain)</option>
+                    <option value="esri_satellite">Esri World Imagery (สำรอง)</option>
                     <option value="vector">แผนที่เวกเตอร์ GIS</option>
                   </select>
                 </div>
                 <div className="flex flex-wrap gap-x-2.5 gap-y-1 font-bold">
                   <label className="inline-flex items-center gap-1"><input type="checkbox" checked={showRings} onChange={(e) => setShowRings(e.target.checked)} /> วงระยะทาง</label>
                   <label className="inline-flex items-center gap-1"><input type="checkbox" checked={showHalos} onChange={(e) => setShowHalos(e.target.checked)} /> กลุ่มบ้าน</label>
-                  {basemap === 'satellite' && (
+                  <label className="inline-flex items-center gap-1"><input type="checkbox" checked={show3dPillars} onChange={(e) => setShow3dPillars(e.target.checked)} /> เสา 3D</label>
+                  {(basemap === 'esri_satellite' || basemap === 'google_satellite') && (
                     <label className="inline-flex items-center gap-1"><input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} /> ถนน</label>
                   )}
                 </div>
@@ -1128,8 +1318,10 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                 </div>
               </div>
 
-              <div className="absolute bottom-3 right-3 z-30 text-[9.5px] text-white/90 font-semibold bg-black/35 rounded px-1.5 py-0.5 pointer-events-none">
-                Tiles © Esri, Maxar, Earthstar Geographics · พิกัด WGS84 (เดียวกับ Google Maps)
+              <div className="absolute bottom-3 right-3 z-30 text-[9.5px] text-white/95 font-semibold bg-black/50 rounded px-2 py-0.5 pointer-events-none">
+                {basemap.startsWith('google_')
+                  ? 'Google Maps Direct GIS Tiles (WGS84 · ภาษาไทย) · พิกัดโรงเรียนบ้านหาดเค็ด 18.888579, 100.824166'
+                  : 'Tiles © Esri, Maxar · พิกัด WGS84 (เดียวกับ Google Maps)'}
               </div>
             </div>
           )}
@@ -1144,7 +1336,7 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                     ({googleLat.toFixed(5)}, {googleLng.toFixed(5)})
                   </span>
                 </div>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   <div className="flex bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5 font-bold">
                     <button type="button" onClick={() => setGoogleLayer('k')} className={`px-2.5 py-1 rounded-md cursor-pointer ${googleLayer === 'k' ? 'bg-white dark:bg-slate-900 shadow-sm' : ''}`}>ดาวเทียม</button>
                     <button type="button" onClick={() => setGoogleLayer('m')} className={`px-2.5 py-1 rounded-md cursor-pointer ${googleLayer === 'm' ? 'bg-white dark:bg-slate-900 shadow-sm' : ''}`}>ถนน</button>
@@ -1157,25 +1349,64 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                     โรงเรียน
                   </button>
                   <a
+                    href={google3dDirectUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-sky-700 text-white font-bold inline-flex items-center gap-1"
+                  >
+                    <Globe className="w-3.5 h-3.5 text-emerald-400" /> เปิด 3D จริง
+                  </a>
+                  <a
                     href={`https://www.google.com/maps?q=${googleLat},${googleLng}`}
                     target="_blank"
                     rel="noreferrer"
                     className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" /> เปิดใน Google Maps
+                    <ExternalLink className="w-3.5 h-3.5" /> Google Maps
                   </a>
                 </div>
               </div>
-              <iframe
-                key={`${googleLat}-${googleLng}-${googleLayer}`}
-                title="Google Maps บ้านนักเรียน"
-                src={`https://maps.google.com/maps?q=${googleLat},${googleLng}&t=${googleLayer}&z=${googleZoom}&hl=th&output=embed`}
-                className="w-full h-[540px] border-0"
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-              />
+              <div className="relative">
+                <iframe
+                  key={`${googleLat}-${googleLng}-${googleLayer}`}
+                  title="Google Maps บ้านนักเรียน"
+                  src={`https://maps.google.com/maps?q=${googleLat},${googleLng}&t=${googleLayer}&z=${googleZoom}&hl=th&output=embed`}
+                  className="w-full h-[540px] border-0"
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                />
+                {/* Live Auto-Fetched Student ID Card Dock over Google Maps */}
+                {(selected || visibleStudents[0]) && (() => {
+                  const dockStu = selected || visibleStudents[0];
+                  return (
+                    <div className="absolute bottom-3 left-3 z-20 max-w-[330px] rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-indigo-200 dark:border-indigo-800 shadow-2xl p-2.5 text-[11px] flex items-center gap-2.5">
+                      <StudentAvatar s={dockStu} size={42} ring={dockStu.cluster_color} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[9.5px] font-black uppercase text-indigo-600 dark:text-indigo-300">
+                          Auto-Fetch บัตรประจำตัวนักเรียน · {dockStu.student_code}
+                        </div>
+                        <div className="font-black text-xs text-slate-900 dark:text-white truncate">
+                          {dockStu.full_name}
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate">
+                          {formatGrade(dockStu.grade_level, dockStu.room_number)} · {dockStu.distance_km.toFixed(2)} กม. ·{' '}
+                          {VISIT_META[dockStu.visit_status].label}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setQuickViewStudent(toStudentQuickViewProfile(dockStu))}
+                        className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        title="ขยายบัตรประจำตัวนักเรียน (Quick View)"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" /> บัตร นร.
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
               <div className="px-3 py-2 text-[11px] text-slate-500 border-t border-slate-100 dark:border-slate-800">
-                เลือกนักเรียนจากรายชื่อด้านขวาเพื่อดูตำแหน่งบ้านบนภาพดาวเทียม Google Maps จริง หรือกด “เส้นทางสายเยี่ยม” ในแต่ละกลุ่มเพื่อเปิดเส้นทางหลายจุดบน Google Maps
+                เลือกนักเรียนจากรายชื่อด้านขวาเพื่อแสดงตำแหน่งบ้านบน Google Maps จริง พร้อมป๊อปอัป Auto-Fetch บัตรประจำตัวนักเรียน และปุ่มเปิดมุมมอง Google Maps 3D
               </div>
             </div>
           )}
@@ -1262,30 +1493,42 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
             {[...visibleStudents]
               .sort((a, b) => a.distance_km - b.distance_km)
               .map((s) => (
-                <button
+                <div
                   key={s.student_id}
-                  type="button"
-                  onClick={() => {
-                    openStudent(s);
-                    if (viewMode === 'google') setGoogleTarget({ lat: s.latitude, lng: s.longitude, label: `บ้าน ${s.full_name}` });
-                    if (viewMode === 'gis') focusOn(s.latitude, s.longitude);
-                  }}
-                  className={`w-full text-left px-1.5 py-1.5 flex items-center gap-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg ${
+                  className={`flex items-center gap-1.5 px-1.5 py-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 ${
                     s.student_id === selectedId ? 'bg-rose-50 dark:bg-rose-950/40' : ''
                   }`}
                 >
-                  <StudentAvatar s={s} size={28} ring={pinColor(s)} />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold truncate">{s.full_name}</div>
-                    <div className="text-[10.5px] text-slate-500 truncate">
-                      {formatGrade(s.grade_level, s.room_number)} · {s.cluster_label}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openStudent(s);
+                      if (viewMode === 'google') setGoogleTarget({ lat: s.latitude, lng: s.longitude, label: `บ้าน ${s.full_name}` });
+                      if (viewMode === 'gis') focusOn(s.latitude, s.longitude);
+                    }}
+                    className="flex-1 min-w-0 text-left flex items-center gap-2 cursor-pointer"
+                  >
+                    <StudentAvatar s={s} size={28} ring={pinColor(s)} />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold truncate">{s.full_name}</div>
+                      <div className="text-[10.5px] text-slate-500 truncate">
+                        {formatGrade(s.grade_level, s.room_number)} · {s.cluster_label}
+                      </div>
                     </div>
-                  </div>
-                  <div className="text-right shrink-0">
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickViewStudent(toStudentQuickViewProfile(s))}
+                    className="p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 cursor-pointer shrink-0"
+                    title="ดูบัตรประจำตัวนักเรียน (Quick View)"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                  </button>
+                  <div className="text-right shrink-0 w-9">
                     <div className="font-black text-indigo-700 dark:text-indigo-300">{s.distance_km.toFixed(2)}</div>
                     <div className="text-[9.5px] text-slate-400">กม.</div>
                   </div>
-                </button>
+                </div>
               ))}
             {visibleStudents.length === 0 && (
               <div className="p-4 text-center text-slate-400">ไม่พบนักเรียนตามตัวกรอง</div>
@@ -1311,8 +1554,26 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
             setGoogleTarget({ lat: selected.latitude, lng: selected.longitude, label: `บ้าน ${selected.full_name}` });
             setViewMode('google');
           }}
+          onQuickViewCard={() => setQuickViewStudent(toStudentQuickViewProfile(selected))}
         />
       )}
+
+      {/* Auto-Fetched Smart Student ID Card Quick-View Modal */}
+      <StudentIdQuickViewModal
+        open={Boolean(quickViewStudent)}
+        student={quickViewStudent}
+        studentsList={quickViewList}
+        onSelectStudent={(st) => setQuickViewStudent(st)}
+        onClose={() => setQuickViewStudent(null)}
+        onOpenIdCardStudio={
+          onNavigate
+            ? () => {
+                setQuickViewStudent(null);
+                onNavigate('/classroom/student-id-cards');
+              }
+            : undefined
+        }
+      />
 
       {centerEditOpen && (
         <SchoolCenterEditModal
@@ -1341,7 +1602,8 @@ const StudentHomeVisitDrawer: React.FC<{
   onSaved: (msg: string) => void;
   onNavigate?: (path: string) => void;
   onShowGoogle: () => void;
-}> = ({ s, center, villages, gradeLabel, onClose, onSaved, onNavigate, onShowGoogle }) => {
+  onQuickViewCard: () => void;
+}> = ({ s, center, villages, gradeLabel, onClose, onSaved, onNavigate, onShowGoogle, onQuickViewCard }) => {
   const [lat, setLat] = useState(String(s.latitude));
   const [lng, setLng] = useState(String(s.longitude));
   const [mapsUrl, setMapsUrl] = useState('');
@@ -1490,18 +1752,17 @@ const StudentHomeVisitDrawer: React.FC<{
           <button type="button" onClick={onShowGoogle} className="py-2 rounded-xl bg-indigo-600 text-white font-bold flex flex-col items-center gap-0.5 cursor-pointer">
             <MapIcon className="w-4 h-4" /> ดูดาวเทียม
           </button>
-          {s.questionnaire_url ? (
-            <a href={s.questionnaire_url} target="_blank" rel="noreferrer" className="py-2 rounded-xl bg-violet-600 text-white font-bold flex flex-col items-center gap-0.5">
-              <ClipboardList className="w-4 h-4" /> แบบสอบถาม
-            </a>
-          ) : (
-            <span className="py-2 rounded-xl bg-violet-50 dark:bg-violet-950 text-violet-500 font-bold flex flex-col items-center gap-0.5 text-center" title="วางลิงก์แบบสอบถามด้านล่าง">
-              <ClipboardList className="w-4 h-4" /> ยังไม่มีแบบสอบถาม
-            </span>
-          )}
-          <button type="button" onClick={() => go('/classroom/student-id-cards')} className="py-2 rounded-xl bg-amber-500 text-slate-950 font-bold flex flex-col items-center gap-0.5 cursor-pointer">
-            <CreditCard className="w-4 h-4" /> บัตรนักเรียน
+          <button type="button" onClick={onQuickViewCard} className="py-2 rounded-xl bg-amber-500 text-slate-950 font-black flex flex-col items-center gap-0.5 cursor-pointer hover:brightness-105">
+            <CreditCard className="w-4 h-4" /> บัตร นร. (Quick View)
           </button>
+          <a
+            href={s.google_maps_3d_url || `https://www.google.com/maps/@${s.latitude},${s.longitude},260a,35y,0h,55t/data=!3m1!1e3`}
+            target="_blank"
+            rel="noreferrer"
+            className="py-2 rounded-xl bg-slate-900 dark:bg-teal-700 text-white font-bold flex flex-col items-center gap-0.5"
+          >
+            <Globe className="w-4 h-4 text-emerald-400" /> Google Maps 3D
+          </a>
           <button type="button" onClick={() => go('/classroom/savings')} className="py-2 rounded-xl bg-pink-600 text-white font-bold flex flex-col items-center gap-0.5 cursor-pointer">
             <PiggyBank className="w-4 h-4" /> ข้อมูลการออม
           </button>
@@ -1523,7 +1784,7 @@ const StudentHomeVisitDrawer: React.FC<{
             <input
               value={mapsUrl}
               onChange={(e) => handleUrlPaste(e.target.value)}
-              placeholder="หรือวางลิงก์ Google Maps / พิกัด เช่น 18.8214, 100.8352"
+              placeholder="หรือวางลิงก์ Google Maps / พิกัด เช่น 18.888579, 100.824166"
               className={inputCls}
             />
             <div className="flex flex-wrap gap-1.5">

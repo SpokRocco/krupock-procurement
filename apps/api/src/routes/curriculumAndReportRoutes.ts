@@ -15,6 +15,7 @@ import {
   createDefaultSchoolReportHeaderFooter,
   resolveObecIndicatorsForSubject,
 } from '../store/curriculumReportDefaults.js';
+import { queryObecIndicatorsBank } from '../store/obecIndicatorsBank.js';
 import { computeAcademicDocCompletion } from '../store/pp5Defaults.js';
 import { convertReportHtmlToDocxBuffer } from '../services/htmlToDocxService.js';
 import {
@@ -227,6 +228,28 @@ function buildOrHydrateStudentReportCard(
 // ============================================================================
 // 1. SCHOOL CURRICULUM SUBJECT DATABASE CRUD (/api/school-academic/curriculum)
 // ============================================================================
+
+curriculumAndReportRouter.get('/obec-indicators', authenticateJwt, (req, res) => {
+  const result = queryObecIndicatorsBank({
+    grade_level: typeof req.query.grade_level === 'string' ? req.query.grade_level : undefined,
+    level_group: typeof req.query.level_group === 'string' ? req.query.level_group : undefined,
+    learning_area: typeof req.query.learning_area === 'string' ? req.query.learning_area : undefined,
+    subject_code: typeof req.query.subject_code === 'string' ? req.query.subject_code : undefined,
+    subject_name: typeof req.query.subject_name === 'string' ? req.query.subject_name : undefined,
+    indicator_type: typeof req.query.indicator_type === 'string' ? req.query.indicator_type : undefined,
+    q: typeof req.query.q === 'string' ? req.query.q : undefined,
+  });
+
+  res.json({
+    ok: true,
+    totalCount: result.items.length,
+    recommendedCount: result.recommendedForSubject.length,
+    learningAreas: result.learningAreas,
+    grades: result.grades,
+    recommendedForSubject: result.recommendedForSubject,
+    items: result.items,
+  });
+});
 
 curriculumAndReportRouter.get('/curriculum', authenticateJwt, (req, res) => {
   const db = getDb();

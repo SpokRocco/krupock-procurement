@@ -3,9 +3,11 @@ import { z } from 'zod';
 import { authenticateJwt as requireAuth, AuthenticatedRequest } from '../middleware/authRbac.js';
 import { getDb, logAudit, saveDb } from '../store/dataStore.js';
 import {
+  AUTHENTIC_HADKET_SCHOOL_DB,
   DEFAULT_SCHOOL_GIS_CENTER,
   extractMooFromAddress,
   SERVICE_VILLAGE_ZONES,
+  syncAuthenticSchoolGisDatabase,
   VILLAGE_ZONE_MAP,
 } from '../store/homeVisitGisDefaults.js';
 import { resolveTeacherAccessScope } from '../utils/levelScopeHelper.js';
@@ -228,6 +230,7 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
       google_maps_url: g?.google_maps_url || `https://www.google.com/maps?q=${lat},${lng}`,
       google_maps_nav_url: `https://www.google.com/maps/dir/?api=1&origin=${center.latitude},${center.longitude}&destination=${lat},${lng}&travelmode=driving`,
       google_street_view_url: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`,
+      google_maps_3d_url: `https://www.google.com/maps/@${lat},${lng},260a,35y,0h,55t/data=!3m1!1e3`,
       house_photo_url: g?.house_photo_url || '',
       visit_status: g?.visit_status || 'PENDING',
       visit_date: g?.visit_date || '',
@@ -409,6 +412,13 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
     ? Number(Math.max(...enrichedStudents.map((s) => s.distance_km)).toFixed(2))
     : 0;
 
+  const totalSchoolStudents = (db.schoolMasterStudents || []).filter(
+    (s) => s.status === 'ACTIVE' && s.grade_level !== 'อ.2'
+  ).length;
+  const totalSchoolTeachers = (db.schoolMasterTeachers || []).filter(
+    (t) => t.status === 'ACTIVE'
+  ).length;
+
   res.json({
     ok: true,
     access: {
@@ -420,6 +430,25 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
     mode,
     radiusKm,
     schoolCenter: center,
+    schoolDatabaseProfile: {
+      schoolName: db.settings?.schoolName || center.school_name || AUTHENTIC_HADKET_SCHOOL_DB.school_name,
+      schoolCodeObec:
+        db.settings?.schoolCode && db.settings.schoolCode !== '1055010042'
+          ? db.settings.schoolCode
+          : AUTHENTIC_HADKET_SCHOOL_DB.school_code_obec,
+      schoolCodeSmis: AUTHENTIC_HADKET_SCHOOL_DB.school_code_smis,
+      affiliation:
+        db.academicSchoolConfig?.affiliation || AUTHENTIC_HADKET_SCHOOL_DB.affiliation,
+      address: db.settings?.address || center.address || AUTHENTIC_HADKET_SCHOOL_DB.address,
+      directorName: db.academicSchoolConfig?.director_name || '',
+      academicYear: db.academicSchoolConfig?.academic_year || '2569',
+      semester: db.academicSchoolConfig?.semester || '1',
+      totalSchoolStudents,
+      totalSchoolTeachers,
+      serviceVillageCount: SERVICE_VILLAGE_ZONES.length,
+      googleMapsSchoolUrl: `https://www.google.com/maps?q=${center.latitude},${center.longitude}`,
+      googleMaps3dUrl: `https://www.google.com/maps/@${center.latitude},${center.longitude},350a,35y,0h,55t/data=!3m1!1e3`,
+    },
     serviceVillages: SERVICE_VILLAGE_ZONES,
     distanceRingsKm: [0.5, 1.0, 1.5, 2.0, 2.5],
     gradeCounts,
@@ -644,4 +673,31 @@ homeVisitGisRouter.put('/school-center', requireAuth, (req: AuthenticatedRequest
   );
 
   res.json({ ok: true, schoolCenter: db.schoolGisCenter });
+});
+
+/**
+ * POST /api/home-visits-gis/autofetch-school-db
+ * Auto-fetches & syncs the authentic โรงเรียนบ้านหาดเค็ด school profile (18.888579, 100.824166,
+ * OBEC code 1055250417) and aligns all active students from the master school DB onto the
+ * 5 authentic ต.เมืองจัง service villages without overwriting manually verified GPS pins.
+ */
+homeVisitGisRouter.post('/autofetch-school-db', requireAuth, (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const result = syncAuthenticSchoolGisDatabase(db);
+  saveDb(db);
+  logAudit(
+    req.authUser!,
+    'UPDATE',
+    'CLASSROOM',
+    'home_visit_gis_autofetch',
+    `Auto-Fetch ฐานข้อมูลโรงเรียนจริง ${AUTHENTIC_HADKET_SCHOOL_DB.school_name} (${AUTHENTIC_HADKET_SCHOOL_DB.school_code_obec}) · ซิงค์นักเรียน ${result.totalSyncedStudents} คน`
+  );
+  res.json({
+    ok: true,
+    schoolCenter: db.schoolGisCenter,
+    schoolCodeObec: AUTHENTIC_HADKET_SCHOOL_DB.school_code_obec,
+    schoolCodeSmis: AUTHENTIC_HADKET_SCHOOL_DB.school_code_smis,
+    reanchoredCount: result.reanchoredCount,
+    totalSyncedStudents: result.totalSyncedStudents,
+  });
 });
