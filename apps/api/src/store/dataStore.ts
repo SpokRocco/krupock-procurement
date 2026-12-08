@@ -20,6 +20,10 @@ import { ensureIotFarmDefaults } from './iotFarmDefaults.js';
 import { ensureMasterDirectoryDefaults } from './masterDirectoryDefaults.js';
 import { ensureHomeVisitGisDefaults } from './homeVisitGisDefaults.js';
 import {
+  deduplicatePp5DocumentsInPlace,
+  ensureTimetableTermSnapshotsSync,
+} from '../utils/pp5CanonicalHelper.js';
+import {
   isTursoConfigured,
   loadDbFromTurso,
   saveDbToTurso,
@@ -826,7 +830,7 @@ let cachedDb: PlatformDatabase | null = null;
 let pendingTursoPromise: Promise<void> | null = null;
 let lastTursoSyncAt = 0;
 
-function runAllDefaults(target: PlatformDatabase): void {
+function runAllDefaults(target: PlatformDatabase): boolean {
   ensureProcurementDefaults(target);
   ensureCmsDefaults(target);
   ensureLycheeDefaults(target);
@@ -839,6 +843,9 @@ function runAllDefaults(target: PlatformDatabase): void {
   ensureAssetRegistryDefaults(target);
   ensureIotFarmDefaults(target);
   ensureHomeVisitGisDefaults(target);
+  const dedup = deduplicatePp5DocumentsInPlace(target);
+  ensureTimetableTermSnapshotsSync(target);
+  return dedup.mergedGroupsCount > 0;
 }
 
 /**
@@ -945,9 +952,16 @@ export async function hydrateStoreFromTursoIfNeeded(force = false): Promise<void
   try {
     const remote = useSupa ? await loadDbFromSupabase() : await loadDbFromTurso();
     if (remote) {
-      runAllDefaults(remote);
+      const mergedDuplicates = runAllDefaults(remote);
       cachedDb = remote;
       lastTursoSyncAt = Date.now();
+      if (mergedDuplicates) {
+        if (useSupa) {
+          await saveDbToSupabase(remote);
+        } else {
+          await saveDbToTurso(remote);
+        }
+      }
       return;
     }
     // First-ever boot on a fresh cloud Postgres DB: initialize clean production DB (zero demo data!)

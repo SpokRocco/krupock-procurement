@@ -2,7 +2,13 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import QRCode from 'qrcode';
 import { AttendancePenCodeSchema, UpsertAcademicDocSchema } from '@obec/shared';
-import { getDb, logAudit, saveDb } from '../store/dataStore.js';
+import { flushPendingTursoWrites, getDb, logAudit, saveDb } from '../store/dataStore.js';
+import {
+  deduplicatePp5DocumentsInPlace,
+  findExistingCanonicalPp5,
+  isSingleBookDocType,
+  syncTimetableLinksAndHoursForDoc,
+} from '../utils/pp5CanonicalHelper.js';
 import {
   AuthenticatedRequest,
   authenticateJwt,
@@ -190,19 +196,36 @@ academicDocRouter.get('/shared/:token/excel', async (req, res) => {
 // AUTHENTICATED ACADEMIC DOCUMENT MANAGEMENT & EXPORT ROUTES
 // ============================================================================
 
-// List all academic evaluation documents (ปพ.4-8 / อบ.1-3)
+// List all academic evaluation documents (ปพ.4-8 / อบ.1-3) with academic_year & semester filters
 academicDocRouter.get('/', authenticateJwt, (req, res) => {
   const db = getDb();
   const q = String(req.query.q || '').trim().toLowerCase();
   const docType = String(req.query.doc_type || 'ALL');
   const status = String(req.query.status || 'ALL');
+  const academicYear = String(req.query.academic_year || 'ALL').trim();
+  const semester = String(req.query.semester || 'ALL').trim();
+  const gradeLevel = String(req.query.grade_level || 'ALL').trim();
 
-  let items = [...(db.academicDocuments || [])];
+  const allDocs = [...(db.academicDocuments || [])];
+  const availableYears = Array.from(
+    new Set(allDocs.map((d) => String(d.academic_year || '').trim()).filter(Boolean))
+  ).sort((a, b) => b.localeCompare(a));
+
+  let items = allDocs;
   if (docType && docType !== 'ALL') {
     items = items.filter((d) => d.doc_type === docType);
   }
   if (status && status !== 'ALL') {
     items = items.filter((d) => d.status === status);
+  }
+  if (academicYear && academicYear !== 'ALL') {
+    items = items.filter((d) => String(d.academic_year || '').trim() === academicYear);
+  }
+  if (semester && semester !== 'ALL') {
+    items = items.filter((d) => String(d.semester || '').trim() === semester);
+  }
+  if (gradeLevel && gradeLevel !== 'ALL') {
+    items = items.filter((d) => String(d.grade_level || '').trim() === gradeLevel);
   }
   if (q) {
     items = items.filter(
@@ -210,13 +233,192 @@ academicDocRouter.get('/', authenticateJwt, (req, res) => {
         d.title_th.toLowerCase().includes(q) ||
         d.subject_name.toLowerCase().includes(q) ||
         d.subject_code.toLowerCase().includes(q) ||
-        d.grade_level.toLowerCase().includes(q)
+        d.grade_level.toLowerCase().includes(q) ||
+        d.academic_year.toLowerCase().includes(q)
     );
   }
 
-  items.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  res.json({ ok: true, items });
+  items.sort(
+    (a, b) =>
+      String(b.academic_year || '').localeCompare(String(a.academic_year || '')) ||
+      String(b.semester || '').localeCompare(String(a.semester || '')) ||
+      b.updated_at.localeCompare(a.updated_at)
+  );
+  res.json({ ok: true, availableYears, items });
 });
+
+/**
+ * GET /api/academic-docs/archive
+ * Historical ปพ.5 archive grouped by Academic Year -> Semester for retroactive downloads
+ * even after moving into a new academic year!
+ */
+academicDocRouter.get('/archive', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const filterYear = String(req.query.academic_year || 'ALL').trim();
+  const allDocs = [...(db.academicDocuments || [])];
+
+  const yearMap = new Map<
+    string,
+    {
+      academic_year: string;
+      total_docs: number;
+      completed_docs: number;
+      semesters: Map<
+        string,
+        {
+          semester: string;
+          label_th: string;
+          docs: Array<
+            AcademicDocumentEntity & {
+              weekly_hours: number;
+              linked_slot_count: number;
+              schedule_labels: string[];
+            }
+          >;
+          timetable_snapshots: Array<{
+            term_key: string;
+            teacher_user_id: string;
+            slot_count: number;
+            total_hours_per_week: number;
+            unique_subject_count: number;
+            saved_at: string;
+          }>;
+        }
+      >;
+    }
+  >();
+
+  const ensureYearTerm = (y: string, s: string) => {
+    const year = y || '2569';
+    const sem = s || '1';
+    let yr = yearMap.get(year);
+    if (!yr) {
+      yr = {
+        academic_year: year,
+        total_docs: 0,
+        completed_docs: 0,
+        semesters: new Map(),
+      };
+      yearMap.set(year, yr);
+    }
+    let term = yr.semesters.get(sem);
+    if (!term) {
+      term = {
+        semester: sem,
+        label_th: `ภาคเรียนที่ ${sem} ปีการศึกษา ${year}`,
+        docs: [],
+        timetable_snapshots: [],
+      };
+      yr.semesters.set(sem, term);
+    }
+    return { yr, term };
+  };
+
+  for (const doc of allDocs) {
+    const y = String(doc.academic_year || '2569').trim();
+    const s = String(doc.semester || '1').trim();
+    if (filterYear !== 'ALL' && y !== filterYear) continue;
+    const { yr, term } = ensureYearTerm(y, s);
+    yr.total_docs += 1;
+    if (doc.completion_pct >= 100 || doc.status === 'COMPLETED' || doc.status === 'APPROVED') {
+      yr.completed_docs += 1;
+    }
+    const extra = (doc.extra_config || {}) as Record<string, unknown>;
+    term.docs.push({
+      ...doc,
+      weekly_hours: Number(extra.weeklyHours || 0),
+      linked_slot_count: Number(extra.linkedSlotCount || 0),
+      schedule_labels: Array.isArray(extra.weeklyScheduleLabels)
+        ? (extra.weeklyScheduleLabels as string[])
+        : [],
+    });
+  }
+
+  for (const snap of db.timetableTermSnapshots || []) {
+    const y = String(snap.academic_year || '2569').trim();
+    const s = String(snap.semester || '1').trim();
+    if (filterYear !== 'ALL' && y !== filterYear) continue;
+    const { term } = ensureYearTerm(y, s);
+    term.timetable_snapshots.push({
+      term_key: snap.term_key,
+      teacher_user_id: snap.teacher_user_id,
+      slot_count: snap.slot_count,
+      total_hours_per_week: snap.total_hours_per_week,
+      unique_subject_count: snap.unique_subject_count,
+      saved_at: snap.saved_at,
+    });
+  }
+
+  const years = Array.from(yearMap.values())
+    .sort((a, b) => b.academic_year.localeCompare(a.academic_year))
+    .map((yr) => ({
+      academic_year: yr.academic_year,
+      total_docs: yr.total_docs,
+      completed_docs: yr.completed_docs,
+      semesters: Array.from(yr.semesters.values())
+        .sort((a, b) => b.semester.localeCompare(a.semester))
+        .map((tm) => ({
+          ...tm,
+          docs: tm.docs.sort(
+            (a, b) =>
+              a.grade_level.localeCompare(b.grade_level) ||
+              a.subject_name.localeCompare(b.subject_name)
+          ),
+        })),
+    }));
+
+  const availableYears = Array.from(
+    new Set([
+      ...allDocs.map((d) => String(d.academic_year || '').trim()).filter(Boolean),
+      ...(db.timetableTermSnapshots || []).map((s) => String(s.academic_year || '').trim()).filter(Boolean),
+      String(db.academicSchoolConfig?.academic_year || '2569').trim(),
+    ])
+  ).sort((a, b) => b.localeCompare(a));
+
+  res.json({
+    ok: true,
+    activeAcademicYear: db.academicSchoolConfig?.academic_year || '2569',
+    activeSemester: db.academicSchoolConfig?.semester || '1',
+    availableYears,
+    totalDocs: allDocs.length,
+    years,
+  });
+});
+
+/**
+ * POST /api/academic-docs/deduplicate
+ * Merges any duplicate ปพ.5 books for the same (academic_year, semester, grade_level, subject)
+ * into ONE canonical book and re-links all matching timetable slots, persisting directly to Supabase.
+ */
+academicDocRouter.post(
+  '/deduplicate',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'update'),
+  async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const result = deduplicatePp5DocumentsInPlace(db);
+    saveDb(db);
+    await flushPendingTursoWrites();
+
+    if (result.mergedGroupsCount > 0) {
+      logAudit(
+        req.authUser!,
+        'UPDATE',
+        'ACADEMIC_PP5',
+        'AcademicDocument',
+        `รวมเล่ม ปพ.5 ซ้ำซ้อนอัตโนมัติ ${result.mergedGroupsCount} รายวิชา (ลดเล่มซ้ำ ${result.removedDocIds.length} เล่ม · เชื่อมตารางสอน ${result.relinkedSlotCount} คาบ)`,
+        undefined,
+        { mergedSummaries: result.mergedSummaries }
+      );
+    }
+
+    res.json({
+      ok: true,
+      ...result,
+      totalDocsRemaining: (db.academicDocuments || []).length,
+    });
+  }
+);
 
 academicDocRouter.get('/:id', authenticateJwt, (req, res) => {
   const db = getDb();
@@ -233,7 +435,7 @@ academicDocRouter.post(
   '/',
   authenticateJwt,
   requirePermission('CLASSROOM', 'create'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const parsed = UpsertAcademicDocSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -247,7 +449,33 @@ academicDocRouter.post(
     const cfg = db.academicSchoolConfig;
     const nowIso = new Date().toISOString();
 
+    // Enforce 1 ปพ.5 per (academic_year, semester, grade_level, subject) unless explicitly allowed
+    if (isSingleBookDocType(parsed.data.doc_type) && req.body?.allowDuplicate !== true) {
+      const existingCanonical = findExistingCanonicalPp5(db, {
+        doc_type: parsed.data.doc_type,
+        academic_year: parsed.data.academic_year,
+        semester: parsed.data.semester,
+        grade_level: parsed.data.grade_level,
+        room_number: parsed.data.room_number,
+        subject_code: parsed.data.subject_code,
+        subject_name: parsed.data.subject_name,
+      });
+      if (existingCanonical) {
+        syncTimetableLinksAndHoursForDoc(db, existingCanonical);
+        saveDb(db);
+        await flushPendingTursoWrites();
+        res.status(200).json({
+          ok: true,
+          reusedExisting: true,
+          item: existingCanonical,
+          completion: computeAcademicDocCompletion(existingCanonical),
+        });
+        return;
+      }
+    }
+
     // Auto-import active students for this grade_level/room_number from School Master Roster when students list is empty
+    const showRoom = Boolean(db.siteSettings?.show_room_number ?? false);
     let initialStudents = parsed.data.students || [];
     if (initialStudents.length === 0) {
       const rosterMatches = (db.schoolMasterStudents || [])
@@ -255,7 +483,7 @@ academicDocRouter.post(
           (s) =>
             s.status === 'ACTIVE' &&
             s.grade_level === parsed.data.grade_level &&
-            s.room_number === parsed.data.room_number
+            (!showRoom || s.room_number === parsed.data.room_number)
         )
         .sort((a, b) => a.student_number - b.student_number);
 
@@ -305,7 +533,11 @@ academicDocRouter.post(
     }
 
     db.academicDocuments = [draft, ...(db.academicDocuments || [])];
+    if (isSingleBookDocType(draft.doc_type)) {
+      syncTimetableLinksAndHoursForDoc(db, draft);
+    }
     saveDb(db);
+    await flushPendingTursoWrites();
 
     logAudit(
       req.authUser!,
@@ -316,7 +548,7 @@ academicDocRouter.post(
       draft.id
     );
 
-    res.status(201).json({ ok: true, item: draft, completion: comp });
+    res.status(201).json({ ok: true, reusedExisting: false, item: draft, completion: comp });
   }
 );
 

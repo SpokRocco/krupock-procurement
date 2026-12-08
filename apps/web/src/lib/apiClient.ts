@@ -293,6 +293,9 @@ export interface TeacherTimetableSlotDto {
   linked_academic_doc_id: string | null;
   note: string;
   roster_student_count?: number;
+  subject_weekly_hours?: number;
+  subject_slot_count?: number;
+  subject_schedule_labels?: string[];
   linked_doc_summary?: {
     id: string;
     title_th: string;
@@ -300,6 +303,36 @@ export interface TeacherTimetableSlotDto {
     attendance_sessions_count: number;
     completion_pct: number;
   } | null;
+}
+
+export interface TimetableSubjectSummaryDto {
+  canonical_key: string;
+  subject_code: string;
+  subject_name: string;
+  grade_level: string;
+  room_number: string;
+  learning_area: string;
+  color_key: TimetableColorKey;
+  slot_count: number;
+  hours_per_week: number;
+  schedule_labels: string[];
+  slot_ids: string[];
+  linked_academic_doc_id: string | null;
+  linked_doc_title: string | null;
+  student_count: number;
+  attendance_sessions_count: number;
+  completion_pct: number;
+}
+
+export interface TimetableTermOverviewDto {
+  academic_year: string;
+  semester: string;
+  term_label_th: string;
+  slot_count: number;
+  total_hours_per_week: number;
+  unique_subject_count: number;
+  linked_pp5_count: number;
+  saved_at: string | null;
 }
 
 export interface AcademicSchoolConfigDto {

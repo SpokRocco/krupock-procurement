@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { formatQualityLevelTh, UpsertCurriculumSubjectSchema } from '@obec/shared';
-import { getDb, logAudit, saveDb } from '../store/dataStore.js';
+import { flushPendingTursoWrites, getDb, logAudit, saveDb } from '../store/dataStore.js';
+import {
+  findExistingCanonicalPp5,
+  syncTimetableLinksAndHoursForDoc,
+} from '../utils/pp5CanonicalHelper.js';
 import {
   AuthenticatedRequest,
   authenticateJwt,
@@ -697,7 +701,7 @@ curriculumAndReportRouter.post(
   '/curriculum/:id/sync-pp5',
   authenticateJwt,
   requirePermission('CLASSROOM', 'create'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const db = getDb();
     const sub = (db.schoolCurriculumSubjects || []).find((s) => s.id === req.params.id && s.is_active);
     if (!sub) {
@@ -706,21 +710,23 @@ curriculumAndReportRouter.post(
     }
 
     const cfg = db.academicSchoolConfig;
-    const academicYear = String(req.body?.academic_year || cfg?.academic_year || '2569');
-    const semester = String(req.body?.semester || cfg?.semester || '2');
-    const roomNumber = String(req.body?.room_number || '1');
+    const academicYear = String(req.body?.academic_year || cfg?.academic_year || '2569').trim();
+    const semester = String(req.body?.semester || cfg?.semester || '1').trim();
+    const roomNumber = String(req.body?.room_number || '1').trim();
 
-    // Return existing ปพ.5 if already synced for this grade/subject/term
-    const existing = (db.academicDocuments || []).find(
-      (d) =>
-        d.grade_level === sub.grade_level &&
-        d.room_number === roomNumber &&
-        d.academic_year === academicYear &&
-        d.semester === semester &&
-        (normalizeSubjectCode(d.subject_code) === normalizeSubjectCode(sub.subject_code) ||
-          d.subject_name.trim() === sub.subject_name.trim())
-    );
+    // Return existing canonical ปพ.5 if already synced for this grade/subject/term (1 book per term!)
+    const existing = findExistingCanonicalPp5(db, {
+      academic_year: academicYear,
+      semester,
+      grade_level: sub.grade_level,
+      room_number: roomNumber,
+      subject_code: sub.subject_code,
+      subject_name: sub.subject_name,
+    });
     if (existing) {
+      syncTimetableLinksAndHoursForDoc(db, existing);
+      saveDb(db);
+      await flushPendingTursoWrites();
       res.json({ ok: true, created: false, doc: existing });
       return;
     }
@@ -826,7 +832,9 @@ curriculumAndReportRouter.post(
     };
     doc.completion_pct = computeAcademicDocCompletion(doc).pct;
     db.academicDocuments = [doc, ...(db.academicDocuments || [])];
+    syncTimetableLinksAndHoursForDoc(db, doc);
     saveDb(db);
+    await flushPendingTursoWrites();
 
     logAudit(
       req.authUser!,

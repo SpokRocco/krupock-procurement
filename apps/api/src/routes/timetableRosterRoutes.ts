@@ -4,7 +4,14 @@ import {
   UpsertMasterStudentSchema,
   UpsertTimetableSlotSchema,
 } from '@obec/shared';
-import { getDb, logAudit, saveDb } from '../store/dataStore.js';
+import { flushPendingTursoWrites, getDb, logAudit, saveDb } from '../store/dataStore.js';
+import {
+  buildPp5CanonicalKey,
+  buildTimetableSubjectSummaries,
+  findExistingCanonicalPp5,
+  syncTimetableLinksAndHoursForDoc,
+  upsertTimetableTermSnapshot,
+} from '../utils/pp5CanonicalHelper.js';
 import {
   AuthenticatedRequest,
   authenticateJwt,
@@ -36,13 +43,14 @@ function buildPp5FromTimetableSlot(
   const cfg = db.academicSchoolConfig;
   const nowIso = new Date().toISOString();
 
-  // Pull active master roster students for this slot's grade_level + room_number
+  // Pull active master roster students for this slot's grade_level (respecting show_room_number)
+  const showRoom = Boolean(db.siteSettings?.show_room_number ?? false);
   const classStudents = (db.schoolMasterStudents || [])
     .filter(
       (s) =>
         s.status === 'ACTIVE' &&
         s.grade_level === slot.grade_level &&
-        s.room_number === slot.room_number
+        (!showRoom || s.room_number === slot.room_number)
     )
     .sort((a, b) => a.student_number - b.student_number);
 
@@ -566,32 +574,135 @@ timetableRosterRouter.delete(
 timetableRosterRouter.get('/timetable', authenticateJwt, (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const requestedTeacherId = String(req.query.teacher_user_id || req.authUser!.id);
-  const year = String(req.query.academic_year || '');
-  const semester = String(req.query.semester || '');
+  const cfgYear = String(db.academicSchoolConfig?.academic_year || '2569').trim();
+  const cfgSemester = String(db.academicSchoolConfig?.semester || '1').trim();
+  const rawYear = String(req.query.academic_year || '').trim();
+  const rawSemester = String(req.query.semester || '').trim();
+  const showAllTerms = rawYear === 'ALL';
+  const year = showAllTerms ? '' : rawYear || cfgYear;
+  const semester = showAllTerms ? '' : rawSemester || cfgSemester;
 
-  // If teacher has no slots yet, show only their own slots (empty ready to add) unless SUPER_ADMIN picks a teacher
-  let slots = (db.teacherTimetableSlots || []).filter(
+  const teacherAllSlots = (db.teacherTimetableSlots || []).filter(
     (s) => s.teacher_user_id === requestedTeacherId
   );
-  if (year) slots = slots.filter((s) => s.academic_year === year);
-  if (semester) slots = slots.filter((s) => s.semester === semester);
+
+  // Build available terms overview from both slots and saved snapshots
+  const termMap = new Map<
+    string,
+    {
+      academic_year: string;
+      semester: string;
+      term_label_th: string;
+      slot_count: number;
+      total_hours_per_week: number;
+      unique_subject_count: number;
+      linked_pp5_count: number;
+      saved_at: string | null;
+    }
+  >();
+
+  const ensureTermEntry = (y: string, s: string) => {
+    const k = `${y}::${s}`;
+    if (!termMap.has(k)) {
+      termMap.set(k, {
+        academic_year: y,
+        semester: s,
+        term_label_th: `ภาคเรียนที่ ${s} ปีการศึกษา ${y}`,
+        slot_count: 0,
+        total_hours_per_week: 0,
+        unique_subject_count: 0,
+        linked_pp5_count: 0,
+        saved_at: null,
+      });
+    }
+    return termMap.get(k)!;
+  };
+
+  // Ensure current config term + selected term are always selectable
+  ensureTermEntry(cfgYear, cfgSemester);
+  if (year && semester) ensureTermEntry(year, semester);
+
+  for (const snap of db.timetableTermSnapshots || []) {
+    if (snap.teacher_user_id !== requestedTeacherId) continue;
+    const entry = ensureTermEntry(snap.academic_year, snap.semester);
+    entry.term_label_th = snap.term_label_th || entry.term_label_th;
+    entry.saved_at = snap.saved_at;
+  }
+
+  // Group live slots per term for exact real-time counts
+  const liveByTerm = new Map<string, TeacherTimetableSlotEntity[]>();
+  for (const sl of teacherAllSlots) {
+    const y = String(sl.academic_year || cfgYear).trim();
+    const s = String(sl.semester || cfgSemester).trim();
+    const k = `${y}::${s}`;
+    const arr = liveByTerm.get(k) || [];
+    arr.push(sl);
+    liveByTerm.set(k, arr);
+  }
+  for (const [k, termSlots] of liveByTerm.entries()) {
+    const [y, s] = k.split('::');
+    const entry = ensureTermEntry(y, s);
+    const termSummaries = buildTimetableSubjectSummaries(db, termSlots);
+    entry.slot_count = termSlots.length;
+    entry.total_hours_per_week = termSlots.reduce((sum, x) => sum + (x.period_span === 2 ? 2 : 1), 0);
+    entry.unique_subject_count = termSummaries.length;
+    entry.linked_pp5_count = new Set(
+      termSummaries.map((x) => x.linked_academic_doc_id).filter(Boolean)
+    ).size;
+  }
+
+  // Also include terms that have historical ปพ.5 documents even if timetable is empty
+  for (const d of db.academicDocuments || []) {
+    if (d.academic_year && d.semester) {
+      ensureTermEntry(String(d.academic_year).trim(), String(d.semester).trim());
+    }
+  }
+
+  const availableTerms = Array.from(termMap.values()).sort(
+    (a, b) =>
+      b.academic_year.localeCompare(a.academic_year) || b.semester.localeCompare(a.semester)
+  );
+
+  let slots = [...teacherAllSlots];
+  if (year) slots = slots.filter((s) => String(s.academic_year || '').trim() === year);
+  if (semester) slots = slots.filter((s) => String(s.semester || '').trim() === semester);
 
   slots.sort((a, b) => a.day_of_week - b.day_of_week || a.period_no - b.period_no);
 
+  const subjectSummaries = buildTimetableSubjectSummaries(db, slots);
+  const summaryByKey = new Map(subjectSummaries.map((s) => [s.canonical_key, s]));
+  const showRoom = Boolean(db.siteSettings?.show_room_number ?? false);
+
   const enriched = slots.map((slot) => {
-    const linkedDoc = slot.linked_academic_doc_id
-      ? (db.academicDocuments || []).find((d) => d.id === slot.linked_academic_doc_id)
+    const key = buildPp5CanonicalKey({
+      doc_type: slot.grade_level.startsWith('อ.') ? 'OB1_DEV' : 'PP5_SUBJECT',
+      academic_year: slot.academic_year,
+      semester: slot.semester,
+      grade_level: slot.grade_level,
+      room_number: slot.room_number,
+      subject_code: slot.subject_code,
+      subject_name: slot.subject_name,
+      includeRoom: showRoom,
+    });
+    const subjSummary = summaryByKey.get(key);
+    const resolvedDocId = slot.linked_academic_doc_id || subjSummary?.linked_academic_doc_id || null;
+    const linkedDoc = resolvedDocId
+      ? (db.academicDocuments || []).find((d) => d.id === resolvedDocId)
       : null;
     const rosterCount = (db.schoolMasterStudents || []).filter(
       (s) =>
         s.status === 'ACTIVE' &&
         s.grade_level === slot.grade_level &&
-        s.room_number === slot.room_number
+        (!showRoom || s.room_number === slot.room_number)
     ).length;
 
     return {
       ...slot,
+      linked_academic_doc_id: resolvedDocId,
       roster_student_count: rosterCount,
+      subject_weekly_hours: subjSummary?.hours_per_week || (slot.period_span === 2 ? 2 : 1),
+      subject_slot_count: subjSummary?.slot_count || 1,
+      subject_schedule_labels: subjSummary?.schedule_labels || [],
       linked_doc_summary: linkedDoc
         ? {
             id: linkedDoc.id,
@@ -603,6 +714,16 @@ timetableRosterRouter.get('/timetable', authenticateJwt, (req: AuthenticatedRequ
         : null,
     };
   });
+
+  const currentSnapshot =
+    year && semester
+      ? (db.timetableTermSnapshots || []).find(
+          (sn) =>
+            sn.teacher_user_id === requestedTeacherId &&
+            sn.academic_year === year &&
+            sn.semester === semester
+        ) || null
+      : null;
 
   const teachers = db.users
     .filter((u) => u.isActive && u.role !== 'VIEWER_STUDENT')
@@ -616,6 +737,20 @@ timetableRosterRouter.get('/timetable', authenticateJwt, (req: AuthenticatedRequ
   res.json({
     ok: true,
     teacherUserId: requestedTeacherId,
+    activeTerm: { academic_year: year || cfgYear, semester: semester || cfgSemester },
+    availableTerms,
+    currentSnapshot: currentSnapshot
+      ? {
+          term_key: currentSnapshot.term_key,
+          term_label_th: currentSnapshot.term_label_th,
+          slot_count: currentSnapshot.slot_count,
+          total_hours_per_week: currentSnapshot.total_hours_per_week,
+          unique_subject_count: currentSnapshot.unique_subject_count,
+          linked_pp5_count: currentSnapshot.linked_pp5_count,
+          saved_at: currentSnapshot.saved_at,
+        }
+      : null,
+    subjectSummaries,
     periods: PERIOD_TIME_SLOTS,
     teachers,
     items: enriched,
@@ -626,7 +761,7 @@ timetableRosterRouter.post(
   '/timetable',
   authenticateJwt,
   requirePermission('CLASSROOM', 'create'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const parsed = UpsertTimetableSlotSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -652,8 +787,8 @@ timetableRosterRouter.post(
     const slot: TeacherTimetableSlotEntity = {
       id: `tt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       teacher_user_id: teacherId,
-      academic_year: parsed.data.academic_year || db.academicSchoolConfig?.academic_year || '2569',
-      semester: parsed.data.semester || db.academicSchoolConfig?.semester || '2',
+      academic_year: (parsed.data.academic_year || db.academicSchoolConfig?.academic_year || '2569').trim(),
+      semester: (parsed.data.semester || db.academicSchoolConfig?.semester || '1').trim(),
       day_of_week: parsed.data.day_of_week as 1 | 2 | 3 | 4 | 5,
       period_no: period,
       period_span: periodSpan,
@@ -672,15 +807,33 @@ timetableRosterRouter.post(
       updated_at: nowIso,
     };
 
-    // If autoCreatePp5 is requested and no doc is linked, auto-create linked ปพ.5 populated with master roster!
-    let createdDoc: AcademicDocumentEntity | null = null;
-    if (parsed.data.autoCreatePp5 && !slot.linked_academic_doc_id) {
-      createdDoc = buildPp5FromTimetableSlot(db, slot, req.authUser!.fullName, teacherId);
+    // Enforce 1 ปพ.5 per (academic_year, semester, grade_level, subject) — NEVER create duplicates across weekly hours!
+    let linkedDoc: AcademicDocumentEntity | null = null;
+    let pp5Action: 'REUSED_EXISTING' | 'CREATED_NEW' | 'NONE' = 'NONE';
+
+    const existingCanonicalDoc = findExistingCanonicalPp5(db, {
+      academic_year: slot.academic_year,
+      semester: slot.semester,
+      grade_level: slot.grade_level,
+      room_number: slot.room_number,
+      subject_code: slot.subject_code,
+      subject_name: slot.subject_name,
+    });
+
+    if (existingCanonicalDoc) {
+      slot.linked_academic_doc_id = existingCanonicalDoc.id;
+      linkedDoc = existingCanonicalDoc;
+      pp5Action = 'REUSED_EXISTING';
+    } else if (parsed.data.autoCreatePp5 && !slot.linked_academic_doc_id) {
+      const createdDoc = buildPp5FromTimetableSlot(db, slot, req.authUser!.fullName, teacherId);
       db.academicDocuments = [createdDoc, ...(db.academicDocuments || [])];
       slot.linked_academic_doc_id = createdDoc.id;
+      linkedDoc = createdDoc;
+      pp5Action = 'CREATED_NEW';
     }
 
-    // Replace existing slot if exact same teacher + day + covered period, and shrink any overlapping previous 2-hour slot
+    // Replace existing slot ONLY within the SAME (teacher_user_id, academic_year, semester, day_of_week, coveredPeriods)
+    // so adding slots for a new term/year NEVER overwrites archived terms!
     const existing = db.teacherTimetableSlots || [];
     const coveredPeriods = new Set<number>(periodSpan === 2 ? [period, period + 1] : [period]);
     const filtered = existing
@@ -688,6 +841,8 @@ timetableRosterRouter.post(
         (s) =>
           !(
             s.teacher_user_id === slot.teacher_user_id &&
+            String(s.academic_year || '').trim() === slot.academic_year &&
+            String(s.semester || '').trim() === slot.semester &&
             s.day_of_week === slot.day_of_week &&
             coveredPeriods.has(s.period_no)
           )
@@ -695,6 +850,8 @@ timetableRosterRouter.post(
       .map((s) => {
         if (
           s.teacher_user_id === slot.teacher_user_id &&
+          String(s.academic_year || '').trim() === slot.academic_year &&
+          String(s.semester || '').trim() === slot.semester &&
           s.day_of_week === slot.day_of_week &&
           (s.period_span || 1) === 2 &&
           coveredPeriods.has(s.period_no + 1)
@@ -705,18 +862,52 @@ timetableRosterRouter.post(
         return s;
       });
     db.teacherTimetableSlots = [...filtered, slot];
+
+    // Sync weekly hours & links across all sibling slots of this subject+grade+term
+    let syncStats: {
+      weeklyHours: number;
+      linkedSlotCount: number;
+      scheduleLabels: string[];
+      scheduleDays: number[];
+    } = {
+      weeklyHours: periodSpan,
+      linkedSlotCount: 1,
+      scheduleLabels: [],
+      scheduleDays: [slot.day_of_week],
+    };
+    if (linkedDoc) {
+      syncStats = syncTimetableLinksAndHoursForDoc(db, linkedDoc);
+      linkedDoc.updated_at = nowIso;
+    }
+
+    // Keep term timetable snapshot up to date in DB & Supabase Postgres 17
+    upsertTimetableTermSnapshot(db, teacherId, slot.academic_year, slot.semester);
     saveDb(db);
+    await flushPendingTursoWrites();
 
     logAudit(
       req.authUser!,
       'CREATE',
       'TIMETABLE',
       'TeacherTimetableSlot',
-      `เพิ่มคาบสอน ${slot.subject_name} (${slot.grade_level}/${slot.room_number}) วัน ${slot.day_of_week} คาบ ${slot.period_no}`,
+      `เพิ่มคาบสอน ${slot.subject_name} (${slot.grade_level} ภาค ${slot.semester}/${slot.academic_year}) วัน ${slot.day_of_week} คาบ ${slot.period_no} [${
+        pp5Action === 'REUSED_EXISTING'
+          ? `เชื่อม ปพ.5 เล่มเดิม รวม ${syncStats.weeklyHours} ชม./สัปดาห์`
+          : pp5Action === 'CREATED_NEW'
+          ? 'สร้าง ปพ.5 ใหม่ 1 เล่ม'
+          : 'ยังไม่สร้าง ปพ.5'
+      }]`,
       slot.id
     );
 
-    res.status(201).json({ ok: true, item: slot, linkedDoc: createdDoc });
+    res.status(201).json({
+      ok: true,
+      item: slot,
+      linkedDoc,
+      pp5Action,
+      subjectWeeklyHours: syncStats.weeklyHours,
+      subjectSlotCount: syncStats.linkedSlotCount,
+    });
   }
 );
 
@@ -724,7 +915,7 @@ timetableRosterRouter.put(
   '/timetable/:id',
   authenticateJwt,
   requirePermission('CLASSROOM', 'update'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const parsed = UpsertTimetableSlotSchema.partial().safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -752,9 +943,14 @@ timetableRosterRouter.put(
     const endTimes = PERIOD_TIME_SLOTS[endPeriod];
     const nowIso = new Date().toISOString();
 
+    const nextYear = (parsed.data.academic_year || cur.academic_year || '2569').trim();
+    const nextSem = (parsed.data.semester || cur.semester || '1').trim();
+
     const updated: TeacherTimetableSlotEntity = {
       ...cur,
       ...parsed.data,
+      academic_year: nextYear,
+      semester: nextSem,
       day_of_week: nextDay,
       period_no: nextPeriod,
       period_span: nextSpan,
@@ -768,6 +964,28 @@ timetableRosterRouter.put(
       updated_at: nowIso,
     };
 
+    // Re-resolve canonical ปพ.5 if subject/grade/term changed
+    const canonicalDoc = findExistingCanonicalPp5(db, {
+      academic_year: updated.academic_year,
+      semester: updated.semester,
+      grade_level: updated.grade_level,
+      room_number: updated.room_number,
+      subject_code: updated.subject_code,
+      subject_name: updated.subject_name,
+    });
+    if (canonicalDoc) {
+      updated.linked_academic_doc_id = canonicalDoc.id;
+    } else if (
+      cur.grade_level !== updated.grade_level ||
+      cur.subject_code !== updated.subject_code ||
+      cur.subject_name !== updated.subject_name ||
+      cur.academic_year !== updated.academic_year ||
+      cur.semester !== updated.semester
+    ) {
+      updated.linked_academic_doc_id = null;
+    }
+
+    // Scope overlap replacement strictly to SAME (teacher_user_id, academic_year, semester)
     const coveredPeriods = new Set<number>(nextSpan === 2 ? [nextPeriod, nextPeriod + 1] : [nextPeriod]);
     const cleaned = list
       .filter(
@@ -775,6 +993,8 @@ timetableRosterRouter.put(
           s.id === updated.id ||
           !(
             s.teacher_user_id === updated.teacher_user_id &&
+            String(s.academic_year || '').trim() === updated.academic_year &&
+            String(s.semester || '').trim() === updated.semester &&
             s.day_of_week === nextDay &&
             coveredPeriods.has(s.period_no)
           )
@@ -783,6 +1003,8 @@ timetableRosterRouter.put(
         if (s.id === updated.id) return updated;
         if (
           s.teacher_user_id === updated.teacher_user_id &&
+          String(s.academic_year || '').trim() === updated.academic_year &&
+          String(s.semester || '').trim() === updated.semester &&
           s.day_of_week === nextDay &&
           (s.period_span || 1) === 2 &&
           coveredPeriods.has(s.period_no + 1)
@@ -793,7 +1015,14 @@ timetableRosterRouter.put(
         return s;
       });
     db.teacherTimetableSlots = cleaned;
+
+    if (canonicalDoc) {
+      syncTimetableLinksAndHoursForDoc(db, canonicalDoc);
+      canonicalDoc.updated_at = nowIso;
+    }
+    upsertTimetableTermSnapshot(db, updated.teacher_user_id, updated.academic_year, updated.semester);
     saveDb(db);
+    await flushPendingTursoWrites();
     res.json({ ok: true, item: updated });
   }
 );
@@ -802,7 +1031,7 @@ timetableRosterRouter.delete(
   '/timetable/:id',
   authenticateJwt,
   requirePermission('CLASSROOM', 'delete'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const db = getDb();
     const list = db.teacherTimetableSlots || [];
     const target = list.find((s) => s.id === req.params.id);
@@ -811,20 +1040,206 @@ timetableRosterRouter.delete(
       return;
     }
     db.teacherTimetableSlots = list.filter((s) => s.id !== req.params.id);
+
+    // Recalculate weekly hours on the linked ปพ.5 doc (never deletes the ปพ.5 book itself)
+    if (target.linked_academic_doc_id) {
+      const linked = (db.academicDocuments || []).find(
+        (d) => d.id === target.linked_academic_doc_id
+      );
+      if (linked) {
+        syncTimetableLinksAndHoursForDoc(db, linked);
+        linked.updated_at = new Date().toISOString();
+      }
+    }
+
+    upsertTimetableTermSnapshot(
+      db,
+      target.teacher_user_id,
+      target.academic_year || '2569',
+      target.semester || '1'
+    );
     saveDb(db);
+    await flushPendingTursoWrites();
     res.json({ ok: true, deletedId: target.id });
   }
 );
 
 /**
- * 1-Click from ANY Timetable Card: get or auto-create its linked ปพ.5 document
+ * Explicitly save/archive the teacher's timetable for a specific (academic_year, semester)
+ * into Supabase Postgres 17 (timetable_term_snapshots).
+ */
+timetableRosterRouter.post(
+  '/timetable/save-term-snapshot',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const teacherId =
+      req.authUser!.effectiveRole === 'SUPER_ADMIN' && req.body?.teacher_user_id
+        ? String(req.body.teacher_user_id)
+        : req.authUser!.id;
+    const academicYear = String(
+      req.body?.academic_year || db.academicSchoolConfig?.academic_year || '2569'
+    ).trim();
+    const semester = String(
+      req.body?.semester || db.academicSchoolConfig?.semester || '1'
+    ).trim();
+    const termLabelTh = String(
+      req.body?.term_label_th || `ภาคเรียนที่ ${semester} ปีการศึกษา ${academicYear}`
+    ).trim();
+
+    const snapshot = upsertTimetableTermSnapshot(db, teacherId, academicYear, semester, termLabelTh);
+    saveDb(db);
+    await flushPendingTursoWrites();
+
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'TIMETABLE',
+      'TimetableTermSnapshot',
+      `บันทึกตารางสอนประจำ${termLabelTh} ลงฐานข้อมูล Supabase (${snapshot.slot_count} คาบ · ${snapshot.total_hours_per_week} ชม./สัปดาห์ · ${snapshot.unique_subject_count} วิชา)`,
+      snapshot.term_key
+    );
+
+    res.json({ ok: true, snapshot });
+  }
+);
+
+/**
+ * Clone a saved timetable from one term/academic year to another (e.g. 1/2569 -> 2/2569 or 1/2570)
+ * preserving the source term 100% untouched, and optionally creating 1 canonical ปพ.5 per unique (grade, subject)!
+ */
+timetableRosterRouter.post(
+  '/timetable/clone-term',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const teacherId =
+      req.authUser!.effectiveRole === 'SUPER_ADMIN' && req.body?.teacher_user_id
+        ? String(req.body.teacher_user_id)
+        : req.authUser!.id;
+
+    const sourceYear = String(req.body?.source_academic_year || '').trim();
+    const sourceSem = String(req.body?.source_semester || '').trim();
+    const targetYear = String(req.body?.target_academic_year || '').trim();
+    const targetSem = String(req.body?.target_semester || '').trim();
+    const autoCreatePp5 = req.body?.autoCreatePp5 !== false;
+
+    if (!sourceYear || !sourceSem || !targetYear || !targetSem) {
+      res.status(400).json({ ok: false, error: 'กรุณาระบุปีการศึกษาและภาคเรียนต้นทาง/ปลายทางให้ครบ' });
+      return;
+    }
+    if (sourceYear === targetYear && sourceSem === targetSem) {
+      res.status(400).json({ ok: false, error: 'ภาคเรียนต้นทางและปลายทางต้องไม่ซ้ำกัน' });
+      return;
+    }
+
+    const sourceSlots = (db.teacherTimetableSlots || []).filter(
+      (s) =>
+        s.teacher_user_id === teacherId &&
+        String(s.academic_year || '').trim() === sourceYear &&
+        String(s.semester || '').trim() === sourceSem
+    );
+    if (sourceSlots.length === 0) {
+      res.status(404).json({
+        ok: false,
+        error: `ไม่พบตารางสอนต้นทาง ภาคเรียนที่ ${sourceSem}/${sourceYear}`,
+      });
+      return;
+    }
+
+    // Remove existing slots ONLY in target term (never touch source term!)
+    const preservedOtherTerms = (db.teacherTimetableSlots || []).filter(
+      (s) =>
+        !(
+          s.teacher_user_id === teacherId &&
+          String(s.academic_year || '').trim() === targetYear &&
+          String(s.semester || '').trim() === targetSem
+        )
+    );
+
+    const nowIso = new Date().toISOString();
+    const createdPp5Ids = new Set<string>();
+    const clonedSlots: TeacherTimetableSlotEntity[] = [];
+
+    for (let i = 0; i < sourceSlots.length; i += 1) {
+      const src = sourceSlots[i];
+      const nextSlot: TeacherTimetableSlotEntity = {
+        ...src,
+        id: `tt-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+        academic_year: targetYear,
+        semester: targetSem,
+        linked_academic_doc_id: null,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      const existingTargetDoc = findExistingCanonicalPp5(db, {
+        academic_year: targetYear,
+        semester: targetSem,
+        grade_level: nextSlot.grade_level,
+        room_number: nextSlot.room_number,
+        subject_code: nextSlot.subject_code,
+        subject_name: nextSlot.subject_name,
+      });
+
+      if (existingTargetDoc) {
+        nextSlot.linked_academic_doc_id = existingTargetDoc.id;
+      } else if (autoCreatePp5) {
+        const newDoc = buildPp5FromTimetableSlot(db, nextSlot, req.authUser!.fullName, teacherId);
+        db.academicDocuments = [newDoc, ...(db.academicDocuments || [])];
+        nextSlot.linked_academic_doc_id = newDoc.id;
+        createdPp5Ids.add(newDoc.id);
+      }
+
+      clonedSlots.push(nextSlot);
+    }
+
+    db.teacherTimetableSlots = [...preservedOtherTerms, ...clonedSlots];
+
+    // Sync weekly hours into all target term ปพ.5 docs
+    const touchedDocIds = new Set(
+      clonedSlots.map((s) => s.linked_academic_doc_id).filter((id): id is string => Boolean(id))
+    );
+    for (const docId of touchedDocIds) {
+      const doc = (db.academicDocuments || []).find((d) => d.id === docId);
+      if (doc) syncTimetableLinksAndHoursForDoc(db, doc);
+    }
+
+    // Ensure both source and target term snapshots are saved in Supabase
+    upsertTimetableTermSnapshot(db, teacherId, sourceYear, sourceSem);
+    const targetSnapshot = upsertTimetableTermSnapshot(db, teacherId, targetYear, targetSem);
+    saveDb(db);
+    await flushPendingTursoWrites();
+
+    logAudit(
+      req.authUser!,
+      'CREATE',
+      'TIMETABLE',
+      'TimetableTermSnapshot',
+      `คัดลอกตารางสอน ภาค ${sourceSem}/${sourceYear} → ภาค ${targetSem}/${targetYear} (${clonedSlots.length} คาบ · สร้าง ปพ.5 ใหม่ ${createdPp5Ids.size} เล่ม ไม่ซ้ำซ้อน)`,
+      targetSnapshot.term_key
+    );
+
+    res.status(201).json({
+      ok: true,
+      clonedSlotsCount: clonedSlots.length,
+      createdPp5Count: createdPp5Ids.size,
+      snapshot: targetSnapshot,
+    });
+  }
+);
+
+/**
+ * 1-Click from ANY Timetable Card: get or auto-create its single canonical ปพ.5 document
  * pre-loaded with the school's master student roster for that grade/room!
  */
 timetableRosterRouter.post(
   '/timetable/:id/ensure-pp5',
   authenticateJwt,
   requirePermission('CLASSROOM', 'create'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const db = getDb();
     const slot = (db.teacherTimetableSlots || []).find((s) => s.id === req.params.id);
     if (!slot) {
@@ -832,32 +1247,27 @@ timetableRosterRouter.post(
       return;
     }
 
-    if (slot.linked_academic_doc_id) {
-      const existing = (db.academicDocuments || []).find(
-        (d) => d.id === slot.linked_academic_doc_id
-      );
-      if (existing) {
-        res.json({ ok: true, created: false, doc: existing, slot });
-        return;
-      }
-    }
+    // Always resolve via canonical key first so all sibling weekly hours share ONE ปพ.5 book!
+    const canonical =
+      (slot.linked_academic_doc_id &&
+        (db.academicDocuments || []).find((d) => d.id === slot.linked_academic_doc_id)) ||
+      findExistingCanonicalPp5(db, {
+        academic_year: slot.academic_year,
+        semester: slot.semester,
+        grade_level: slot.grade_level,
+        room_number: slot.room_number,
+        subject_code: slot.subject_code,
+        subject_name: slot.subject_name,
+      });
 
-    // Check if an existing doc already matches subject_code + grade + room + semester + year
-    const matched = (db.academicDocuments || []).find(
-      (d) =>
-        d.grade_level === slot.grade_level &&
-        d.room_number === slot.room_number &&
-        d.academic_year === slot.academic_year &&
-        d.semester === slot.semester &&
-        ((slot.subject_code && d.subject_code === slot.subject_code) ||
-          d.subject_name === slot.subject_name)
-    );
-
-    if (matched) {
-      slot.linked_academic_doc_id = matched.id;
+    if (canonical) {
+      slot.linked_academic_doc_id = canonical.id;
       slot.updated_at = new Date().toISOString();
+      syncTimetableLinksAndHoursForDoc(db, canonical);
+      upsertTimetableTermSnapshot(db, slot.teacher_user_id, slot.academic_year, slot.semester);
       saveDb(db);
-      res.json({ ok: true, created: false, doc: matched, slot });
+      await flushPendingTursoWrites();
+      res.json({ ok: true, created: false, doc: canonical, slot });
       return;
     }
 
@@ -870,7 +1280,10 @@ timetableRosterRouter.post(
     db.academicDocuments = [createdDoc, ...(db.academicDocuments || [])];
     slot.linked_academic_doc_id = createdDoc.id;
     slot.updated_at = new Date().toISOString();
+    syncTimetableLinksAndHoursForDoc(db, createdDoc);
+    upsertTimetableTermSnapshot(db, slot.teacher_user_id, slot.academic_year, slot.semester);
     saveDb(db);
+    await flushPendingTursoWrites();
 
     logAudit(
       req.authUser!,

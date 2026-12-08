@@ -10,6 +10,7 @@ import {
   SCORE_RATIO_PRESETS,
 } from '@obec/shared';
 import {
+  Archive,
   ArrowLeft,
   Award,
   CalendarCheck,
@@ -23,6 +24,7 @@ import {
   FileSpreadsheet,
   FileText,
   Globe,
+  Layers,
   ListOrdered,
   Loader2,
   Plus,
@@ -69,10 +71,14 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   const [selectedRosterIds, setSelectedRosterIds] = useState<string[]>([]);
   const [singleStudentPickId, setSingleStudentPickId] = useState<string>('');
 
-  // Hub filters
+  // Hub filters (including Academic Year & Semester retroactive archive filters)
   const [searchQ, setSearchQ] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [yearFilter, setYearFilter] = useState<string>('ALL');
+  const [semesterFilter, setSemesterFilter] = useState<string>('ALL');
+  const [gradeFilter, setGradeFilter] = useState<string>('ALL');
+  const [groupByAcademicYear, setGroupByAcademicYear] = useState<boolean>(true);
 
   // Active editor state
   const [editingDoc, setEditingDoc] = useState<AcademicDocumentDto | null>(null);
@@ -135,7 +141,34 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
 
   const docsQuery = useQuery({
     queryKey: ['academic-docs-list'],
-    queryFn: () => apiRequest<{ ok: boolean; items: AcademicDocumentDto[] }>('/academic-docs'),
+    queryFn: () =>
+      apiRequest<{ ok: boolean; availableYears?: string[]; items: AcademicDocumentDto[] }>(
+        '/academic-docs'
+      ),
+  });
+
+  const deduplicateDocsMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{
+        ok: boolean;
+        mergedGroupsCount: number;
+        removedDocIds: string[];
+        relinkedSlotCount: number;
+        mergedSummaries: string[];
+        totalDocsRemaining: number;
+      }>('/academic-docs/deduplicate', { method: 'POST' }),
+    onSuccess: async (res) => {
+      await invalidateDocs();
+      await qc.invalidateQueries({ queryKey: ['teacher-timetable'] });
+      if (res.mergedGroupsCount > 0) {
+        showToast(
+          `รวมเล่ม ปพ.5 ซ้ำซ้อนสำเร็จ ${res.mergedGroupsCount} รายวิชา (ลดเล่มซ้ำ ${res.removedDocIds.length} เล่ม · เชื่อมตารางสอน ${res.relinkedSlotCount} คาบ)`
+        );
+      } else {
+        showToast('ตรวจสอบแล้ว: ไม่พบเล่ม ปพ.5 ซ้ำซ้อน (ทุกรายวิชา = 1 เล่ม/ชั้น/เทอม เรียบร้อย!)');
+      }
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'ตรวจสอบเล่มซ้ำไม่สำเร็จ'),
   });
 
   const curriculumQuery = useQuery({
@@ -220,7 +253,11 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   const createFromWizardMutation = useMutation({
     mutationFn: async () => {
       const isPrimary = wizardForm.grade_level.startsWith('ป.') || wizardForm.grade_level.startsWith('อ.');
-      const res = await apiRequest<{ ok: boolean; item: AcademicDocumentDto }>('/academic-docs', {
+      const res = await apiRequest<{
+        ok: boolean;
+        reusedExisting?: boolean;
+        item: AcademicDocumentDto;
+      }>('/academic-docs', {
         method: 'POST',
         body: JSON.stringify({
           doc_type: wizardForm.grade_level.startsWith('อ.') ? 'OB1_DEV' : 'PP5_SUBJECT',
@@ -250,7 +287,7 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
           attendance_sessions: [],
         }),
       });
-      if (wizardForm.autoPullRoster) {
+      if (!res.reusedExisting && wizardForm.autoPullRoster) {
         try {
           const synced = await apiRequest<{ ok: boolean; item: AcademicDocumentDto }>(
             `/academic-docs/${res.item.id}/sync-roster`,
@@ -263,18 +300,22 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               }),
             }
           );
-          return synced.item;
+          return { doc: synced.item, reusedExisting: false };
         } catch {
-          return res.item;
+          return { doc: res.item, reusedExisting: false };
         }
       }
-      return res.item;
+      return { doc: res.item, reusedExisting: Boolean(res.reusedExisting) };
     },
-    onSuccess: async (createdDoc) => {
+    onSuccess: async ({ doc: createdDoc, reusedExisting }) => {
       setCreateWizardOpen(false);
       await invalidateDocs();
       setEditingDoc(createdDoc);
-      showToast(`สร้างเล่ม "${createdDoc.title_th}" (ดึงนักเรียน ${createdDoc.students.length} คน) สำเร็จ!`);
+      showToast(
+        reusedExisting
+          ? `พบเล่ม ปพ.5 "${createdDoc.title_th}" ในภาคเรียนนี้แล้ว เปิดเล่มเดิมให้ทันที (ไม่สร้างซ้ำ)`
+          : `สร้างเล่ม "${createdDoc.title_th}" (ดึงนักเรียน ${createdDoc.students.length} คน) สำเร็จ!`
+      );
     },
   });
 
@@ -517,22 +558,107 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   });
 
   const allDocs = docsQuery.data?.items || [];
+
+  const availableYears = useMemo(() => {
+    const set = new Set<string>(
+      allDocs.map((d) => String(d.academic_year || '').trim()).filter(Boolean)
+    );
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [allDocs]);
+
+  const availableGrades = useMemo(() => {
+    const order = ['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'];
+    const set = new Set<string>(allDocs.map((d) => d.grade_level).filter(Boolean));
+    return Array.from(set).sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+  }, [allDocs]);
+
   const filteredDocs = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
     return allDocs.filter((d) => {
       if (typeFilter !== 'ALL' && d.doc_type !== typeFilter) return false;
       if (statusFilter !== 'ALL' && d.status !== statusFilter) return false;
+      if (yearFilter !== 'ALL' && String(d.academic_year || '').trim() !== yearFilter) return false;
+      if (semesterFilter !== 'ALL' && String(d.semester || '').trim() !== semesterFilter) return false;
+      if (gradeFilter !== 'ALL' && d.grade_level !== gradeFilter) return false;
       if (
         q &&
         !d.title_th.toLowerCase().includes(q) &&
         !d.subject_name.toLowerCase().includes(q) &&
-        !d.subject_code.toLowerCase().includes(q)
+        !d.subject_code.toLowerCase().includes(q) &&
+        !d.grade_level.toLowerCase().includes(q) &&
+        !d.academic_year.toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [allDocs, searchQ, typeFilter, statusFilter]);
+  }, [allDocs, searchQ, typeFilter, statusFilter, yearFilter, semesterFilter, gradeFilter]);
+
+  const archiveYearGroups = useMemo(() => {
+    const yearMap = new Map<
+      string,
+      {
+        year: string;
+        total: number;
+        semesters: Map<string, AcademicDocumentDto[]>;
+      }
+    >();
+    for (const d of filteredDocs) {
+      const yr = String(d.academic_year || '2569').trim();
+      const sem = String(d.semester || '1').trim();
+      let yg = yearMap.get(yr);
+      if (!yg) {
+        yg = { year: yr, total: 0, semesters: new Map() };
+        yearMap.set(yr, yg);
+      }
+      yg.total += 1;
+      const list = yg.semesters.get(sem) || [];
+      list.push(d);
+      yg.semesters.set(sem, list);
+    }
+    return Array.from(yearMap.values())
+      .sort((a, b) => b.year.localeCompare(a.year))
+      .map((yg) => ({
+        year: yg.year,
+        total: yg.total,
+        semesters: Array.from(yg.semesters.entries())
+          .sort((a, b) => b[0].localeCompare(a[0]))
+          .map(([semester, docs]) => ({ semester, docs })),
+      }));
+  }, [filteredDocs]);
+
+  const existingWizardMatch = useMemo(() => {
+    const nc = wizardForm.subject_code.replace(/\s+/g, '').trim().toLowerCase();
+    const nn = wizardForm.subject_name.replace(/\s+/g, '').trim().toLowerCase();
+    if (!nc && !nn) return null;
+    return (
+      allDocs.find((d) => {
+        if (d.doc_type !== 'PP5_SUBJECT' && d.doc_type !== 'OB1_DEV') return false;
+        if (String(d.academic_year || '').trim() !== String(wizardForm.academic_year || '').trim()) {
+          return false;
+        }
+        if (String(d.semester || '').trim() !== String(wizardForm.semester || '').trim()) {
+          return false;
+        }
+        if (d.grade_level !== wizardForm.grade_level) return false;
+        const dc = d.subject_code.replace(/\s+/g, '').trim().toLowerCase();
+        const dn = d.subject_name.replace(/\s+/g, '').trim().toLowerCase();
+        if (nc && dc && nc === dc) return true;
+        return Boolean(nn && dn && nn === dn);
+      }) || null
+    );
+  }, [
+    allDocs,
+    wizardForm.academic_year,
+    wizardForm.semester,
+    wizardForm.grade_level,
+    wizardForm.subject_code,
+    wizardForm.subject_name,
+  ]);
 
   const handleBulkAddStudents = () => {
     if (!editingDoc || !bulkPasteText.trim()) return;
@@ -2104,6 +2230,13 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               </span>
             </label>
 
+            {existingWizardMatch && (
+              <div className="rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-300 dark:border-teal-800 p-3 text-[11px] text-teal-900 dark:text-teal-200 font-bold">
+                พบเล่ม ปพ.5 &ldquo;{existingWizardMatch.title_th}&rdquo; สำหรับภาคเรียนที่{' '}
+                {wizardForm.semester}/{wizardForm.academic_year} อยู่แล้ว — ระบบยึดหลัก 1 รายวิชา/ชั้น = 1 เล่ม/เทอม (กดปุ่มด้านล่างเพื่อเปิดเล่มเดิมทันที ไม่สร้างซ้ำ)
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -2118,7 +2251,11 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                 onClick={() => createFromWizardMutation.mutate()}
                 className="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer disabled:opacity-50"
               >
-                {createFromWizardMutation.isPending ? 'กำลังสร้างเล่ม ปพ.5...' : 'สร้างเล่ม ปพ.5 ทันที'}
+                {createFromWizardMutation.isPending
+                  ? 'กำลังดำเนินการ...'
+                  : existingWizardMatch
+                  ? 'เปิดเล่ม ปพ.5 เดิม (ไม่สร้างซ้ำ)'
+                  : 'สร้างเล่ม ปพ.5 ทันที'}
               </button>
             </div>
           </div>
@@ -2193,29 +2330,112 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         </div>
       </div>
 
-      {/* My Documents Archive (Screenshot 6) */}
+      {/* My Documents Retroactive Archive Grouped by Academic Year & Semester */}
       <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-            <FileSpreadsheet className="w-5 h-5 text-indigo-600" />
-            เอกสารของฉัน ({allDocs.length})
-          </h2>
+          <div>
+            <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <Archive className="w-5 h-5 text-indigo-600" />
+              คลังเอกสาร ปพ.5 ย้อนหลังแยกตามปีการศึกษา &amp; ภาคเรียน ({filteredDocs.length} / {allDocs.length} เล่ม)
+            </h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              เก็บถาวรในฐานข้อมูล Supabase แยกตามปีการศึกษาและภาคเรียน (1 รายวิชา × 1 ชั้น = 1 เล่ม/เทอม) — สามารถสลับปีการศึกษาเพื่อดาวน์โหลด PDF / Word / Excel ย้อนหลังได้ตลอดเวลา
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setGroupByAcademicYear((v) => !v)}
+              className={`px-3 py-1.5 rounded-full text-[11px] font-black border inline-flex items-center gap-1.5 cursor-pointer transition ${
+                groupByAcademicYear
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              {groupByAcademicYear ? 'จัดกลุ่มตามปีการศึกษา (เปิดอยู่)' : 'แสดงแบบรายการรวม'}
+            </button>
+            <button
+              type="button"
+              disabled={deduplicateDocsMutation.isPending}
+              onClick={() => deduplicateDocsMutation.mutate()}
+              className="px-3 py-1.5 rounded-full border border-emerald-300 dark:border-emerald-800 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {deduplicateDocsMutation.isPending
+                ? 'กำลังตรวจสอบ...'
+                : 'ตรวจรวมเล่มซ้ำ (1 วิชา/ชั้น/เทอม)'}
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-          <div className="md:col-span-6 relative">
+        {/* Academic Year Quick Archive Pills */}
+        <div className="flex flex-wrap items-center gap-1.5 pb-1">
+          <button
+            type="button"
+            onClick={() => setYearFilter('ALL')}
+            className={`px-3 py-1 rounded-full text-[11px] font-black cursor-pointer transition ${
+              yearFilter === 'ALL'
+                ? 'bg-slate-900 dark:bg-indigo-600 text-white shadow-xs'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+            }`}
+          >
+            ทุกปีการศึกษา ({allDocs.length})
+          </button>
+          {availableYears.map((yr) => {
+            const cnt = allDocs.filter((d) => String(d.academic_year || '').trim() === yr).length;
+            return (
+              <button
+                key={yr}
+                type="button"
+                onClick={() => setYearFilter(yr)}
+                className={`px-3 py-1 rounded-full text-[11px] font-black cursor-pointer transition ${
+                  yearFilter === yr
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100'
+                }`}
+              >
+                ปีการศึกษา {yr} ({cnt} เล่ม)
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+          <div className="lg:col-span-4 relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
             <input
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="ค้นหาชื่อเอกสาร รหัสวิชา หรือระดับชั้น..."
+              placeholder="ค้นหาชื่อวิชา รหัสวิชา ระดับชั้น หรือปีการศึกษา..."
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 pl-9 pr-3 py-2"
             />
           </div>
           <select
+            value={semesterFilter}
+            onChange={(e) => setSemesterFilter(e.target.value)}
+            className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3 py-2 font-semibold"
+          >
+            <option value="ALL">ทุกภาคเรียน</option>
+            <option value="1">ภาคเรียนที่ 1</option>
+            <option value="2">ภาคเรียนที่ 2</option>
+          </select>
+          <select
+            value={gradeFilter}
+            onChange={(e) => setGradeFilter(e.target.value)}
+            className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3 py-2 font-semibold"
+          >
+            <option value="ALL">ทุกระดับชั้น</option>
+            {availableGrades.map((g) => (
+              <option key={g} value={g}>
+                ชั้น {g}
+              </option>
+            ))}
+          </select>
+          <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="md:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3 py-2 font-semibold"
+            className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3 py-2 font-semibold"
           >
             <option value="ALL">ทุกประเภทเอกสาร</option>
             {ACADEMIC_DOC_CATALOG.map((c) => (
@@ -2227,7 +2447,7 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="md:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3 py-2 font-semibold"
+            className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3 py-2 font-semibold"
           >
             <option value="ALL">ทุกสถานะ</option>
             <option value="COMPLETED">ครบ 100%</option>
@@ -2235,147 +2455,368 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
           </select>
         </div>
 
-        <div className="divide-y divide-slate-100 dark:divide-slate-800">
-          {filteredDocs.map((doc) => {
-            const cat = ACADEMIC_DOC_CATALOG.find((c) => c.type === doc.doc_type);
-            const isComplete = doc.completion_pct >= 100;
-            return (
+        {filteredDocs.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-slate-400">
+            ไม่พบเอกสาร ปพ.5 ที่ตรงกับเงื่อนไขการค้นหา
+          </div>
+        ) : groupByAcademicYear ? (
+          <div className="space-y-4">
+            {archiveYearGroups.map((yg) => (
               <div
-                key={doc.id}
-                className="py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 rounded-xl px-2 transition"
+                key={yg.year}
+                className="rounded-2xl border border-indigo-200/70 dark:border-indigo-900/60 bg-indigo-50/30 dark:bg-slate-950/40 overflow-hidden"
               >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                        cat?.badgeColor || 'bg-indigo-100 text-indigo-800'
-                      }`}
-                    >
-                      {cat?.code || doc.doc_type}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setEditingDoc(doc)}
-                      className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white hover:text-indigo-600 text-left cursor-pointer truncate"
-                    >
-                      {doc.title_th}
-                    </button>
+                <div className="px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-violet-600 text-white flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-black text-xs sm:text-sm flex items-center gap-2">
+                    <Database className="w-4 h-4 text-amber-300" />
+                    คลังเอกสารปีการศึกษา {yg.year}
                   </div>
-                  <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                    <span>นักเรียน {doc.students.length} คน</span>
-                    <span>ตัวชี้วัด {doc.indicators.length} ข้อ</span>
-                    <span>เช็คชื่อแล้ว {doc.attendance_sessions.length} คาบ</span>
-                    {doc.share_enabled && (
-                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-bold">
-                        <Globe className="w-3 h-3" /> เปิดแชร์ ({doc.share_views || 0} วิว)
-                      </span>
-                    )}
-                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-black">
+                    ทั้งหมด {yg.total} เล่ม (ดาวน์โหลดย้อนหลังได้ตลอดเวลา)
+                  </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <div className="flex items-center gap-1.5 mr-1">
-                    <span
-                      className={`text-[11px] font-extrabold tabular-nums ${
-                        isComplete ? 'text-emerald-600' : 'text-indigo-600'
-                      }`}
+                <div className="p-3 space-y-3">
+                  {yg.semesters.map((semGroup) => (
+                    <div
+                      key={`${yg.year}-${semGroup.semester}`}
+                      className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
                     >
-                      {isComplete ? '✓ ครบ 100%' : `${doc.completion_pct}%`}
-                    </span>
-                    <div className="w-16 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${
-                          isComplete ? 'bg-emerald-500' : 'bg-indigo-500'
+                      <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11.5px] font-black text-slate-700 dark:text-slate-200">
+                        <span>
+                          ภาคเรียนที่ {semGroup.semester} / ปีการศึกษา {yg.year}
+                        </span>
+                        <span className="text-indigo-600 dark:text-indigo-300">
+                          {semGroup.docs.length} เล่ม
+                        </span>
+                      </div>
+
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800 px-2">
+                        {semGroup.docs.map((doc) => {
+                          const cat = ACADEMIC_DOC_CATALOG.find((c) => c.type === doc.doc_type);
+                          const isComplete = doc.completion_pct >= 100;
+                          const extra = (doc.extra_config || {}) as Record<string, unknown>;
+                          const weeklyHrs = Number(extra.weeklyHours || 0);
+                          const schedLabels = Array.isArray(extra.weeklyScheduleLabels)
+                            ? (extra.weeklyScheduleLabels as string[])
+                            : [];
+                          return (
+                            <div
+                              key={doc.id}
+                              className="py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 rounded-xl px-2 transition"
+                            >
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                      cat?.badgeColor || 'bg-indigo-100 text-indigo-800'
+                                    }`}
+                                  >
+                                    {cat?.code || doc.doc_type}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[10px] font-black">
+                                    {formatGrade(doc.grade_level, doc.room_number)}
+                                  </span>
+                                  {doc.subject_code && (
+                                    <span className="font-mono text-[10.5px] font-bold text-indigo-600 dark:text-indigo-300">
+                                      {doc.subject_code}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingDoc(doc)}
+                                    className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white hover:text-indigo-600 text-left cursor-pointer truncate"
+                                  >
+                                    {doc.title_th}
+                                  </button>
+                                </div>
+                                <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                  <span>นักเรียน {doc.students.length} คน</span>
+                                  <span>ตัวชี้วัด {doc.indicators.length} ข้อ</span>
+                                  <span>เช็คชื่อแล้ว {doc.attendance_sessions.length} คาบ</span>
+                                  {weeklyHrs > 0 && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 font-bold text-[10px]">
+                                      สอน {weeklyHrs} ชม./สัปดาห์
+                                      {schedLabels.length > 0 ? ` (${schedLabels.join(', ')})` : ''}
+                                      {' · 1 เล่มเดียว'}
+                                    </span>
+                                  )}
+                                  {doc.share_enabled && (
+                                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-bold">
+                                      <Globe className="w-3 h-3" /> เปิดแชร์ ({doc.share_views || 0} วิว)
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                <div className="flex items-center gap-1.5 mr-1">
+                                  <span
+                                    className={`text-[11px] font-extrabold tabular-nums ${
+                                      isComplete ? 'text-emerald-600' : 'text-indigo-600'
+                                    }`}
+                                  >
+                                    {isComplete ? '✓ ครบ 100%' : `${doc.completion_pct}%`}
+                                  </span>
+                                  <div className="w-16 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full ${
+                                        isComplete ? 'bg-emerald-500' : 'bg-indigo-500'
+                                      }`}
+                                      style={{ width: `${doc.completion_pct}%` }}
+                                    />
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingDoc(doc)}
+                                  className="px-3 py-1.5 rounded-full border-2 border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-indigo-100"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" /> {isComplete ? 'เปิดแก้ไข' : 'ทำต่อ'}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void downloadAuthenticatedAcademicFile(
+                                      `/academic-docs/${doc.id}/export/word?mode=FULL_PP5`,
+                                      `${doc.title_th}.docx`
+                                    )
+                                  }
+                                  className="px-3 py-1.5 rounded-full border-2 border-violet-300 bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-violet-50"
+                                >
+                                  <FileText className="w-3.5 h-3.5" /> Word
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={pdfDownloadingKey === `${doc.id}:FULL_PP5`}
+                                  onClick={() => void handleQuickPdfDownload(doc.id, doc.title_th, 'FULL_PP5')}
+                                  className="px-3 py-1.5 rounded-full border-2 border-rose-300 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-rose-100 disabled:opacity-60"
+                                >
+                                  {pdfDownloadingKey === `${doc.id}:FULL_PP5` ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <FileDown className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>PDF</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void downloadAuthenticatedAcademicFile(
+                                      `/academic-docs/${doc.id}/export/excel`,
+                                      `${doc.title_th}.xlsx`
+                                    )
+                                  }
+                                  className="px-2.5 py-1.5 rounded-full border-2 border-emerald-300 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-emerald-50"
+                                >
+                                  <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPrintModal({
+                                      open: true,
+                                      docId: doc.id,
+                                      title: doc.title_th,
+                                      mode: 'FULL_PP5',
+                                      openShare: false,
+                                    })
+                                  }
+                                  className="px-3 py-1.5 rounded-full border-2 border-amber-300 bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-amber-100"
+                                >
+                                  <Printer className="w-3.5 h-3.5" /> พิมพ์ A4
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPrintModal({
+                                      open: true,
+                                      docId: doc.id,
+                                      title: doc.title_th,
+                                      mode: 'FULL_PP5',
+                                      openShare: true,
+                                    })
+                                  }
+                                  className="px-3 py-1.5 rounded-full border-2 border-sky-300 bg-sky-50/70 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-sky-100"
+                                >
+                                  <Share2 className="w-3.5 h-3.5" /> แชร์
+                                </button>
+
+                                <button
+                                  type="button"
+                                  aria-label="ลบเอกสาร"
+                                  onClick={() => {
+                                    if (window.confirm(`ต้องการลบเอกสาร "${doc.title_th}" หรือไม่?`)) {
+                                      deleteDocMutation.mutate(doc.id);
+                                    }
+                                  }}
+                                  className="w-8 h-8 rounded-full border-2 border-rose-200 text-rose-500 hover:bg-rose-50 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {filteredDocs.map((doc) => {
+              const cat = ACADEMIC_DOC_CATALOG.find((c) => c.type === doc.doc_type);
+              const isComplete = doc.completion_pct >= 100;
+              return (
+                <div
+                  key={doc.id}
+                  className="py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 rounded-xl px-2 transition"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          cat?.badgeColor || 'bg-indigo-100 text-indigo-800'
                         }`}
-                        style={{ width: `${doc.completion_pct}%` }}
-                      />
+                      >
+                        {cat?.code || doc.doc_type}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-200 text-[10px] font-black">
+                        ภาค {doc.semester}/{doc.academic_year}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEditingDoc(doc)}
+                        className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white hover:text-indigo-600 text-left cursor-pointer truncate"
+                      >
+                        {doc.title_th}
+                      </button>
+                    </div>
+                    <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span>นักเรียน {doc.students.length} คน</span>
+                      <span>ตัวชี้วัด {doc.indicators.length} ข้อ</span>
+                      <span>เช็คชื่อแล้ว {doc.attendance_sessions.length} คาบ</span>
+                      {doc.share_enabled && (
+                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-bold">
+                          <Globe className="w-3 h-3" /> เปิดแชร์ ({doc.share_views || 0} วิว)
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setEditingDoc(doc)}
-                    className="px-3 py-1.5 rounded-full border-2 border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-indigo-100"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" /> {isComplete ? 'เปิดแก้ไข' : 'ทำต่อ'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <div className="flex items-center gap-1.5 mr-1">
+                      <span
+                        className={`text-[11px] font-extrabold tabular-nums ${
+                          isComplete ? 'text-emerald-600' : 'text-indigo-600'
+                        }`}
+                      >
+                        {isComplete ? '✓ ครบ 100%' : `${doc.completion_pct}%`}
+                      </span>
+                      <div className="w-16 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            isComplete ? 'bg-emerald-500' : 'bg-indigo-500'
+                          }`}
+                          style={{ width: `${doc.completion_pct}%` }}
+                        />
+                      </div>
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void downloadAuthenticatedAcademicFile(
-                        `/academic-docs/${doc.id}/export/word?mode=FULL_PP5`,
-                        `${doc.title_th}.docx`
-                      )
-                    }
-                    className="px-3 py-1.5 rounded-full border-2 border-violet-300 bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-violet-50"
-                  >
-                    <FileText className="w-3.5 h-3.5" /> Word
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingDoc(doc)}
+                      className="px-3 py-1.5 rounded-full border-2 border-indigo-400 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-indigo-100"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" /> {isComplete ? 'เปิดแก้ไข' : 'ทำต่อ'}
+                    </button>
 
-                  <button
-                    type="button"
-                    disabled={pdfDownloadingKey === `${doc.id}:FULL_PP5`}
-                    onClick={() => void handleQuickPdfDownload(doc.id, doc.title_th, 'FULL_PP5')}
-                    className="px-3 py-1.5 rounded-full border-2 border-rose-300 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-rose-100 disabled:opacity-60"
-                  >
-                    {pdfDownloadingKey === `${doc.id}:FULL_PP5` ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <FileDown className="w-3.5 h-3.5" />
-                    )}
-                    <span>PDF</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPrintModal({
-                        open: true,
-                        docId: doc.id,
-                        title: doc.title_th,
-                        mode: 'FULL_PP5',
-                        openShare: false,
-                      })
-                    }
-                    className="px-3 py-1.5 rounded-full border-2 border-amber-300 bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-amber-100"
-                  >
-                    <Printer className="w-3.5 h-3.5" /> พิมพ์ A4
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPrintModal({
-                        open: true,
-                        docId: doc.id,
-                        title: doc.title_th,
-                        mode: 'FULL_PP5',
-                        openShare: true,
-                      })
-                    }
-                    className="px-3 py-1.5 rounded-full border-2 border-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-emerald-100"
-                  >
-                    <Share2 className="w-3.5 h-3.5" /> แชร์
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="ลบเอกสาร"
-                    onClick={() => {
-                      if (window.confirm(`ต้องการลบเอกสาร "${doc.title_th}" หรือไม่?`)) {
-                        deleteDocMutation.mutate(doc.id);
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void downloadAuthenticatedAcademicFile(
+                          `/academic-docs/${doc.id}/export/word?mode=FULL_PP5`,
+                          `${doc.title_th}.docx`
+                        )
                       }
-                    }}
-                    className="w-8 h-8 rounded-full border-2 border-rose-200 text-rose-500 hover:bg-rose-50 flex items-center justify-center cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                      className="px-3 py-1.5 rounded-full border-2 border-violet-300 bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-violet-50"
+                    >
+                      <FileText className="w-3.5 h-3.5" /> Word
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={pdfDownloadingKey === `${doc.id}:FULL_PP5`}
+                      onClick={() => void handleQuickPdfDownload(doc.id, doc.title_th, 'FULL_PP5')}
+                      className="px-3 py-1.5 rounded-full border-2 border-rose-300 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-rose-100 disabled:opacity-60"
+                    >
+                      {pdfDownloadingKey === `${doc.id}:FULL_PP5` ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileDown className="w-3.5 h-3.5" />
+                      )}
+                      <span>PDF</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPrintModal({
+                          open: true,
+                          docId: doc.id,
+                          title: doc.title_th,
+                          mode: 'FULL_PP5',
+                          openShare: false,
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-full border-2 border-amber-300 bg-amber-50/70 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-amber-100"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> พิมพ์ A4
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPrintModal({
+                          open: true,
+                          docId: doc.id,
+                          title: doc.title_th,
+                          mode: 'FULL_PP5',
+                          openShare: true,
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-full border-2 border-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-emerald-100"
+                    >
+                      <Share2 className="w-3.5 h-3.5" /> แชร์
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="ลบเอกสาร"
+                      onClick={() => {
+                        if (window.confirm(`ต้องการลบเอกสาร "${doc.title_th}" หรือไม่?`)) {
+                          deleteDocMutation.mutate(doc.id);
+                        }
+                      }}
+                      className="w-8 h-8 rounded-full border-2 border-rose-200 text-rose-500 hover:bg-rose-50 flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Create New Document Grid (Exact Screenshot 7 — 14 OBEC Types!) */}
@@ -2593,6 +3034,13 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               </span>
             </label>
 
+            {existingWizardMatch && (
+              <div className="rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-300 dark:border-teal-800 p-3 text-[11px] text-teal-900 dark:text-teal-200 font-bold">
+                พบเล่ม ปพ.5 &ldquo;{existingWizardMatch.title_th}&rdquo; สำหรับภาคเรียนที่{' '}
+                {wizardForm.semester}/{wizardForm.academic_year} อยู่แล้ว — ระบบยึดหลัก 1 รายวิชา/ชั้น = 1 เล่ม/เทอม (กดปุ่มด้านล่างเพื่อเปิดเล่มเดิมทันที ไม่สร้างซ้ำ)
+              </div>
+            )}
+
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -2607,7 +3055,11 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                 onClick={() => createFromWizardMutation.mutate()}
                 className="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer disabled:opacity-50"
               >
-                {createFromWizardMutation.isPending ? 'กำลังสร้างเล่ม ปพ.5...' : 'สร้างเล่ม ปพ.5 ทันที'}
+                {createFromWizardMutation.isPending
+                  ? 'กำลังดำเนินการ...'
+                  : existingWizardMatch
+                  ? 'เปิดเล่ม ปพ.5 เดิม (ไม่สร้างซ้ำ)'
+                  : 'สร้างเล่ม ปพ.5 ทันที'}
               </button>
             </div>
           </div>

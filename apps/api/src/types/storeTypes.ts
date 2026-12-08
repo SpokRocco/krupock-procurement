@@ -560,6 +560,21 @@ export interface TeacherTimetableSlotEntity {
   updated_at: string;
 }
 
+export interface TimetableTermSnapshotEntity {
+  term_key: string; // `${teacher_user_id}::${academic_year}::${semester}`
+  teacher_user_id: string;
+  academic_year: string;
+  semester: string;
+  term_label_th: string;
+  slot_count: number;
+  total_hours_per_week: number;
+  unique_subject_count: number;
+  linked_pp5_count: number;
+  slots: TeacherTimetableSlotEntity[];
+  saved_at: string;
+  updated_at: string;
+}
+
 export interface AcademicSchoolConfigEntity {
   school_name: string;
   affiliation: string;
@@ -863,6 +878,7 @@ export interface PlatformDatabase {
   obecComputing2560Synced?: boolean;
   demoDataPurgedAt?: string;
   teacherTimetableSlots?: TeacherTimetableSlotEntity[];
+  timetableTermSnapshots?: TimetableTermSnapshotEntity[];
   academicSchoolConfig?: AcademicSchoolConfigEntity;
   schoolCurriculumSubjects?: SchoolCurriculumSubjectEntity[];
   schoolStudentReportCards?: SchoolStudentReportCardEntity[];

@@ -66,6 +66,7 @@ systemDbRouter.get(
         schoolCurriculumSubjects: (db.schoolCurriculumSubjects || []).filter((c) => c.is_active).length,
         computingAndDesignSubjects: computingSubjects.length,
         teacherTimetableSlots: (db.teacherTimetableSlots || []).length,
+        timetableTermSnapshots: (db.timetableTermSnapshots || []).length,
         academicDocuments: (db.academicDocuments || []).length,
         studentSavingEntries: (db.studentSavingEntries || []).length,
         dailyMilkLogs: (db.dailyMilkLogs || []).length,
