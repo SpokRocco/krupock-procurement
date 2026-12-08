@@ -166,3 +166,186 @@ export async function checkSupabaseHealth(): Promise<{
     };
   }
 }
+
+export interface KeepAliveLogEntry {
+  id: string;
+  source: string;
+  note: string | null;
+  latency_ms: number | null;
+  pinged_at: string;
+}
+
+export async function getSupabaseKeepAliveStatus(): Promise<{
+  configured: boolean;
+  connected: boolean;
+  lastPing: KeepAliveLogEntry | null;
+  recentLogs: KeepAliveLogEntry[];
+  error?: string;
+}> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || (!bridgeSecret && !serviceRoleKey)) {
+    return { configured: false, connected: false, lastPing: null, recentLogs: [] };
+  }
+
+  try {
+    if (serviceRoleKey) {
+      const res = await fetch(
+        `${url}/rest/v1/krupock_keepalive_logs?select=id,source,note,latency_ms,pinged_at&order=pinged_at.desc&limit=12`,
+        {
+          headers: {
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      if (!res.ok) {
+        return {
+          configured: true,
+          connected: false,
+          lastPing: null,
+          recentLogs: [],
+          error: `HTTP ${res.status}`,
+        };
+      }
+      const logs = (await res.json()) as KeepAliveLogEntry[];
+      return {
+        configured: true,
+        connected: true,
+        lastPing: logs[0] || null,
+        recentLogs: Array.isArray(logs) ? logs : [],
+      };
+    }
+
+    const res = await fetch(`${getSyncUrl()}?action=keepalive-status`, {
+      method: 'GET',
+      headers: { 'x-krupock-secret': bridgeSecret },
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      lastPing?: KeepAliveLogEntry | null;
+      recentLogs?: KeepAliveLogEntry[];
+      error?: string;
+    };
+    return {
+      configured: true,
+      connected: Boolean(res.ok && data.ok),
+      lastPing: data.lastPing || null,
+      recentLogs: Array.isArray(data.recentLogs) ? data.recentLogs : [],
+      error: res.ok && data.ok ? undefined : data.error || `HTTP ${res.status}`,
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      connected: false,
+      lastPing: null,
+      recentLogs: [],
+      error: err instanceof Error ? err.message : 'Failed to fetch keep-alive status',
+    };
+  }
+}
+
+export async function triggerSupabaseKeepAlive(params?: {
+  executionId?: string;
+  source?: string;
+  note?: string;
+}): Promise<{
+  ok: boolean;
+  executionId?: string;
+  source?: string;
+  latencyMs?: number;
+  pingedAt?: string;
+  recentLogs?: KeepAliveLogEntry[];
+  error?: string;
+}> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || (!bridgeSecret && !serviceRoleKey)) {
+    return { ok: false, error: 'Supabase is not configured' };
+  }
+
+  const executionId =
+    params?.executionId || `ka-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const source = params?.source || 'manual-admin';
+  const note = params?.note || 'Manual anti-auto-pause Postgres heartbeat from Super Admin';
+
+  try {
+    if (serviceRoleKey) {
+      const t0 = Date.now();
+      const ping = await fetch(`${url}/rest/v1/krupock_state?select=id&limit=1`, {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!ping.ok) return { ok: false, error: `Read ping HTTP ${ping.status}` };
+      const nowIso = new Date().toISOString();
+      const latencyMs = Date.now() - t0;
+      const ins = await fetch(`${url}/rest/v1/krupock_keepalive_logs`, {
+        method: 'POST',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=ignore-duplicates,return=minimal',
+        },
+        body: JSON.stringify([
+          {
+            id: executionId,
+            source,
+            note,
+            latency_ms: latencyMs,
+            pinged_at: nowIso,
+          },
+        ]),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!ins.ok) return { ok: false, error: `Write ping HTTP ${ins.status}` };
+      const status = await getSupabaseKeepAliveStatus();
+      return {
+        ok: true,
+        executionId,
+        source,
+        latencyMs: Date.now() - t0,
+        pingedAt: nowIso,
+        recentLogs: status.recentLogs,
+      };
+    }
+
+    const res = await fetch(`${getSyncUrl()}?action=keepalive`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-krupock-secret': bridgeSecret,
+      },
+      body: JSON.stringify({ executionId, source, note }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      executionId?: string;
+      source?: string;
+      latencyMs?: number;
+      pingedAt?: string;
+      recentLogs?: KeepAliveLogEntry[];
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || `HTTP ${res.status}` };
+    }
+    return {
+      ok: true,
+      executionId: data.executionId,
+      source: data.source,
+      latencyMs: data.latencyMs,
+      pingedAt: data.pingedAt,
+      recentLogs: Array.isArray(data.recentLogs) ? data.recentLogs : [],
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Keep-alive request failed',
+    };
+  }
+}

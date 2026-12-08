@@ -4,9 +4,25 @@
   "installCommand": "npm install --include=dev",
   "buildCommand": "npm run build",
   "outputDirectory": "apps/web/dist",
+  "functions": {
+    "api/jobs/supabase-keepalive.mjs": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    }
+  },
+  "schedules": {
+    "supabase-keepalive": {
+      "schedule": "0 8 */3 * *",
+      "timezone": "Asia/Bangkok",
+      "function": "api/jobs/supabase-keepalive"
+    }
+  },
   "rewrites": [
     {
-      "source": "/api/(.*)",
+      "source": "/api/(?!jobs/)(.*)",
       "destination": "/api/index"
     },
     {

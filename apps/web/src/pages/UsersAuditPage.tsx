@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROLE_METADATA, RoleCode } from '@obec/shared';
 import {
+  Activity,
   CheckCircle2,
+  Clock,
   Database,
   History,
   RefreshCw,
@@ -10,6 +12,7 @@ import {
   Trash2,
   UserPlus,
   AlertTriangle,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/apiClient';
@@ -29,6 +32,34 @@ interface DbStatusDto {
   demoDataPurgedAt: string | null;
   counts: Record<string, number>;
   timestamp: string;
+}
+
+interface KeepAliveLogDto {
+  id: string;
+  source: string;
+  note: string | null;
+  latency_ms: number | null;
+  pinged_at: string;
+}
+
+interface KeepAliveStatusDto {
+  ok: boolean;
+  configured: boolean;
+  connected: boolean;
+  hoursSinceLastPing: number | null;
+  lastPing: KeepAliveLogDto | null;
+  recentLogs: KeepAliveLogDto[];
+  error?: string;
+  schedule: {
+    name: string;
+    provider: string;
+    cron: string;
+    timezone: string;
+    intervalDays: number;
+    supabaseAutoPauseDays: number;
+    intervalLabelTh: string;
+    functionTarget: string;
+  };
 }
 
 export const UsersAuditPage: React.FC = () => {
@@ -52,6 +83,15 @@ export const UsersAuditPage: React.FC = () => {
   const { data: dbStatus, isFetching: dbFetching, refetch: refetchDbStatus } = useQuery({
     queryKey: ['system-db-status'],
     queryFn: () => apiRequest<DbStatusDto>('/system/db-status'),
+  });
+
+  const {
+    data: keepAliveData,
+    isFetching: keepAliveFetching,
+    refetch: refetchKeepAlive,
+  } = useQuery({
+    queryKey: ['system-keepalive-status'],
+    queryFn: () => apiRequest<KeepAliveStatusDto>('/system/keepalive'),
   });
 
   const { data: usersData } = useQuery({
@@ -121,6 +161,23 @@ export const UsersAuditPage: React.FC = () => {
       showBanner('ซิงค์ฐานข้อมูลไปยัง Supabase Postgres 17 เรียบร้อยแล้ว');
     },
     onError: (e) => showBanner(`ซิงค์ไม่สำเร็จ: ${e instanceof Error ? e.message : 'Error'}`),
+  });
+
+  const keepAlivePingMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ ok: boolean; latencyMs?: number; executionId?: string }>('/system/keepalive', {
+        method: 'POST',
+      }),
+    onSuccess: (res) => {
+      void refetchKeepAlive();
+      void refetchDbStatus();
+      void qc.invalidateQueries({ queryKey: ['audit-logs'] });
+      showBanner(
+        `ส่งสัญญาณ Keep-Alive ไปยัง Supabase Postgres 17 สำเร็จ (${res.latencyMs ?? 0} ms · บันทึกลงตาราง krupock_keepalive_logs แล้ว)`
+      );
+    },
+    onError: (e) =>
+      showBanner(`ส่งสัญญาณ Keep-Alive ไม่สำเร็จ: ${e instanceof Error ? e.message : 'Error'}`),
   });
 
   const purgeMutation = useMutation({
@@ -276,6 +333,163 @@ export const UsersAuditPage: React.FC = () => {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Supabase Auto-Pause Prevention (Keep-Alive Heartbeat Every 3 Days) */}
+      <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900 bg-gradient-to-br from-emerald-50/70 via-white to-teal-50/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200">
+              <Activity className="w-3.5 h-3.5" />
+              {keepAliveData?.connected
+                ? 'ระบบป้องกัน Auto-Pause ทำงานอัตโนมัติ (Active · ทุก 3 วัน)'
+                : 'ระบบป้องกัน Supabase Auto-Pause (กำลังตรวจสอบ)'}
+            </div>
+            <h2 className="text-base font-black text-slate-900 dark:text-white">
+              ระบบส่งสัญญาณ Keep-Alive ป้องกันฐานข้อมูล Supabase หยุดพักอัตโนมัติ (Auto-Pause)
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Vercel Schedules จะส่งคำสั่งอ่าน + เขียนข้อมูลจริงลงตาราง{' '}
+              <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">
+                public.krupock_keepalive_logs
+              </code>{' '}
+              ทุก 3 วัน (เวลา 08:00 น. เวลาไทย) เพื่อไม่ให้เข้าเงื่อนไขหยุดพัก 7 วันของ Supabase Free Tier
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void refetchKeepAlive()}
+              disabled={keepAliveFetching}
+              className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${keepAliveFetching ? 'animate-spin' : ''}`} />
+              รีเฟรชประวัติ
+            </button>
+            {user?.role === 'SUPER_ADMIN' && (
+              <button
+                type="button"
+                onClick={() => keepAlivePingMutation.mutate()}
+                disabled={keepAlivePingMutation.isPending}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-sm"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                {keepAlivePingMutation.isPending
+                  ? 'กำลังส่งสัญญาณ...'
+                  : 'ส่งสัญญาณ Keep-Alive ทดสอบทันที'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+          <div className="rounded-xl bg-white/90 dark:bg-slate-950/70 border border-emerald-200/70 dark:border-slate-800 p-3">
+            <div className="text-[10.5px] text-slate-500 flex items-center gap-1">
+              <Clock className="w-3 h-3 text-emerald-600" /> รอบส่งสัญญาณอัตโนมัติ
+            </div>
+            <div className="text-sm font-black text-emerald-700 dark:text-emerald-300 mt-0.5">
+              {keepAliveData?.schedule?.intervalLabelTh || 'ทุก 3 วัน เวลา 08:00 น. (เวลาไทย)'}
+            </div>
+            <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+              cron: {keepAliveData?.schedule?.cron || '0 8 */3 * *'} · Asia/Bangkok
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white/90 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 p-3">
+            <div className="text-[10.5px] text-slate-500">สัญญาณ Keep-Alive ล่าสุด</div>
+            <div className="text-sm font-black text-slate-900 dark:text-white mt-0.5 tabular-nums">
+              {keepAliveData?.lastPing?.pinged_at
+                ? new Date(keepAliveData.lastPing.pinged_at).toLocaleString('th-TH')
+                : 'ยังไม่มีประวัติ (กดทดสอบได้ทันที)'}
+            </div>
+            <div className="text-[10px] text-slate-400 mt-0.5">
+              {keepAliveData?.hoursSinceLastPing !== null &&
+              keepAliveData?.hoursSinceLastPing !== undefined
+                ? `ผ่านมาแล้ว ${keepAliveData.hoursSinceLastPing} ชม. (เกณฑ์ Auto-Pause 168 ชม.)`
+                : 'ตารางพร้อมบันทึกอัตโนมัติในรอบถัดไป'}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white/90 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 p-3">
+            <div className="text-[10.5px] text-slate-500">ความเร็วตอบกลับ Postgres 17</div>
+            <div className="text-sm font-black text-teal-700 dark:text-teal-300 mt-0.5 tabular-nums">
+              {keepAliveData?.lastPing?.latency_ms != null
+                ? `${keepAliveData.lastPing.latency_ms} ms`
+                : 'พร้อมเชื่อมต่อ'}
+            </div>
+            <div className="text-[10px] text-slate-400 mt-0.5">
+              อ่าน `krupock_state` + เขียน log จริงทุกครั้ง
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-white/90 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 p-3">
+            <div className="text-[10.5px] text-slate-500">ผู้สั่งงาน / กลไกการทำงาน</div>
+            <div className="text-sm font-black text-indigo-700 dark:text-indigo-300 mt-0.5">
+              Vercel Private Schedule
+            </div>
+            <div className="text-[10px] text-slate-400 font-mono mt-0.5 truncate">
+              {keepAliveData?.schedule?.functionTarget || 'api/jobs/supabase-keepalive'}
+            </div>
+          </div>
+        </div>
+
+        {/* Recent Heartbeat Log Table */}
+        <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-slate-950/60 overflow-hidden">
+          <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300">
+            <span>ประวัติการส่งสัญญาณ Keep-Alive ล่าสุดบน Supabase (เก็บย้อนหลัง 90 วัน)</span>
+            <span className="text-emerald-700 dark:text-emerald-400">
+              ทั้งหมด {(keepAliveData?.recentLogs || []).length} รายการล่าสุด
+            </span>
+          </div>
+          {(keepAliveData?.recentLogs || []).length === 0 ? (
+            <div className="px-4 py-4 text-xs text-slate-400 text-center">
+              ยังไม่มีรายการบันทึกในตาราง krupock_keepalive_logs — กดปุ่ม &ldquo;ส่งสัญญาณ Keep-Alive ทดสอบทันที&rdquo; เพื่อทดสอบและเริ่มบันทึกแถวแรกได้เลยครับ
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 dark:bg-slate-900/70 text-[10.5px] text-slate-500">
+                  <tr>
+                    <th className="px-3.5 py-2 font-bold">วัน-เวลาที่ส่งสัญญาณ</th>
+                    <th className="px-3.5 py-2 font-bold">แหล่งที่มา</th>
+                    <th className="px-3.5 py-2 font-bold">รายละเอียด</th>
+                    <th className="px-3.5 py-2 font-bold text-right">ความเร็ว</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {(keepAliveData?.recentLogs || []).slice(0, 6).map((item) => (
+                    <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40">
+                      <td className="px-3.5 py-2 whitespace-nowrap font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                        {new Date(item.pinged_at).toLocaleString('th-TH')}
+                      </td>
+                      <td className="px-3.5 py-2 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            item.source === 'vercel-schedule'
+                              ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200'
+                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                          }`}
+                        >
+                          {item.source === 'vercel-schedule'
+                            ? 'Vercel Schedule (อัตโนมัติ)'
+                            : item.source === 'manual-admin'
+                            ? 'ทดสอบโดย Super Admin'
+                            : item.source}
+                        </span>
+                      </td>
+                      <td className="px-3.5 py-2 text-slate-600 dark:text-slate-300 max-w-md truncate">
+                        {item.note || '-'}
+                      </td>
+                      <td className="px-3.5 py-2 whitespace-nowrap text-right font-mono font-bold text-teal-700 dark:text-teal-300">
+                        {item.latency_ms != null ? `${item.latency_ms} ms` : '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Deferred Director Name Setting */}
