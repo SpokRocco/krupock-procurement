@@ -22,7 +22,7 @@
   },
   "rewrites": [
     {
-      "source": "/api/(?!jobs/)(.*)",
+      "source": "/api/((?!jobs/).*)",
       "destination": "/api/index"
     },
     {
