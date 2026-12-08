@@ -331,6 +331,7 @@ export interface SchoolCurriculumSubjectDto {
   color_key: TimetableColorKey;
   sort_order: number;
   is_school_standard: boolean;
+  obec_indicators?: Array<{ code: string; description: string; maxScore: number }>;
   created_by: string | null;
   is_active: boolean;
 }
@@ -408,6 +409,7 @@ const KEYS = {
   refreshToken: 'krupock_refresh_token',
   user: 'krupock_user',
   previewRole: 'krupock_preview_role',
+  previewGrade: 'krupock_preview_grade',
 };
 
 export function getStoredSession(): {
@@ -415,6 +417,7 @@ export function getStoredSession(): {
   refreshToken: string | null;
   user: AuthUser | null;
   previewRole: RoleCode | null;
+  previewGrade: string | null;
 } {
   try {
     const rawUser = localStorage.getItem(KEYS.user);
@@ -423,9 +426,10 @@ export function getStoredSession(): {
       refreshToken: localStorage.getItem(KEYS.refreshToken),
       user: rawUser ? (JSON.parse(rawUser) as AuthUser) : null,
       previewRole: (localStorage.getItem(KEYS.previewRole) as RoleCode | null) || null,
+      previewGrade: localStorage.getItem(KEYS.previewGrade) || null,
     };
   } catch {
-    return { accessToken: null, refreshToken: null, user: null, previewRole: null };
+    return { accessToken: null, refreshToken: null, user: null, previewRole: null, previewGrade: null };
   }
 }
 
@@ -444,6 +448,7 @@ export function clearStoredSession(): void {
   localStorage.removeItem(KEYS.refreshToken);
   localStorage.removeItem(KEYS.user);
   localStorage.removeItem(KEYS.previewRole);
+  localStorage.removeItem(KEYS.previewGrade);
 }
 
 export function setStoredPreviewRole(role: RoleCode | null): void {
@@ -451,9 +456,14 @@ export function setStoredPreviewRole(role: RoleCode | null): void {
   else localStorage.removeItem(KEYS.previewRole);
 }
 
+export function setStoredPreviewGrade(grade: string | null): void {
+  if (grade) localStorage.setItem(KEYS.previewGrade, grade);
+  else localStorage.removeItem(KEYS.previewGrade);
+}
+
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { previewRole?: RoleCode | null } = {}
+  options: RequestInit & { previewRole?: RoleCode | null; previewGrade?: string | null } = {}
 ): Promise<T> {
   const session = getStoredSession();
   const headers = new Headers(options.headers);
@@ -467,6 +477,11 @@ export async function apiRequest<T>(
     options.previewRole !== undefined ? options.previewRole : session.previewRole;
   if (activePreview) {
     headers.set('X-Preview-Role', activePreview);
+  }
+  const activeGrade =
+    options.previewGrade !== undefined ? options.previewGrade : session.previewGrade;
+  if (activeGrade) {
+    headers.set('X-Preview-Grade', encodeURIComponent(activeGrade));
   }
 
   let res = await fetch(`${API_BASE}${path}`, { ...options, headers });
@@ -525,6 +540,7 @@ export async function downloadAuthorizedFile(path: string, fallbackFilename: str
   const headers = new Headers();
   if (session.accessToken) headers.set('Authorization', `Bearer ${session.accessToken}`);
   if (session.previewRole) headers.set('X-Preview-Role', session.previewRole);
+  if (session.previewGrade) headers.set('X-Preview-Grade', encodeURIComponent(session.previewGrade));
 
   const res = await fetch(`${API_BASE}${path}`, { headers });
   if (!res.ok) {
@@ -532,8 +548,18 @@ export async function downloadAuthorizedFile(path: string, fallbackFilename: str
   }
   const blob = await res.blob();
   const disp = res.headers.get('content-disposition') || '';
-  const match = disp.match(/filename="([^"]+)"/);
-  const filename = match?.[1] || fallbackFilename;
+  const utf8Match = disp.match(/filename\*=UTF-8''([^;\s]+)/i);
+  const asciiMatch = disp.match(/filename="([^"]+)"/);
+  let filename = fallbackFilename;
+  if (utf8Match?.[1]) {
+    try {
+      filename = decodeURIComponent(utf8Match[1]);
+    } catch {
+      filename = asciiMatch?.[1] || fallbackFilename;
+    }
+  } else if (asciiMatch?.[1]) {
+    filename = asciiMatch[1];
+  }
 
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -542,7 +568,42 @@ export async function downloadAuthorizedFile(path: string, fallbackFilename: str
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/**
+ * Converts any report HTML into a 100% genuine Microsoft Word Office 365 & Google Docs
+ * compatible OOXML `.docx` file (TH Sarabun New 16/18/20pt) via the server `docx` engine.
+ */
+export async function downloadGenuineDocxFromHtml(
+  html: string,
+  filename: string,
+  orientation: 'portrait' | 'landscape' | 'auto' = 'auto'
+): Promise<void> {
+  const session = getStoredSession();
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (session.accessToken) headers.set('Authorization', `Bearer ${session.accessToken}`);
+  if (session.previewRole) headers.set('X-Preview-Role', session.previewRole);
+  if (session.previewGrade) headers.set('X-Preview-Grade', encodeURIComponent(session.previewGrade));
+
+  const safeBase = filename.replace(/\.docx?$/i, '');
+  const res = await fetch(`${API_BASE}/reports/html-to-docx`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ html, filename: safeBase, orientation }),
+  });
+  if (!res.ok) {
+    throw new Error(`สร้างไฟล์ Word (.docx) ไม่สำเร็จ (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeBase}.docx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 export async function openAuthorizedPrintWindow(path: string): Promise<void> {

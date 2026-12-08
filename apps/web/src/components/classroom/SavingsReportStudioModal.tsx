@@ -11,7 +11,7 @@ import {
   QrCode,
   X,
 } from 'lucide-react';
-import { apiRequest } from '../../lib/apiClient';
+import { apiRequest, downloadGenuineDocxFromHtml } from '../../lib/apiClient';
 import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
 import { formatThaiMonthKey, ThaiMonthYearPicker } from './HomeroomSetupBar';
 import {
@@ -458,15 +458,17 @@ export const SavingsReportStudioModal: React.FC<{
     }
   };
 
-  const handleDownloadWord = () => {
-    const blob = new Blob(['\ufeff', previewHtml], { type: 'application/msword;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${baseName}.doc`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    onToast?.('ดาวน์โหลดไฟล์ Word / Google Docs (.doc) เรียบร้อย!');
+  const handleDownloadWord = async () => {
+    try {
+      await downloadGenuineDocxFromHtml(
+        previewHtml,
+        baseName,
+        isPortrait ? 'portrait' : 'landscape'
+      );
+      onToast?.('ดาวน์โหลดไฟล์ Word Office 365 / Google Docs (.docx) เรียบร้อย!');
+    } catch (e) {
+      onToast?.(e instanceof Error ? e.message : 'สร้างไฟล์ Word (.docx) ไม่สำเร็จ');
+    }
   };
 
   return (
@@ -521,10 +523,10 @@ export const SavingsReportStudioModal: React.FC<{
             </button>
             <button
               type="button"
-              onClick={handleDownloadWord}
+              onClick={() => void handleDownloadWord()}
               className="px-3 py-1.5 rounded-full bg-sky-600 hover:bg-sky-500 text-white font-black inline-flex items-center gap-1 cursor-pointer"
             >
-              <FileText className="w-3.5 h-3.5" /> Word (.doc)
+              <FileText className="w-3.5 h-3.5" /> Word 365 (.docx)
             </button>
             <button
               type="button"

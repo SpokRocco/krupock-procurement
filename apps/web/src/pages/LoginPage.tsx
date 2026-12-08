@@ -3,11 +3,10 @@ import {
   BRAND_CREATOR_INFO,
   PILLAR_METADATA,
   PillarGroup,
-  ROLE_METADATA,
-  RoleCode,
 } from '@obec/shared';
 import {
   BookOpen,
+  CheckCircle2,
   Globe,
   GraduationCap,
   Lock,
@@ -16,21 +15,14 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  UserCheck,
   UserPlus,
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { SCHOOL_GRADES_LIST, useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { apiRequest } from '../lib/apiClient';
 import { FloatingOutlinedInput } from '../components/TeacherPopupHub';
 import { SiteFooter } from '../components/SiteFooter';
-
-const QUICK_ACCOUNTS: Array<{ username: string; role: RoleCode; name: string }> = [
-  { username: 'admin', role: 'SUPER_ADMIN', name: 'นายปิยะพันธุ์ ขันไร่ (ครูป๊อก)' },
-  { username: 'executive', role: 'EXECUTIVE', name: 'ผู้บริหารสถานศึกษา (รอกรอกชื่อ)' },
-  { username: 'lead', role: 'MODULE_LEAD', name: 'นางสาวเสาวนีย์ เทพคำ' },
-  { username: 'teacher', role: 'TEACHER_STAFF', name: 'นางสาวอนุสรา อนันต์' },
-  { username: 'student', role: 'VIEWER_STUDENT', name: 'ตัวแทนนักเรียน (น้องลิ้นจี่)' },
-];
 
 export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShowcase }) => {
   const { login, registerTeacher, theme, toggleTheme } = useAuth();
@@ -40,12 +32,14 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
     return params.get('mode') === 'signup' ? 'signup' : 'login';
   });
   const [allowSignup, setAllowSignup] = useState(true);
+  const [loginMode, setLoginMode] = useState<'SUPER_ADMIN' | 'TEACHER_STAFF'>('SUPER_ADMIN');
+  const [homeroomGrade, setHomeroomGrade] = useState<string>('ป.4');
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('1234');
   const [regUsername, setRegUsername] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regFullName, setRegFullName] = useState('');
-  const [regPosition, setRegPosition] = useState('ครูผู้สอน');
+  const [regPosition, setRegPosition] = useState('ครูประจำชั้น');
   const [regInviteCode, setRegInviteCode] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('invite') || '';
@@ -63,11 +57,19 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
       .catch(() => {});
   }, []);
 
-  const handleLogin = async (u = username, p = password) => {
+  const handleLogin = async (
+    u = username,
+    p = password,
+    modeOverride: 'SUPER_ADMIN' | 'TEACHER_STAFF' = loginMode,
+    gradeOverride = homeroomGrade
+  ) => {
     setError('');
     setLoading(true);
     try {
-      await login(u, p);
+      await login(u, p, {
+        mode: modeOverride,
+        homeroomGrade: modeOverride === 'TEACHER_STAFF' ? gradeOverride : undefined,
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'เข้าสู่ระบบไม่สำเร็จ');
     } finally {
@@ -95,7 +97,7 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
 
   return (
     <div className="min-h-screen bg-[#FFF7F3] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
-      {/* Swiggy-Inspired Vivid Gradient Hero Banner + Floating Skip/Theme Bar */}
+      {/* Vivid Gradient Hero Banner */}
       <div className="bg-gradient-to-br from-[#FF5200] via-amber-500 to-indigo-700 text-white pt-5 pb-14 px-4 sm:px-8 relative overflow-hidden">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-3 relative z-10">
           <div className="flex items-center gap-3">
@@ -115,7 +117,7 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
                 {BRAND_CREATOR_INFO.brandName} · {siteSettings.site_name_th}
               </div>
               <div className="text-[11px] sm:text-xs text-white/90">
-                {siteSettings.organization_name_th} · โรงเรียนขยายโอกาส (ป.1–ป.6 &amp; ม.1–ม.3)
+                {siteSettings.organization_name_th} · โรงเรียนขยายโอกาส (อ.3 – ป.6 &amp; ม.1–ม.3)
               </div>
             </div>
           </div>
@@ -127,7 +129,7 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
               className="px-3.5 py-2 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md text-white text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer"
             >
               <Globe className="w-3.5 h-3.5" />
-              <span>ชม Showcase น้องลิ้นจี่</span>
+              <span>ชม Showcase</span>
             </button>
             <button
               type="button"
@@ -143,7 +145,7 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
         <div className="max-w-6xl mx-auto mt-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4 relative z-10">
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-xs font-extrabold">
-              <GraduationCap className="w-3.5 h-3.5" /> แพลตฟอร์มครู สพฐ. · 4 เสาหลัก + งานพัสดุ e-GP 3 ส่วน
+              <GraduationCap className="w-3.5 h-3.5" /> แพลตฟอร์มครู สพฐ. · Supabase Postgres 17 · โหมด 2 บทบาท
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-snug">
               ครบทุกงานครูประถมและมัธยมขยายโอกาส ในหน้าจอเดียว
@@ -156,18 +158,17 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
             )}
           </div>
           <div className="flex flex-wrap gap-2 text-[11px] font-extrabold">
-            <span className="px-3 py-1 rounded-full bg-white text-indigo-700 shadow-xs">ปพ.5 ป.1–ม.3</span>
-            <span className="px-3 py-1 rounded-full bg-white text-violet-700 shadow-xs">นวัตกรรมน้องลิ้นจี่</span>
-            <span className="px-3 py-1 rounded-full bg-white text-orange-600 shadow-xs">e-GP 3 ส่วน &amp; ครุภัณฑ์ หค.</span>
-            <span className="px-3 py-1 rounded-full bg-white text-emerald-700 shadow-xs">Sony TFP &amp; รายงาน A4</span>
+            <span className="px-3 py-1 rounded-full bg-white text-indigo-700 shadow-xs">ปพ.5 + วิทยาการคำนวณ ป.1–ม.3</span>
+            <span className="px-3 py-1 rounded-full bg-white text-emerald-700 shadow-xs">เยี่ยมบ้าน GIS 2.5D</span>
+            <span className="px-3 py-1 rounded-full bg-white text-orange-600 shadow-xs">Word Office 365 &amp; PDF TH Sarabun</span>
           </div>
         </div>
       </div>
 
-      {/* Curved White Overlapping Sheet Container (Swiggy Curved Sheet Pattern) */}
+      {/* Main Content */}
       <div className="-mt-8 flex-1 bg-[#F8F7FA] dark:bg-slate-950 rounded-t-[32px] pt-7 pb-8 px-4 sm:px-8 relative z-20">
         <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Left: Colorful 4-Pillar & Extended School Bento Overview */}
+          {/* Left: 4-Pillar Overview */}
           <div className="lg:col-span-7 rounded-[28px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7 shadow-sm flex flex-col justify-between space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -175,8 +176,8 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
                   <BookOpen className="w-4 h-4" />
                 </span>
                 <div>
-                  <div className="text-sm font-extrabold">ภาพรวมระบบงานที่รับผิดชอบ</div>
-                  <div className="text-[11px] text-slate-500">สิทธิ์ 5 ระดับ · เมนูไดนามิก · ส่งออก .DOCX/PDF/Excel</div>
+                  <div className="text-sm font-extrabold">ภาพรวมระบบงานสถานศึกษา</div>
+                  <div className="text-[11px] text-slate-500">2 โหมดหลัก (Super Admin / ครูประจำชั้น) · เมนู LMS/CMS · .DOCX &amp; PDF</div>
                 </div>
               </div>
               <span className="px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-200 text-[11px] font-bold flex items-center gap-1">
@@ -211,12 +212,12 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
               <span>
                 จัดทำโดย <strong className="text-slate-900 dark:text-white">{BRAND_CREATOR_INFO.creatorName}</strong> ({BRAND_CREATOR_INFO.creatorEmail})
               </span>
-              <span>เฉพาะงานในความรับผิดชอบ (ไม่รวมเว็บโรงเรียน &amp; หอพัก)</span>
+              <span>ฐานข้อมูลกลาง Supabase Postgres 17</span>
             </div>
           </div>
 
-          {/* Right: Swiggy Floating-Label Login / Teacher Signup Sheet */}
-          <div className="lg:col-span-5 rounded-[28px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7 shadow-sm flex flex-col justify-between space-y-5">
+          {/* Right: 2-Mode Login & Teacher Signup */}
+          <div className="lg:col-span-5 rounded-[28px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-7 shadow-sm flex flex-col justify-between space-y-4">
             {allowSignup && (
               <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-slate-950">
                 <button
@@ -231,7 +232,7 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
                       : 'text-slate-500'
                   }`}
                 >
-                  เข้าสู่ระบบครู
+                  เข้าสู่ระบบ (2 โหมด)
                 </button>
                 <button
                   type="button"
@@ -263,7 +264,7 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
                     <UserPlus className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-base font-extrabold">สมัครใช้งานระบบต้นแบบสำหรับครู</h2>
+                    <h2 className="text-base font-extrabold">สมัครใช้งานสำหรับครูประจำชั้น</h2>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       สร้างตารางสอน เช็คชื่อ และออกเอกสาร ปพ.5 ด้วยบัญชีครูของท่านเอง
                     </p>
@@ -280,7 +281,7 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
                   label="ตำแหน่ง / กลุ่มสาระที่สอน"
                   value={regPosition}
                   onChange={setRegPosition}
-                  placeholder="เช่น ครูกลุ่มสาระภาษาไทย"
+                  placeholder="เช่น ครูประจำชั้น ป.4"
                 />
                 <div className="grid grid-cols-2 gap-2.5">
                   <FloatingOutlinedInput
@@ -320,92 +321,179 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
                 </button>
               </form>
             ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleLogin();
-              }}
-              className="space-y-4"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF5200] to-amber-500 text-white flex items-center justify-center shadow-xs">
-                  <Lock className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-extrabold">ลงชื่อเข้าใช้งานระบบ</h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    กรอกบัญชีครูเพื่อเข้าสู่ระบบ KRUPOCK.COM
-                  </p>
-                </div>
-              </div>
-
-              <FloatingOutlinedInput
-                label="ชื่อผู้ใช้ (Username)"
-                value={username}
-                onChange={setUsername}
-                placeholder="เช่น admin"
-              />
-
-              <FloatingOutlinedInput
-                label="รหัสผ่าน (Password)"
-                type="password"
-                value={password}
-                onChange={setPassword}
-                placeholder="••••"
-              />
-
-              {error && (
-                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#FF5200] via-amber-500 to-orange-600 hover:brightness-105 text-white font-extrabold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-md disabled:opacity-60"
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleLogin();
+                }}
+                className="space-y-3.5"
               >
-                <LogIn className="w-4 h-4" />
-                <span>
-                  {loading
-                    ? 'กำลังตรวจสอบสิทธิ์...'
-                    : `Continue · ${siteSettings.header_config.loginButtonLabel || 'เข้าสู่ระบบ KRUPOCK.COM'}`}
-                </span>
-              </button>
-            </form>
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF5200] to-amber-500 text-white flex items-center justify-center shadow-xs">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-extrabold">เลือกโหมด &amp; เข้าสู่ระบบ</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      สลับได้ทันทีระหว่าง Super Admin และครูประจำชั้น
+                    </p>
+                  </div>
+                </div>
+
+                {/* 2-Mode Operational Role Selector */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginMode('SUPER_ADMIN');
+                      setUsername('admin');
+                    }}
+                    className={`text-left p-3 rounded-2xl border-2 transition cursor-pointer ${
+                      loginMode === 'SUPER_ADMIN'
+                        ? 'border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/50 shadow-xs'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 hover:border-indigo-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="w-7 h-7 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
+                        <ShieldCheck className="w-4 h-4" />
+                      </span>
+                      {loginMode === 'SUPER_ADMIN' && (
+                        <CheckCircle2 className="w-4 h-4 text-indigo-600" />
+                      )}
+                    </div>
+                    <div className="text-xs font-black mt-2">Super Admin</div>
+                    <div className="text-[10.5px] text-slate-500 leading-snug">
+                      เพิ่ม/จัดการทุกข้อมูล ทุกชั้น &amp; เมนู LMS/CMS
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setLoginMode('TEACHER_STAFF')}
+                    className={`text-left p-3 rounded-2xl border-2 transition cursor-pointer ${
+                      loginMode === 'TEACHER_STAFF'
+                        ? 'border-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/50 shadow-xs'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 hover:border-emerald-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="w-7 h-7 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+                        <UserCheck className="w-4 h-4" />
+                      </span>
+                      {loginMode === 'TEACHER_STAFF' && (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      )}
+                    </div>
+                    <div className="text-xs font-black mt-2">ครูประจำชั้น</div>
+                    <div className="text-[10.5px] text-slate-500 leading-snug">
+                      แสดงผลเฉพาะชั้นเรียนที่รับผิดชอบ
+                    </div>
+                  </button>
+                </div>
+
+                {/* Homeroom Grade Picker when in Teacher Mode */}
+                {loginMode === 'TEACHER_STAFF' && (
+                  <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30 p-3 space-y-1.5 text-xs">
+                    <label className="font-black text-emerald-900 dark:text-emerald-200 block">
+                      เลือกระดับชั้นที่รับผิดชอบ (แสดงเฉพาะชั้นนี้ในทุกเมนู)
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SCHOOL_GRADES_LIST.map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setHomeroomGrade(g)}
+                          className={`px-2.5 py-1 rounded-full font-extrabold text-[11px] cursor-pointer transition ${
+                            homeroomGrade === g
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-emerald-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {g}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <FloatingOutlinedInput
+                  label="ชื่อผู้ใช้ (Username)"
+                  value={username}
+                  onChange={setUsername}
+                  placeholder="เช่น admin หรือ teacher"
+                />
+
+                <FloatingOutlinedInput
+                  label="รหัสผ่าน (Password)"
+                  type="password"
+                  value={password}
+                  onChange={setPassword}
+                  placeholder="••••"
+                />
+
+                {error && (
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className={`w-full py-3 rounded-2xl text-white font-extrabold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-md disabled:opacity-60 ${
+                    loginMode === 'SUPER_ADMIN'
+                      ? 'bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-700 hover:brightness-105'
+                      : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:brightness-105'
+                  }`}
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>
+                    {loading
+                      ? 'กำลังตรวจสอบสิทธิ์...'
+                      : loginMode === 'SUPER_ADMIN'
+                      ? 'เข้าสู่ระบบโหมด Super Admin (ทุกสิทธิ์)'
+                      : `เข้าสู่ระบบโหมดครูประจำชั้น (${homeroomGrade})`}
+                  </span>
+                </button>
+              </form>
             )}
 
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            {/* Quick 2-Mode Access Buttons */}
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
               <div className="text-[11px] font-extrabold text-slate-500 dark:text-slate-400 flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                เข้าทดสอบด่วนทั้ง 5 ระดับสิทธิ์ (รหัสผ่าน: 1234)
+                เข้าใช้งานด่วน 2 โหมดหลัก (สามารถสลับโหมดบนแถบด้านบนได้ตลอดเวลา)
               </div>
-              <div className="space-y-1.5">
-                {QUICK_ACCOUNTS.map((acc) => {
-                  const rm = ROLE_METADATA[acc.role];
-                  return (
-                    <button
-                      key={acc.username}
-                      type="button"
-                      onClick={() => {
-                        setUsername(acc.username);
-                        setPassword('1234');
-                        void handleLogin(acc.username, '1234');
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-2xl border border-slate-200/80 dark:border-slate-800 hover:border-amber-400 bg-slate-50/70 dark:bg-slate-950/50 flex items-center justify-between gap-2 transition cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold truncate">{acc.name}</div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          Lv.{rm.level} {rm.labelTh} (@{acc.username})
-                        </div>
-                      </div>
-                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${rm.pillClass}`}>
-                        {rm.code}
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMode('SUPER_ADMIN');
+                    setUsername('admin');
+                    setPassword('1234');
+                    void handleLogin('admin', '1234', 'SUPER_ADMIN');
+                  }}
+                  className="px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 text-left cursor-pointer transition"
+                >
+                  <div className="text-xs font-black text-indigo-800 dark:text-indigo-200">Super Admin</div>
+                  <div className="text-[10px] text-slate-500 truncate">นายปิยะพันธุ์ ขันไร่</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMode('TEACHER_STAFF');
+                    setUsername('admin');
+                    setPassword('1234');
+                    void handleLogin('admin', '1234', 'TEACHER_STAFF', homeroomGrade);
+                  }}
+                  className="px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 text-left cursor-pointer transition"
+                >
+                  <div className="text-xs font-black text-emerald-800 dark:text-emerald-200">
+                    ครูประจำชั้น ({homeroomGrade})
+                  </div>
+                  <div className="text-[10px] text-slate-500 truncate">แสดงเฉพาะชั้น {homeroomGrade}</div>
+                </button>
               </div>
             </div>
           </div>

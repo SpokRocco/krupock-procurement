@@ -174,7 +174,7 @@ export const PublicSharedPp5Page: React.FC<PublicSharedPp5PageProps> = ({
             href={`${API_BASE}/academic-docs/shared/${encodeURIComponent(token)}/word?mode=${mode}`}
             className="px-3 py-2 rounded-full bg-white text-indigo-800 hover:bg-indigo-50 font-extrabold inline-flex items-center gap-1.5"
           >
-            <FileText className="w-3.5 h-3.5" /> Word (.doc)
+            <FileText className="w-3.5 h-3.5" /> Word 365 (.docx)
           </a>
 
           <a

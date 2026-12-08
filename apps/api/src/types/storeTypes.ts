@@ -589,6 +589,8 @@ export interface SchoolCurriculumSubjectEntity {
   color_key: TimetableColorKey;
   sort_order: number;
   is_school_standard: boolean;
+  /** Official OBEC indicators (e.g. ว 4.1 / ว 4.2) auto-synced when creating ปพ.5 */
+  obec_indicators?: Array<{ code: string; description: string; maxScore: number }>;
   created_by: string | null;
   is_active: boolean;
   created_at: string;
@@ -858,6 +860,8 @@ export interface PlatformDatabase {
   schoolTermRosterSnapshots?: SchoolTermRosterSnapshotEntity[];
   activeTermKey?: string;
   masterStudents2569T2Synced?: boolean;
+  obecComputing2560Synced?: boolean;
+  demoDataPurgedAt?: string;
   teacherTimetableSlots?: TeacherTimetableSlotEntity[];
   academicSchoolConfig?: AcademicSchoolConfigEntity;
   schoolCurriculumSubjects?: SchoolCurriculumSubjectEntity[];
@@ -881,6 +885,8 @@ export interface PlatformDatabase {
   iotFarmProjects?: IotFarmProjectEntity[];
   iotTelemetryPoints?: IotTelemetryPointEntity[];
   iotWateringLogs?: IotWateringLogEntity[];
+  schoolGisCenter?: SchoolGisCenterConfig;
+  studentHomeVisitGis?: StudentHomeVisitGisEntity[];
   generalTasks: GeneralTaskEntity[];
   auditLogs: AuditLogEntity[];
 }
@@ -1066,4 +1072,47 @@ export interface IotWateringLogEntity {
   soilMoistureAtTime: number;
   notes: string;
   createdAt: string;
+}
+
+export interface SchoolGisCenterConfig {
+  school_name: string;
+  address: string;
+  subdistrict: string;
+  district: string;
+  province: string;
+  postal_code: string;
+  latitude: number;
+  longitude: number;
+  default_cluster_radius_km: number;
+  updated_at: string;
+}
+
+export interface StudentHomeVisitGisEntity {
+  student_id: string;
+  latitude: number;
+  longitude: number;
+  coordinate_source: 'VERIFIED_GPS' | 'ADDRESS_MOOBAN' | 'ESTIMATED';
+  moo_no: string;
+  village_name: string;
+  address_text: string;
+  google_maps_url?: string;
+  /** Optional compressed Base64 Data URL of the student's home photo */
+  house_photo_url?: string;
+  visit_status: 'PENDING' | 'VISITED' | 'FOLLOW_UP';
+  visit_date?: string;
+  visitor_name?: string;
+  sdq_risk_level: 'NORMAL' | 'RISK' | 'PROBLEM';
+  sdq_score?: number;
+  /** Optional external questionnaire link (e.g. Google Forms / Student Survey) */
+  questionnaire_url?: string;
+  questionnaire_completed?: boolean;
+  living_with?: string;
+  housing_type?: string;
+  travel_mode?: string;
+  household_income_band?: string;
+  internet_access?: string;
+  support_needs?: string;
+  family_note?: string;
+  summary_note?: string;
+  updated_at: string;
 }

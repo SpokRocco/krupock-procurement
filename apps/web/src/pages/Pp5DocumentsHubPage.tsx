@@ -2305,7 +2305,7 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
                     onClick={() =>
                       void downloadAuthenticatedAcademicFile(
                         `/academic-docs/${doc.id}/export/word?mode=FULL_PP5`,
-                        `${doc.title_th}.doc`
+                        `${doc.title_th}.docx`
                       )
                     }
                     className="px-3 py-1.5 rounded-full border-2 border-violet-300 bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 font-extrabold inline-flex items-center gap-1 cursor-pointer hover:bg-violet-50"

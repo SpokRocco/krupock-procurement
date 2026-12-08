@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { FileDown, FileText, Loader2, Printer, X } from 'lucide-react';
 import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
+import { downloadGenuineDocxFromHtml } from '../../lib/apiClient';
 import { formatThaiMonthKey, THAI_MONTHS } from './HomeroomSetupBar';
 
 export interface HomeroomTeacherSignDto {
@@ -833,7 +834,7 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
     }
   };
 
-  const handleDownloadWord = () => {
+  const handleDownloadWord = async () => {
     const html =
       reportTemplate === 'hadket_book'
         ? buildHadketBookFormA4LandscapeHtml({
@@ -862,16 +863,12 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
             classCumulativeTotal,
             forWord: true,
           });
-    const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${baseName}_A4Landscape.doc`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    onToast?.('ดาวน์โหลดไฟล์ Word / Google Docs (.doc · A4 แนวนอน) เรียบร้อย!');
+    try {
+      await downloadGenuineDocxFromHtml(html, `${baseName}_A4Landscape`, 'landscape');
+      onToast?.('ดาวน์โหลดไฟล์ Word Office 365 / Google Docs (.docx · A4 แนวนอน) เรียบร้อย!');
+    } catch (e) {
+      onToast?.(e instanceof Error ? e.message : 'สร้างไฟล์ Word (.docx) ไม่สำเร็จ');
+    }
   };
 
   const handlePrint = () => {
@@ -912,10 +909,10 @@ export const SavingsMonthlyA4Modal: React.FC<SavingsMonthlyA4ModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={handleDownloadWord}
+              onClick={() => void handleDownloadWord()}
               className="px-4 py-2 rounded-full bg-sky-600 hover:bg-sky-500 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md cursor-pointer"
             >
-              <FileText className="w-3.5 h-3.5" /> Word / Google Docs (.doc)
+              <FileText className="w-3.5 h-3.5" /> Word 365 / Docs (.docx)
             </button>
             <button
               type="button"

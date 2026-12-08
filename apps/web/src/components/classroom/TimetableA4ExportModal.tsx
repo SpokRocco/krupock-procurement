@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { TeacherTimetableSlotDto, TimetableColorKey } from '../../lib/apiClient';
 import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
+import { downloadGenuineDocxFromHtml } from '../../lib/apiClient';
 
 interface TimetableA4ExportModalProps {
   open: boolean;
@@ -386,7 +387,7 @@ export const TimetableA4ExportModal: React.FC<TimetableA4ExportModalProps> = ({
     }
   };
 
-  const handleDownloadGoogleDocs = () => {
+  const handleDownloadGoogleDocs = async () => {
     const wordHtml = buildTimetableA4LandscapeHtml({
       slots,
       docTitle,
@@ -399,21 +400,15 @@ export const TimetableA4ExportModal: React.FC<TimetableA4ExportModalProps> = ({
       directorName,
       forWord: true,
     });
-    const blob = new Blob(['\ufeff', wordHtml], {
-      type: 'application/msword;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${baseFilename}_GoogleDocs_A4Landscape.doc`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    setGdocsReady(true);
-    onToast?.(
-      'ดาวน์โหลดไฟล์สำหรับ Google Docs (.doc · A4 แนวนอน) เรียบร้อย! อัปโหลดเข้า Google Docs เพื่อแก้ไขต่อได้ทันที'
-    );
+    try {
+      await downloadGenuineDocxFromHtml(wordHtml, `${baseFilename}_A4Landscape`, 'landscape');
+      setGdocsReady(true);
+      onToast?.(
+        'ดาวน์โหลดไฟล์ Word Office 365 / Google Docs (.docx · A4 แนวนอน · TH Sarabun New) เรียบร้อย!'
+      );
+    } catch (e) {
+      onToast?.(e instanceof Error ? e.message : 'สร้างไฟล์ Word (.docx) ไม่สำเร็จ');
+    }
   };
 
   const handlePrintA4 = () => {
@@ -462,11 +457,11 @@ export const TimetableA4ExportModal: React.FC<TimetableA4ExportModalProps> = ({
 
             <button
               type="button"
-              onClick={handleDownloadGoogleDocs}
+              onClick={() => void handleDownloadGoogleDocs()}
               className="px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md cursor-pointer"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>ส่งออก Google Docs (.doc)</span>
+              <span>Word 365 / Google Docs (.docx)</span>
             </button>
 
             <button

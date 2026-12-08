@@ -1,20 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BRAND_CREATOR_INFO,
   PILLAR_METADATA,
   PillarGroup,
   ROLE_METADATA,
-  RoleCode,
 } from '@obec/shared';
 import {
   Bell,
   ChevronDown,
   ChevronRight,
   Command,
-  Eye,
   Home,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
   Menu,
   Mic,
@@ -24,13 +23,15 @@ import {
   PanelLeftOpen,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Sun,
+  UserCheck,
   X,
   CheckSquare,
   Lightbulb,
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { SCHOOL_GRADES_LIST, useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { apiRequest, MenuNodeDto } from '../lib/apiClient';
 import { DynamicLucideIcon } from '../components/DynamicIcon';
@@ -54,6 +55,51 @@ const PILLAR_ORDER: PillarGroup[] = [
   'SYSTEM',
 ];
 
+const PILLAR_VISUAL: Record<
+  PillarGroup,
+  { gradient: string; glow: string; softBg: string; icon: string }
+> = {
+  CLASSROOM: {
+    gradient: 'from-indigo-500 via-blue-600 to-violet-600',
+    glow: 'shadow-indigo-500/30',
+    softBg: 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-200',
+    icon: 'GraduationCap',
+  },
+  INNOVATION: {
+    gradient: 'from-fuchsia-500 via-purple-600 to-rose-500',
+    glow: 'shadow-fuchsia-500/30',
+    softBg: 'bg-fuchsia-50 dark:bg-fuchsia-950/50 text-fuchsia-700 dark:text-fuchsia-200',
+    icon: 'Sparkles',
+  },
+  PROCUREMENT: {
+    gradient: 'from-amber-500 via-orange-500 to-rose-500',
+    glow: 'shadow-amber-500/30',
+    softBg: 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200',
+    icon: 'PackageCheck',
+  },
+  GENERAL: {
+    gradient: 'from-emerald-500 via-teal-500 to-cyan-600',
+    glow: 'shadow-emerald-500/30',
+    softBg: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200',
+    icon: 'Briefcase',
+  },
+  SYSTEM: {
+    gradient: 'from-slate-700 via-slate-800 to-cyan-700',
+    glow: 'shadow-cyan-500/25',
+    softBg: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200',
+    icon: 'Settings',
+  },
+};
+
+const ICON_GRADIENT_MAP: Record<string, string> = {
+  indigo: 'from-indigo-500 to-violet-600',
+  emerald: 'from-emerald-500 to-teal-600',
+  amber: 'from-amber-500 to-orange-500',
+  rose: 'from-rose-500 to-pink-600',
+  sky: 'from-sky-500 to-cyan-600',
+  violet: 'from-violet-500 to-fuchsia-600',
+};
+
 const TERMS = ['ภาคเรียนที่ 2/2569', 'ภาคเรียนที่ 1/2569', 'ภาคเรียนที่ 1/2570'];
 
 export const AppShell: React.FC<AppShellProps> = ({
@@ -65,7 +111,9 @@ export const AppShell: React.FC<AppShellProps> = ({
     user,
     effectiveRole,
     previewRole,
-    setPreviewRole,
+    activeHomeroomGrade,
+    switchToSuperAdminMode,
+    switchToHomeroomMode,
     academicTerm,
     setAcademicTerm,
     theme,
@@ -78,6 +126,10 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [popoverPillar, setPopoverPillar] = useState<PillarGroup | null>(null);
+  const [popoverTop, setPopoverTop] = useState<number>(84);
+  const popoverCloseTimer = useRef<number | null>(null);
+
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
@@ -117,6 +169,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         setQuickCreateOpen(false);
         setWelcomePopupOpen(false);
         setNotifOpen(false);
+        setPopoverPillar(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -126,7 +179,6 @@ export const AppShell: React.FC<AppShellProps> = ({
   const menuTree = menuTreeData?.tree || [];
   const flatMenus = menuTreeData?.flat || [];
 
-  // Group roots under the 4 Pillars + SYSTEM
   const groupedMenus = useMemo(() => {
     const map = new Map<PillarGroup, MenuNodeDto[]>();
     PILLAR_ORDER.forEach((p) => map.set(p, []));
@@ -139,11 +191,12 @@ export const AppShell: React.FC<AppShellProps> = ({
   }, [menuTree]);
 
   const activeNode = useMemo(
-    () => flatMenus.find((m) => m.route_path === currentRoute),
+    () => flatMenus.find((m) => m.route_path === currentRoute.split('?')[0]),
     [flatMenus, currentRoute]
   );
 
   const handleMenuClick = (node: MenuNodeDto) => {
+    setPopoverPillar(null);
     if (node.menu_type === 'EXTERNAL_LINK' && node.config_json?.externalUrl) {
       window.open(node.config_json.externalUrl, '_blank', 'noopener,noreferrer');
       return;
@@ -156,228 +209,494 @@ export const AppShell: React.FC<AppShellProps> = ({
     setExpandedIds((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
   };
 
+  const openPillarPopover = (pillar: PillarGroup, triggerEl: HTMLElement | null) => {
+    if (popoverCloseTimer.current) {
+      window.clearTimeout(popoverCloseTimer.current);
+      popoverCloseTimer.current = null;
+    }
+    if (triggerEl) {
+      const rect = triggerEl.getBoundingClientRect();
+      const clampedTop = Math.max(68, Math.min(rect.top - 12, window.innerHeight - 430));
+      setPopoverTop(clampedTop);
+    }
+    setPopoverPillar(pillar);
+  };
+
+  const scheduleClosePopover = () => {
+    if (popoverCloseTimer.current) window.clearTimeout(popoverCloseTimer.current);
+    popoverCloseTimer.current = window.setTimeout(() => {
+      setPopoverPillar(null);
+    }, 240);
+  };
+
+  const cancelClosePopover = () => {
+    if (popoverCloseTimer.current) {
+      window.clearTimeout(popoverCloseTimer.current);
+      popoverCloseTimer.current = null;
+    }
+  };
+
   const roleMeta = ROLE_METADATA[effectiveRole];
 
-  const renderSidebarBody = (isMobile = false) => (
-    <div className="flex flex-col h-full">
-      {/* Brand Header */}
-      <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800 shrink-0">
-        <button
-          type="button"
-          onClick={() => {
-            onNavigate('/dashboard');
-            setMobileDrawerOpen(false);
-          }}
-          className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
-        >
-          <div className="w-9 h-9 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-2xs">
-            KP
-          </div>
-          {(!collapsed || isMobile) && (
-            <div className="min-w-0">
-              <div className="font-extrabold text-sm tracking-tight text-slate-900 dark:text-white truncate">
-                KRUPOCK.COM
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {BRAND_CREATOR_INFO.schoolName}
-              </div>
-            </div>
-          )}
-        </button>
-        {isMobile && (
+  const getNodeGradient = (node: MenuNodeDto, pillarCode: PillarGroup) => {
+    const custom = node.config_json?.iconGradient as string | undefined;
+    if (custom && ICON_GRADIENT_MAP[custom]) return ICON_GRADIENT_MAP[custom];
+    return PILLAR_VISUAL[pillarCode].gradient;
+  };
+
+  const getPopoverFlatItems = (pillarCode: PillarGroup): MenuNodeDto[] => {
+    const roots = groupedMenus.get(pillarCode) || [];
+    const list: MenuNodeDto[] = [];
+    for (const root of roots) {
+      list.push(root);
+      if (root.children && root.children.length > 0) {
+        list.push(...root.children);
+      }
+    }
+    return list;
+  };
+
+  const renderSidebarBody = (isMobile = false) => {
+    const isRail = collapsed && !isMobile;
+    return (
+      <div className="flex flex-col h-full">
+        {/* Brand Header */}
+        <div className="h-16 px-3.5 flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800 shrink-0">
           <button
             type="button"
-            onClick={() => setMobileDrawerOpen(false)}
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            onClick={() => {
+              onNavigate('/dashboard');
+              setMobileDrawerOpen(false);
+            }}
+            className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer group"
           >
-            <X className="w-5 h-5" />
-          </button>
-        )}
-      </div>
-
-      {/* Scrollable Dynamic Navigation */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-        {/* Static Home Dashboard Entry */}
-        <button
-          type="button"
-          onClick={() => {
-            onNavigate('/dashboard');
-            setMobileDrawerOpen(false);
-          }}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-            currentRoute === '/dashboard'
-              ? 'bg-slate-900 text-white dark:bg-indigo-600 shadow-xs'
-              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-          }`}
-        >
-          <LayoutDashboard className="w-4 h-4 shrink-0" />
-          {(!collapsed || isMobile) && <span>หน้าหลัก (Bento KPI)</span>}
-        </button>
-
-        {menusLoading && (
-          <div className="space-y-2 px-2">
-            {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="h-8 rounded-xl bg-slate-200/70 dark:bg-slate-800 animate-pulse"
-              />
-            ))}
-          </div>
-        )}
-
-        {PILLAR_ORDER.map((pillarCode) => {
-          const nodes = groupedMenus.get(pillarCode) || [];
-          if (nodes.length === 0) return null;
-          const pMeta = PILLAR_METADATA[pillarCode];
-
-          return (
-            <div key={pillarCode} className="space-y-1">
-              {(!collapsed || isMobile) && (
-                <div className="px-3 pb-1 flex items-center justify-between">
-                  <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    {pMeta.shortTitleTh}
-                  </span>
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: pMeta.accentHex }}
-                  />
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-md shadow-indigo-500/30 group-hover:scale-105 transition-transform">
+              KP
+            </div>
+            {!isRail && (
+              <div className="min-w-0">
+                <div className="font-black text-sm tracking-tight text-slate-900 dark:text-white truncate">
+                  KRUPOCK.COM
                 </div>
-              )}
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {BRAND_CREATOR_INFO.schoolName}
+                </div>
+              </div>
+            )}
+          </button>
+          {isMobile && (
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(false)}
+              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
 
-              {nodes.map((node) => {
-                const hasChildren = Boolean(node.children && node.children.length > 0);
-                const isExpanded = expandedIds[node.id] ?? true;
-                const isActive = currentRoute === node.route_path;
+        {/* Scrollable React Icon Navigation */}
+        <div className="flex-1 overflow-y-auto px-2.5 py-3.5 space-y-4">
+          {/* Home Dashboard Bento Entry */}
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('/dashboard');
+              setMobileDrawerOpen(false);
+              setPopoverPillar(null);
+            }}
+            title={isRail ? 'หน้าหลัก (Bento KPI)' : undefined}
+            className={`w-full flex items-center ${
+              isRail ? 'justify-center px-0 py-2' : 'gap-2.5 px-2.5 py-2'
+            } rounded-2xl text-xs font-extrabold transition-all cursor-pointer ${
+              currentRoute === '/dashboard'
+                ? 'bg-gradient-to-r from-slate-900 to-indigo-900 dark:from-indigo-600 dark:to-violet-600 text-white shadow-md'
+                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+            }`}
+          >
+            <span
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-transform ${
+                currentRoute === '/dashboard'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-gradient-to-br from-slate-800 to-indigo-700 text-white shadow-sm'
+              }`}
+            >
+              <LayoutDashboard className="w-4 h-4" />
+            </span>
+            {!isRail && <span className="truncate">หน้าหลัก (Bento KPI)</span>}
+          </button>
+
+          {menusLoading && (
+            <div className="space-y-2 px-1">
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="h-9 rounded-2xl bg-slate-200/70 dark:bg-slate-800 animate-pulse"
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Compact React Icon Rail Mode OR Full Expanded Sidebar with Popover Launcher */}
+          {isRail ? (
+            <div className="space-y-2.5 flex flex-col items-center">
+              {PILLAR_ORDER.map((pillarCode) => {
+                const nodes = groupedMenus.get(pillarCode) || [];
+                if (nodes.length === 0) return null;
+                const pMeta = PILLAR_METADATA[pillarCode];
+                const vis = PILLAR_VISUAL[pillarCode];
+                const flatCount = getPopoverFlatItems(pillarCode).length;
+                const hasActive = getPopoverFlatItems(pillarCode).some(
+                  (n) => currentRoute.split('?')[0] === n.route_path
+                );
+                const isOpen = popoverPillar === pillarCode;
 
                 return (
-                  <div key={node.id} className="space-y-0.5">
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleMenuClick(node)}
-                        title={collapsed && !isMobile ? node.title_th : undefined}
-                        className={`flex-1 flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer min-w-0 ${
-                          isActive
-                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold shadow-xs'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                        }`}
-                      >
-                        <span
-                          className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                            isActive ? 'bg-white/15 dark:bg-slate-900/10' : pMeta.iconBgClass
-                          }`}
-                        >
-                          <DynamicLucideIcon name={node.icon_name} className="w-3.5 h-3.5" />
-                        </span>
-                        {(!collapsed || isMobile) && (
-                          <span className="truncate">{node.title_th}</span>
-                        )}
-                      </button>
-
-                      {hasChildren && (!collapsed || isMobile) && (
-                        <button
-                          type="button"
-                          onClick={() => toggleExpand(node.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          {isExpanded ? (
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          ) : (
-                            <ChevronRight className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      )}
-                    </div>
-
-                    {hasChildren && isExpanded && (!collapsed || isMobile) && (
-                      <div className="ml-5 pl-2.5 border-l border-slate-200 dark:border-slate-800 space-y-0.5">
-                        {node.children!.map((child) => {
-                          const childActive = currentRoute === child.route_path;
-                          return (
-                            <button
-                              key={child.id}
-                              type="button"
-                              onClick={() => handleMenuClick(child)}
-                              className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                                childActive
-                                  ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 font-bold'
-                                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
-                              }`}
-                            >
-                              <DynamicLucideIcon name={child.icon_name} className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">{child.title_th}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
+                  <button
+                    key={pillarCode}
+                    type="button"
+                    onMouseEnter={(e) => openPillarPopover(pillarCode, e.currentTarget)}
+                    onMouseLeave={scheduleClosePopover}
+                    onClick={(e) =>
+                      setPopoverPillar((cur) => {
+                        if (cur === pillarCode) return null;
+                        openPillarPopover(pillarCode, e.currentTarget);
+                        return pillarCode;
+                      })
+                    }
+                    title={pMeta.shortTitleTh}
+                    className={`relative w-12 h-12 rounded-2xl bg-gradient-to-br ${vis.gradient} text-white flex items-center justify-center shadow-lg ${vis.glow} cursor-pointer transition-all duration-200 hover:scale-110 ${
+                      hasActive || isOpen ? 'ring-2 ring-offset-2 ring-indigo-500 dark:ring-offset-slate-900 scale-105' : 'opacity-90 hover:opacity-100'
+                    }`}
+                  >
+                    <DynamicLucideIcon name={vis.icon} className="w-5 h-5" />
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-slate-900 text-[9.5px] font-black shadow flex items-center justify-center">
+                      {flatCount}
+                    </span>
+                  </button>
                 );
               })}
-            </div>
-          );
-        })}
-      </div>
 
-      {/* Creator Signature Footer */}
-      {(!collapsed || isMobile) && (
-        <div className="p-3 border-t border-slate-200/80 dark:border-slate-800">
-          <div className="rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-2.5 text-[11px]">
-            <div className="font-extrabold text-slate-900 dark:text-white">
-              จัดทำโดย {BRAND_CREATOR_INFO.creatorName}
+              {effectiveRole === 'SUPER_ADMIN' && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/system/menus')}
+                  title="เพิ่มเมนู LMS / CMS"
+                  className="w-11 h-11 rounded-2xl border-2 border-dashed border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 flex items-center justify-center cursor-pointer transition hover:scale-105"
+                >
+                  <Plus className="w-5 h-5" />
+                </button>
+              )}
             </div>
-            <div className="text-slate-500 dark:text-slate-400 truncate">
-              {BRAND_CREATOR_INFO.brandName} · สพฐ.
+          ) : (
+            PILLAR_ORDER.map((pillarCode) => {
+              const nodes = groupedMenus.get(pillarCode) || [];
+              if (nodes.length === 0) return null;
+              const pMeta = PILLAR_METADATA[pillarCode];
+              const vis = PILLAR_VISUAL[pillarCode];
+              const flatCount = getPopoverFlatItems(pillarCode).length;
+
+              return (
+                <div key={pillarCode} className="space-y-1">
+                  {/* Pillar Header + Floating React Popover Trigger */}
+                  <div className="px-2 pb-1 flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`w-5 h-5 rounded-lg bg-gradient-to-br ${vis.gradient} text-white flex items-center justify-center shadow-xs shrink-0`}
+                      >
+                        <DynamicLucideIcon name={vis.icon} className="w-3 h-3" />
+                      </span>
+                      <span className="text-[10.5px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
+                        {pMeta.shortTitleTh}
+                      </span>
+                    </div>
+                    {!isMobile && (
+                      <button
+                        type="button"
+                        onMouseEnter={(e) => openPillarPopover(pillarCode, e.currentTarget)}
+                        onMouseLeave={scheduleClosePopover}
+                        onClick={(e) =>
+                          setPopoverPillar((cur) => {
+                            if (cur === pillarCode) return null;
+                            openPillarPopover(pillarCode, e.currentTarget);
+                            return pillarCode;
+                          })
+                        }
+                        title={`เปิดป๊อปอัปเมนูด่วน ${pMeta.shortTitleTh} (${flatCount})`}
+                        className="px-1.5 py-0.5 rounded-lg bg-slate-100 hover:bg-indigo-100 dark:bg-slate-800 dark:hover:bg-indigo-950 text-slate-500 hover:text-indigo-700 dark:hover:text-indigo-300 text-[9.5px] font-black inline-flex items-center gap-1 cursor-pointer transition"
+                      >
+                        <LayoutGrid className="w-3 h-3" />
+                        <span>{flatCount}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {nodes.map((node) => {
+                    const hasChildren = Boolean(node.children && node.children.length > 0);
+                    const isExpanded = expandedIds[node.id] ?? true;
+                    const isActive = currentRoute.split('?')[0] === node.route_path;
+                    const grad = getNodeGradient(node, pillarCode);
+
+                    return (
+                      <div key={node.id} className="space-y-0.5">
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleMenuClick(node)}
+                            className={`flex-1 flex items-center gap-2.5 px-2.5 py-2 rounded-2xl text-xs font-bold transition-all cursor-pointer min-w-0 group ${
+                              isActive
+                                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/90 dark:hover:bg-slate-800/70'
+                            }`}
+                          >
+                            <span
+                              className={`w-7 h-7 rounded-xl bg-gradient-to-br ${grad} text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-110 transition-transform`}
+                            >
+                              <DynamicLucideIcon name={node.icon_name} className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="truncate flex-1 text-left">{node.title_th}</span>
+                            {node.config_json?.badgeText && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-fuchsia-100 dark:bg-fuchsia-950 text-fuchsia-700 dark:text-fuchsia-200 text-[9px] font-black shrink-0">
+                                {node.config_json.badgeText}
+                              </span>
+                            )}
+                          </button>
+
+                          {hasChildren && (
+                            <button
+                              type="button"
+                              onClick={() => toggleExpand(node.id)}
+                              className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              {isExpanded ? (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+
+                        {hasChildren && isExpanded && (
+                          <div className="ml-4 pl-2.5 border-l-2 border-slate-200/80 dark:border-slate-800 space-y-0.5">
+                            {node.children!.map((child) => {
+                              const childActive = currentRoute.split('?')[0] === child.route_path;
+                              const childGrad = getNodeGradient(child, pillarCode);
+                              return (
+                                <button
+                                  key={child.id}
+                                  type="button"
+                                  onClick={() => handleMenuClick(child)}
+                                  className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-xl text-xs transition-all cursor-pointer group ${
+                                    childActive
+                                      ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-200 font-extrabold shadow-2xs'
+                                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-transform group-hover:scale-110 ${
+                                      childActive
+                                        ? `bg-gradient-to-br ${childGrad} text-white shadow-xs`
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    <DynamicLucideIcon name={child.icon_name} className="w-3.5 h-3.5" />
+                                  </span>
+                                  <span className="truncate flex-1 text-left">{child.title_th}</span>
+                                  {child.config_json?.pageTemplate && (
+                                    <span className="px-1 py-0.5 rounded bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-200 text-[8.5px] font-black shrink-0">
+                                      {child.config_json.pageTemplate === 'LMS_COURSE'
+                                        ? 'LMS'
+                                        : child.config_json.pageTemplate === 'CMS_ARTICLE'
+                                        ? 'CMS'
+                                        : 'APP'}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Footer: Quick LMS/CMS Menu Add + Creator Signature */}
+        {!isRail && (
+          <div className="p-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+            {effectiveRole === 'SUPER_ADMIN' && (
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('/system/menus');
+                  setMobileDrawerOpen(false);
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-fuchsia-600 hover:brightness-105 text-white text-[11px] font-black flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> เพิ่มเมนู / LMS / CMS
+              </button>
+            )}
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-2.5 text-[11px]">
+              <div className="font-extrabold text-slate-900 dark:text-white">
+                จัดทำโดย {BRAND_CREATOR_INFO.creatorName}
+              </div>
+              <div className="text-slate-500 dark:text-slate-400 truncate">
+                {BRAND_CREATOR_INFO.brandName} · สพฐ.
+              </div>
             </div>
           </div>
-        </div>
-      )}
-    </div>
-  );
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
-      {/* Live Role Preview Banner for SUPER_ADMIN */}
-      {user?.role === 'SUPER_ADMIN' && previewRole && (
-        <div className="bg-amber-400 text-slate-950 px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2 z-50">
+      {/* Homeroom Teacher Scope Banner (when Super Admin switches to Homeroom Teacher Mode) */}
+      {user?.role === 'SUPER_ADMIN' && effectiveRole !== 'SUPER_ADMIN' && (
+        <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2 z-50">
           <div className="flex items-center gap-2">
-            <Eye className="w-4 h-4" />
+            <UserCheck className="w-4 h-4 shrink-0" />
             <span>
-              Previewing as <strong>{ROLE_METADATA[previewRole].labelTh}</strong> ({previewRole}) — เมนูฝั่งซ้ายจำลองตามสิทธิ์นี้จริง
+              กำลังใช้งาน <strong>โหมดครูประจำชั้น ({activeHomeroomGrade || 'ป.4'})</strong> — ทุกเมนูแสดงผลเฉพาะข้อมูลชั้น{' '}
+              <strong>{activeHomeroomGrade || 'ป.4'}</strong>
             </span>
           </div>
           <div className="flex items-center gap-2">
             <select
-              value={previewRole}
-              onChange={(e) => setPreviewRole(e.target.value as RoleCode)}
-              className="rounded-lg bg-white/90 px-2.5 py-1 text-xs font-bold border border-amber-500"
+              value={activeHomeroomGrade || 'ป.4'}
+              onChange={(e) => switchToHomeroomMode(e.target.value)}
+              className="rounded-lg bg-white text-slate-900 px-2.5 py-1 text-xs font-black cursor-pointer"
             >
-              {(Object.keys(ROLE_METADATA) as RoleCode[]).map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_METADATA[r].labelTh} ({r})
+              {SCHOOL_GRADES_LIST.map((g) => (
+                <option key={g} value={g}>
+                  ครูประจำชั้น {g}
                 </option>
               ))}
             </select>
             <button
               type="button"
-              onClick={() => setPreviewRole(null)}
-              className="px-3 py-1 rounded-lg bg-slate-950 text-white text-xs font-bold cursor-pointer"
+              onClick={switchToSuperAdminMode}
+              className="px-3 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-black cursor-pointer inline-flex items-center gap-1"
             >
-              ออกจากโหมดจำลอง
+              <ShieldCheck className="w-3.5 h-3.5" /> กลับโหมด Super Admin
             </button>
           </div>
         </div>
       )}
 
       <div className="flex flex-1 min-h-0">
-        {/* Desktop Sidebar (260px / 72px) */}
+        {/* Desktop Left Sidebar (268px expanded / 76px React Icon Rail) */}
         <aside
-          className={`hidden md:block shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 transition-all duration-200 sticky top-0 h-screen ${
-            collapsed ? 'w-[72px]' : 'w-[260px]'
+          className={`hidden md:block shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 transition-all duration-200 sticky top-0 h-screen z-30 ${
+            collapsed ? 'w-[76px]' : 'w-[268px]'
           }`}
         >
           {renderSidebarBody(false)}
         </aside>
+
+        {/* Floating Glassmorphic React Popover Submenu Card (Left Sidebar Flyout) */}
+        {popoverPillar && (
+          <div
+            onMouseEnter={cancelClosePopover}
+            onMouseLeave={scheduleClosePopover}
+            style={{
+              left: collapsed ? 84 : 276,
+              top: popoverTop,
+            }}
+            className="hidden md:flex fixed z-50 w-[330px] max-h-[75vh] flex-col rounded-[24px] bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700 shadow-2xl overflow-hidden animate-popup-spring"
+          >
+            <div
+              className={`p-3.5 bg-gradient-to-r ${PILLAR_VISUAL[popoverPillar].gradient} text-white flex items-center justify-between gap-2`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur flex items-center justify-center shrink-0">
+                  <DynamicLucideIcon name={PILLAR_VISUAL[popoverPillar].icon} className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-black truncate">
+                    {PILLAR_METADATA[popoverPillar].titleTh}
+                  </div>
+                  <div className="text-[10px] opacity-90 truncate">
+                    เลือกฟังก์ชันหรือโมดูลด้านล่าง ({getPopoverFlatItems(popoverPillar).length} รายการ)
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPopoverPillar(null)}
+                className="p-1 rounded-full bg-white/20 hover:bg-white/30 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-2.5 grid grid-cols-1 gap-1.5">
+              {getPopoverFlatItems(popoverPillar).map((item) => {
+                const active = currentRoute.split('?')[0] === item.route_path;
+                const grad = getNodeGradient(item, popoverPillar);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleMenuClick(item)}
+                    className={`w-full text-left p-2 rounded-2xl flex items-center gap-2.5 transition-all cursor-pointer group ${
+                      active
+                        ? 'bg-indigo-50 dark:bg-indigo-950/70 ring-1 ring-indigo-300 dark:ring-indigo-700'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/80'
+                    }`}
+                  >
+                    <span
+                      className={`w-9 h-9 rounded-xl bg-gradient-to-br ${grad} text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-110 transition-transform`}
+                    >
+                      <DynamicLucideIcon name={item.icon_name} className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                          {item.title_th}
+                        </span>
+                        {item.config_json?.pageTemplate && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-fuchsia-100 dark:bg-fuchsia-950 text-fuchsia-700 dark:text-fuchsia-200 text-[9px] font-black">
+                            {item.config_json.pageTemplate === 'LMS_COURSE'
+                              ? 'LMS'
+                              : item.config_json.pageTemplate === 'CMS_ARTICLE'
+                              ? 'CMS'
+                              : 'APP'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                        {item.config_json?.subtitle || item.title_en || item.route_path}
+                      </div>
+                    </div>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-500 shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+
+            {effectiveRole === 'SUPER_ADMIN' && (
+              <div className="p-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPopoverPillar(null);
+                    onNavigate('/system/menus');
+                  }}
+                  className="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> เพิ่มเมนูใหม่ในกลุ่มนี้ (LMS / CMS)
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Mobile Slide-over Drawer */}
         {mobileDrawerOpen && (
@@ -386,7 +705,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               className="fixed inset-0 bg-black/45 backdrop-blur-xs"
               onClick={() => setMobileDrawerOpen(false)}
             />
-            <aside className="relative w-[275px] max-w-[85vw] bg-white dark:bg-slate-900 h-full shadow-2xl z-10">
+            <aside className="relative w-[280px] max-w-[86vw] bg-white dark:bg-slate-900 h-full shadow-2xl z-10">
               {renderSidebarBody(true)}
             </aside>
           </div>
@@ -428,14 +747,17 @@ export const AppShell: React.FC<AppShellProps> = ({
             )}
 
           {/* Sticky Top Header (64px) */}
-          <header className="h-16 sticky top-0 z-30 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-3">
-            {/* Left: Collapse Toggle + Breadcrumb */}
-            <div className="flex items-center gap-2.5 min-w-0">
+          <header className="h-16 sticky top-0 z-30 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800 px-3 sm:px-5 flex items-center justify-between gap-2.5">
+            {/* Left: Collapse Rail Toggle + Breadcrumb */}
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
-                onClick={() => setCollapsed((v) => !v)}
+                onClick={() => {
+                  setCollapsed((v) => !v);
+                  setPopoverPillar(null);
+                }}
                 className="hidden md:flex p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
-                title={collapsed ? 'ขยายแถบเมนู' : 'ย่อแถบเมนู'}
+                title={collapsed ? 'ขยายแถบเมนูเต็ม' : 'ย่อเป็นแถบไอคอน React Popover'}
               >
                 {collapsed ? (
                   <PanelLeftOpen className="w-4 h-4" />
@@ -462,49 +784,81 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </button>
                 <span className="text-slate-300 dark:text-slate-600">/</span>
                 {activeNode ? (
-                  <>
-                    <span className="hidden sm:inline text-slate-500">
-                      {PILLAR_METADATA[activeNode.pillar_group].shortTitleTh}
-                    </span>
-                    <span className="hidden sm:inline text-slate-300 dark:text-slate-600">/</span>
-                    <span className="font-extrabold truncate">{activeNode.title_th}</span>
-                  </>
+                  <span className="font-extrabold truncate">{activeNode.title_th}</span>
                 ) : (
                   <span className="font-extrabold truncate">
-                    {currentRoute === '/showcase' ? 'Public Innovation Showcase' : 'แดชบอร์ด 4 เสาหลัก'}
+                    {currentRoute === '/showcase' ? 'Public Showcase' : 'แดชบอร์ด 4 เสาหลัก'}
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Center: Swiggy-Inspired Pill Search Bar (Cmd/Ctrl + K) */}
-            <button
-              type="button"
-              onClick={() => setCmdOpen(true)}
-              className="hidden xl:flex items-center justify-between w-72 min-w-0 px-3.5 py-2 rounded-full border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-500 shadow-2xs hover:border-amber-400 transition cursor-pointer shrink-0"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Search className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <span className="truncate whitespace-nowrap">ค้นหาเมนู นักเรียน พัสดุ...</span>
-              </span>
-              <span className="flex items-center gap-1.5 shrink-0 ml-2">
-                <Mic className="w-3.5 h-3.5 text-[#FF5200]" />
+            {/* Center: 2-Mode Switcher Pill (Super Admin ↔ ครูประจำชั้น + เลือกชั้น) */}
+            {user?.role === 'SUPER_ADMIN' && (
+              <div className="hidden lg:flex items-center gap-1 p-1 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[11px] font-black shrink-0">
+                <button
+                  type="button"
+                  onClick={switchToSuperAdminMode}
+                  className={`px-3 py-1 rounded-full inline-flex items-center gap-1 transition cursor-pointer ${
+                    effectiveRole === 'SUPER_ADMIN'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Super Admin</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchToHomeroomMode(activeHomeroomGrade || 'ป.4')}
+                  className={`px-3 py-1 rounded-full inline-flex items-center gap-1 transition cursor-pointer ${
+                    effectiveRole !== 'SUPER_ADMIN'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>ครูประจำชั้น</span>
+                </button>
+                {effectiveRole !== 'SUPER_ADMIN' && (
+                  <select
+                    value={activeHomeroomGrade || 'ป.4'}
+                    onChange={(e) => switchToHomeroomMode(e.target.value)}
+                    className="rounded-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 px-2 py-0.5 text-[11px] font-black cursor-pointer"
+                  >
+                    {SCHOOL_GRADES_LIST.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
+            {/* Right Actions */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCmdOpen(true)}
+                className="hidden 2xl:flex items-center justify-between w-48 px-3 py-1.5 rounded-full border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-500 hover:border-amber-400 transition cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5 truncate">
+                  <Search className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span className="truncate">ค้นหาด่วน...</span>
+                </span>
                 <kbd className="px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-mono flex items-center gap-0.5">
                   <Command className="w-2.5 h-2.5" />K
                 </kbd>
-              </span>
-            </button>
+              </button>
 
-            {/* Right: Extended-School Guide + Term + Quick Create Pop-up + Notif + Theme + Profile */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setWelcomePopupOpen(true)}
-                className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-105 text-white text-[11px] font-extrabold shadow-xs cursor-pointer whitespace-nowrap"
-                title="เปิดเมนูลัดครูโรงเรียนขยายโอกาส (ป.1–ม.3)"
+                onClick={() => setCmdOpen(true)}
+                className="2xl:hidden p-2 rounded-xl border border-slate-200/80 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                title="ค้นหาด่วน (Cmd/Ctrl+K)"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>คู่มือครู ป.1–ม.3</span>
+                <Search className="w-4 h-4" />
               </button>
 
               <div className="relative hidden sm:flex items-center shrink-0">
@@ -522,17 +876,15 @@ export const AppShell: React.FC<AppShellProps> = ({
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5" />
               </div>
 
-              {/* Quick Create Colorful Modal Trigger */}
               <button
                 type="button"
                 onClick={() => setQuickCreateOpen(true)}
-                className="px-3 sm:px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#FF5200] to-amber-500 hover:brightness-105 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+                className="px-3 py-1.5 rounded-full bg-gradient-to-r from-[#FF5200] to-amber-500 hover:brightness-105 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer shadow-xs whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">สร้างด่วน</span>
               </button>
 
-              {/* Notifications Popover */}
               <div className="relative">
                 <button
                   type="button"
@@ -541,22 +893,17 @@ export const AppShell: React.FC<AppShellProps> = ({
                   title="การแจ้งเตือน"
                 >
                   <Bell className="w-4 h-4" />
-                  <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-1.5 right-1.5" />
                 </button>
                 {notifOpen && (
                   <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-3 z-50 text-xs space-y-2">
-                    <div className="font-extrabold">การแจ้งเตือนระบบ</div>
-                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800">
-                      พบคำขอจัดซื้อ 2/2570 และ 3/2570 รออนุมัติ
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200/80 dark:border-violet-800">
-                      นวัตกรรม "น้องลิ้นจี่" เผยแพร่บน Showcase แล้ว
+                    <div className="font-extrabold">สถานะระบบ KRUPOCK.COM</div>
+                    <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800">
+                      เชื่อมต่อฐานข้อมูลกลาง Supabase Postgres 17 พร้อมบันทึกข้อมูลจริง
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Theme Toggle */}
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -572,9 +919,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                   {user?.fullName.slice(0, 2) || 'KP'}
                 </div>
                 <div className="hidden xl:block text-left leading-tight">
-                  <div className="text-xs font-bold max-w-[135px] truncate">{user?.fullName}</div>
+                  <div className="text-xs font-bold max-w-[130px] truncate">{user?.fullName}</div>
                   <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${roleMeta.pillClass}`}>
-                    {roleMeta.labelTh}
+                    {effectiveRole === 'SUPER_ADMIN'
+                      ? 'Super Admin'
+                      : `ครูประจำชั้น ${activeHomeroomGrade || ''}`}
                   </span>
                 </div>
                 <button
@@ -597,7 +946,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
       </div>
 
-      {/* Swiggy-Inspired Mobile Bottom Tab Bar with Glowing Gradient CTA Pill */}
+      {/* Mobile Bottom Tab Bar */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 z-40 grid grid-cols-5 gap-1 items-center">
         <button
           type="button"
@@ -611,37 +960,31 @@ export const AppShell: React.FC<AppShellProps> = ({
         </button>
         <button
           type="button"
-          onClick={() => onNavigate('/classroom/attendance')}
+          onClick={() => onNavigate('/classroom/timetable')}
           className={`flex flex-col items-center py-1 rounded-xl text-[10.5px] font-bold cursor-pointer ${
             currentRoute.startsWith('/classroom') ? 'text-indigo-600' : 'text-slate-500'
           }`}
         >
           <CheckSquare className="w-4 h-4" />
-          <span>ปพ.5</span>
+          <span>ตาราง/ปพ.5</span>
         </button>
         <button
           type="button"
           onClick={() => onNavigate('/procurement/requests')}
-          className={`flex flex-col items-center py-1 rounded-xl text-[10.5px] font-bold cursor-pointer relative ${
+          className={`flex flex-col items-center py-1 rounded-xl text-[10.5px] font-bold cursor-pointer ${
             currentRoute.startsWith('/procurement') ? 'text-amber-600' : 'text-slate-500'
           }`}
         >
-          <span className="px-1 rounded bg-amber-500 text-white text-[8px] font-black -mt-1 mb-0.5">
-            3 ส่วน
-          </span>
           <PackageCheck className="w-4 h-4" />
-          <span>e-GP</span>
+          <span>พัสดุ</span>
         </button>
         <button
           type="button"
           onClick={() => onNavigate('/innovation/projects')}
-          className={`flex flex-col items-center py-1 rounded-xl text-[10.5px] font-bold cursor-pointer relative ${
+          className={`flex flex-col items-center py-1 rounded-xl text-[10.5px] font-bold cursor-pointer ${
             currentRoute.startsWith('/innovation') ? 'text-violet-600' : 'text-slate-500'
           }`}
         >
-          <span className="px-1 rounded bg-rose-500 text-white text-[8px] font-black -mt-1 mb-0.5">
-            AI
-          </span>
           <Lightbulb className="w-4 h-4" />
           <span>นวัตกรรม</span>
         </button>
@@ -655,7 +998,6 @@ export const AppShell: React.FC<AppShellProps> = ({
         </button>
       </nav>
 
-      {/* Vibrant Teacher Pop-up Modals */}
       <QuickCreatePopupModal
         open={quickCreateOpen}
         onClose={() => setQuickCreateOpen(false)}
@@ -667,7 +1009,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         onNavigate={(r) => onNavigate(r)}
       />
 
-      {/* Global Command Palette Modal (Cmd/Ctrl + K) */}
+      {/* Global Command Palette (Cmd/Ctrl + K) */}
       {cmdOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-start justify-center pt-16 px-4">
           <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
@@ -678,9 +1020,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="text"
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
-                placeholder="พิมพ์ค้นหาเมนู, นักเรียน, ครุภัณฑ์ หค., นวัตกรรม น้องลิ้นจี่, Sony TFP..."
+                placeholder="พิมพ์ค้นหาเมนู LMS/CMS, นักเรียน, ครุภัณฑ์..."
                 className="flex-1 bg-transparent text-sm focus:outline-none"
               />
+              <Mic className="w-4 h-4 text-[#FF5200]" />
               <button
                 type="button"
                 onClick={() => setCmdOpen(false)}
@@ -712,30 +1055,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                   ))}
                 </div>
               )}
-
-              {searchData?.innovations && searchData.innovations.length > 0 && (
-                <div>
-                  <div className="text-[10.5px] font-bold text-slate-400 uppercase px-2 mb-1">งานนวัตกรรม</div>
-                  {searchData.innovations.map((i) => (
-                    <button
-                      key={i.id}
-                      type="button"
-                      onClick={() => {
-                        setCmdOpen(false);
-                        onNavigate('/innovation/projects');
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex justify-between cursor-pointer"
-                    >
-                      <span className="font-semibold">{i.title}</span>
-                      <span className="text-violet-600 font-mono">{i.code}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
               {searchData?.assets && searchData.assets.length > 0 && (
                 <div>
-                  <div className="text-[10.5px] font-bold text-slate-400 uppercase px-2 mb-1">ครุภัณฑ์ & พัสดุ</div>
+                  <div className="text-[10.5px] font-bold text-slate-400 uppercase px-2 mb-1">ครุภัณฑ์ &amp; พัสดุ</div>
                   {searchData.assets.map((a) => (
                     <button
                       key={a.id}
@@ -748,46 +1070,6 @@ export const AppShell: React.FC<AppShellProps> = ({
                     >
                       <span className="font-semibold">{a.name} ({a.location})</span>
                       <span className="text-amber-600 font-mono">{a.assetCode}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {searchData?.students && searchData.students.length > 0 && (
-                <div>
-                  <div className="text-[10.5px] font-bold text-slate-400 uppercase px-2 mb-1">นักเรียน</div>
-                  {searchData.students.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => {
-                        setCmdOpen(false);
-                        onNavigate('/classroom/attendance');
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex justify-between cursor-pointer"
-                    >
-                      <span className="font-semibold">{s.prefix}{s.firstName} {s.lastName}</span>
-                      <span className="text-indigo-600 font-mono">{s.studentCode}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {searchData?.tasks && searchData.tasks.length > 0 && (
-                <div>
-                  <div className="text-[10.5px] font-bold text-slate-400 uppercase px-2 mb-1">งานอื่นๆ / Sony TFP</div>
-                  {searchData.tasks.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        setCmdOpen(false);
-                        onNavigate('/general/projects');
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex justify-between cursor-pointer"
-                    >
-                      <span className="font-semibold">{t.title}</span>
-                      <span className="text-emerald-600 font-mono">{t.code}</span>
                     </button>
                   ))}
                 </div>

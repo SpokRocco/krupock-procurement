@@ -16,6 +16,7 @@ import {
   splitThaiFullName,
 } from '../store/timetableRosterDefaults.js';
 import { computeAcademicDocCompletion } from '../store/pp5Defaults.js';
+import { resolveObecIndicatorsForSubject } from '../store/curriculumReportDefaults.js';
 import type {
   AcademicDocumentEntity,
   PlatformDatabase,
@@ -59,19 +60,55 @@ function buildPp5FromTimetableSlot(
   const credits = matchedCur?.credits ?? (isPrimary ? 1 : 0.5);
   const subjectKind = matchedCur?.subject_kind || 'CORE';
 
+  // Auto-populate authentic OBEC indicators (ว 4.1 การออกแบบและเทคโนโลยี / ว 4.2 วิทยาการคำนวณ ป.1–ม.3)
+  const obecSeeds = resolveObecIndicatorsForSubject(
+    slot.grade_level,
+    slot.subject_code,
+    slot.subject_name,
+    matchedCur
+  );
+  const indicators = obecSeeds && obecSeeds.length > 0
+    ? obecSeeds.map((seed, idx) => ({
+        id: `ind${idx + 1}`,
+        orderNo: idx + 1,
+        code: seed.code,
+        description: seed.description,
+        maxScore: seed.maxScore,
+      }))
+    : [
+        {
+          id: 'ind1',
+          orderNo: 1,
+          code: `${slot.subject_code || 'ตชว.'} ข้อ 1`,
+          description: 'ความรู้ความเข้าใจและหลักการสำคัญตามตัวชี้วัด',
+          maxScore: 30,
+        },
+        {
+          id: 'ind2',
+          orderNo: 2,
+          code: `${slot.subject_code || 'ตชว.'} ข้อ 2`,
+          description: 'ทักษะกระบวนการปฏิบัติ ชิ้นงาน และการประยุกต์ใช้',
+          maxScore: 30,
+        },
+      ];
+  const emptyIndScores: Record<string, number> = {};
+  indicators.forEach((ind) => {
+    emptyIndScores[ind.id] = 0;
+  });
+
   const doc: AcademicDocumentEntity = {
     id: `adoc-tt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     doc_type: slot.grade_level.startsWith('อ.') ? 'OB1_DEV' : 'PP5_SUBJECT',
-    title_th: `ปพ.5 ${slot.subject_name} ${slot.grade_level}/${slot.room_number} ภาค ${slot.semester}/${slot.academic_year}`,
+    title_th: `ปพ.5 ${slot.subject_name} ${slot.grade_level} ภาค ${slot.semester}/${slot.academic_year}`,
     school_name: cfg?.school_name || db.settings.schoolName || 'โรงเรียนบ้านหาดเค็ด',
     affiliation:
       cfg?.affiliation ||
       db.settings.affiliation ||
       'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1',
     academic_year: slot.academic_year || cfg?.academic_year || '2569',
-    semester: slot.semester || cfg?.semester || '1',
+    semester: slot.semester || cfg?.semester || '2',
     grade_level: slot.grade_level,
-    room_number: slot.room_number,
+    room_number: slot.room_number || '1',
     subject_code: slot.subject_code,
     subject_name: slot.subject_name,
     learning_area: matchedCur?.learning_area || slot.learning_area || 'วิทยาศาสตร์และเทคโนโลยี',
@@ -86,29 +123,14 @@ function buildPp5FromTimetableSlot(
     eval_period_mode: isPrimary ? 'YEARLY' : 'SEMESTER',
     rounding_policy: 'NO_ROUND',
     score_ratio: { formative: 60, midterm: 20, final: 20, passIndicatorPct: 50 },
-    indicators: [
-      {
-        id: 'ind1',
-        orderNo: 1,
-        code: `${slot.subject_code || 'ตชว.'} ข้อ 1`,
-        description: 'ความรู้ความเข้าใจและหลักการสำคัญตามตัวชี้วัด',
-        maxScore: 30,
-      },
-      {
-        id: 'ind2',
-        orderNo: 2,
-        code: `${slot.subject_code || 'ตชว.'} ข้อ 2`,
-        description: 'ทักษะกระบวนการปฏิบัติ ชิ้นงาน และการประยุกต์ใช้',
-        maxScore: 30,
-      },
-    ],
+    indicators,
     students: classStudents.map((ms, idx) => ({
       id: `stu-${ms.id}`,
       no: ms.student_number || idx + 1,
       studentCode: ms.student_code,
       fullName: ms.full_name,
       attendedHours: 0,
-      indicatorScores: { ind1: 0, ind2: 0 },
+      indicatorScores: { ...emptyIndScores },
       formativeScore: 0,
       midtermScore: 0,
       finalScore: 0,
@@ -615,7 +637,10 @@ timetableRosterRouter.post(
     }
 
     const db = getDb();
-    const teacherId = req.authUser!.id;
+    const teacherId =
+      req.authUser!.effectiveRole === 'SUPER_ADMIN' && parsed.data.teacher_user_id
+        ? parsed.data.teacher_user_id
+        : req.authUser!.id;
     const period = parsed.data.period_no as 1 | 2 | 3 | 4 | 5 | 6 | 7;
     const canSpan2 = period !== 3 && period !== 7;
     const periodSpan: 1 | 2 = parsed.data.period_span === 2 && canSpan2 ? 2 : 1;
@@ -628,7 +653,7 @@ timetableRosterRouter.post(
       id: `tt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       teacher_user_id: teacherId,
       academic_year: parsed.data.academic_year || db.academicSchoolConfig?.academic_year || '2569',
-      semester: parsed.data.semester || db.academicSchoolConfig?.semester || '1',
+      semester: parsed.data.semester || db.academicSchoolConfig?.semester || '2',
       day_of_week: parsed.data.day_of_week as 1 | 2 | 3 | 4 | 5,
       period_no: period,
       period_span: periodSpan,
@@ -638,7 +663,7 @@ timetableRosterRouter.post(
       subject_name: parsed.data.subject_name.trim(),
       learning_area: parsed.data.learning_area,
       grade_level: parsed.data.grade_level,
-      room_number: parsed.data.room_number,
+      room_number: parsed.data.room_number || '1',
       classroom_location: parsed.data.classroom_location.trim(),
       color_key: parsed.data.color_key as TimetableColorKey,
       linked_academic_doc_id: parsed.data.linked_academic_doc_id || null,

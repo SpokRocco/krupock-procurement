@@ -244,7 +244,9 @@ export function buildDefaultPoTemplates(nowIso = new Date().toISOString()): PoTe
 
 export function ensureProcurementDefaults(db: PlatformDatabase): void {
   const nowDate = new Date().toISOString().slice(0, 10);
-  if (!Array.isArray(db.procurementCodes) || db.procurementCodes.length === 0) {
+  if (!Array.isArray(db.procurementCodes)) {
+    db.procurementCodes = db.demoDataPurgedAt ? [] : buildDefaultProcurementCodes(nowDate);
+  } else if (db.procurementCodes.length === 0 && !db.demoDataPurgedAt) {
     db.procurementCodes = buildDefaultProcurementCodes(nowDate);
   }
   if (!Array.isArray(db.procurementVariables) || db.procurementVariables.length === 0) {

@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { FileDown, FileText, Loader2, Printer, X } from 'lucide-react';
 import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
+import { downloadGenuineDocxFromHtml } from '../../lib/apiClient';
 import { formatThaiMonthKey } from './HomeroomSetupBar';
 
 export interface HealthInfographicData {
@@ -360,7 +361,7 @@ export const HealthMilkInfographicModal: React.FC<HealthMilkInfographicModalProp
     }
   };
 
-  const handleDownloadWord = () => {
+  const handleDownloadWord = async () => {
     const html = buildHealthInfographicA4Html({
       data,
       schoolName,
@@ -369,16 +370,12 @@ export const HealthMilkInfographicModal: React.FC<HealthMilkInfographicModalProp
       directorName,
       forWord: true,
     });
-    const blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${baseName}.doc`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    onToast?.('ดาวน์โหลดไฟล์ Word / Google Docs (.doc) เรียบร้อย!');
+    try {
+      await downloadGenuineDocxFromHtml(html, baseName, 'landscape');
+      onToast?.('ดาวน์โหลดไฟล์ Word Office 365 / Google Docs (.docx) เรียบร้อย!');
+    } catch (e) {
+      onToast?.(e instanceof Error ? e.message : 'สร้างไฟล์ Word (.docx) ไม่สำเร็จ');
+    }
   };
 
   return (
@@ -411,10 +408,10 @@ export const HealthMilkInfographicModal: React.FC<HealthMilkInfographicModalProp
             </button>
             <button
               type="button"
-              onClick={handleDownloadWord}
+              onClick={() => void handleDownloadWord()}
               className="px-4 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md cursor-pointer"
             >
-              <FileText className="w-3.5 h-3.5" /> Word / Google Docs (.doc)
+              <FileText className="w-3.5 h-3.5" /> Word 365 / Docs (.docx)
             </button>
             <button
               type="button"

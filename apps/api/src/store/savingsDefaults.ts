@@ -183,6 +183,10 @@ export function ensureSavingsDefaults(db: PlatformDatabase): boolean {
     changed = true;
   }
 
+  if (db.demoDataPurgedAt) {
+    return changed;
+  }
+
   // 4. Seed realistic daily savings for all other active grades (starting Nov 2569 -> Dec 2569)
   const existingStuIds = new Set(db.studentSavingEntries.map((e) => e.student_id));
   const activeStudents = (db.schoolMasterStudents || []).filter(

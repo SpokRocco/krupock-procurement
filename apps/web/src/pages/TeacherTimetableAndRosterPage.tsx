@@ -501,7 +501,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
         subject_name: slotFormModal.subject_name,
         learning_area: slotFormModal.learning_area,
         grade_level: slotFormModal.grade_level,
-        room_number: slotFormModal.room_number,
+        room_number: slotFormModal.room_number.trim() || '1',
         classroom_location: slotFormModal.classroom_location,
         color_key: slotFormModal.color_key,
         autoCreatePp5: slotFormModal.autoCreatePp5,
@@ -546,6 +546,31 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
       await qc.invalidateQueries({ queryKey: ['teacher-timetable'] });
       await qc.invalidateQueries({ queryKey: ['academic-docs-list'] });
     },
+  });
+
+  const syncCurToPp5Mutation = useMutation({
+    mutationFn: (subjectId: string) =>
+      apiRequest<{ ok: boolean; created: boolean; doc: AcademicDocumentDto }>(
+        `/school-academic/curriculum/${subjectId}/sync-pp5`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            academic_year: cfgForm?.academic_year || '2569',
+            semester: cfgForm?.semester || '2',
+            room_number: '1',
+          }),
+        }
+      ),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ['academic-docs-list'] });
+      showToast(
+        res.created
+          ? `ซิงค์สร้างเล่ม ปพ.5 "${res.doc.subject_code} ${res.doc.subject_name}" (${res.doc.indicators.length} ตัวชี้วัด · ${res.doc.students.length} คน) เรียบร้อย!`
+          : `เปิดเล่ม ปพ.5 "${res.doc.subject_code} ${res.doc.subject_name}" ที่มีอยู่แล้ว`
+      );
+      onNavigate(`/classroom/pp5-hub?docId=${encodeURIComponent(res.doc.id)}`);
+    },
+    onError: (e) => showToast(e instanceof Error ? e.message : 'ซิงค์ ปพ.5 ไม่สำเร็จ'),
   });
 
   const saveDayAttendanceMutation = useMutation({
@@ -1567,11 +1592,20 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                         {sub.subject_code}
                       </td>
                       <td className="p-2 font-bold text-slate-900 dark:text-white">
-                        {sub.subject_name}
-                        {!sub.is_school_standard && (
-                          <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px]">
-                            วิชาเพิ่มเติมครู
-                          </span>
+                        <div>
+                          {sub.subject_name}
+                          {!sub.is_school_standard && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px]">
+                              วิชาเพิ่มเติมครู
+                            </span>
+                          )}
+                        </div>
+                        {sub.obec_indicators && sub.obec_indicators.length > 0 && (
+                          <div className="mt-0.5 flex flex-wrap gap-1">
+                            <span className="px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 text-[9.5px] font-bold">
+                              สพฐ. {sub.obec_indicators.length} ตัวชี้วัด ({sub.obec_indicators[0].code}–{sub.obec_indicators[sub.obec_indicators.length - 1].code.split(' ').pop()})
+                            </span>
+                          </div>
                         )}
                       </td>
                       <td className="p-2 text-slate-500">{sub.learning_area}</td>
@@ -1595,46 +1629,55 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                       </td>
                       <td className="p-2 text-center font-mono font-bold">{sub.credits}</td>
                       <td className="p-2 text-center">
-                        {canEdit ? (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setCurModal({
-                                  open: true,
-                                  editingId: sub.id,
-                                  grade_level: sub.grade_level,
-                                  subject_code: sub.subject_code,
-                                  subject_name: sub.subject_name,
-                                  learning_area: sub.learning_area,
-                                  subject_kind: sub.subject_kind,
-                                  hours_per_semester: sub.hours_per_semester,
-                                  hours_per_year: sub.hours_per_year,
-                                  credits: sub.credits,
-                                  color_key: sub.color_key,
-                                })
-                              }
-                              className="p-1.5 rounded-lg border border-indigo-200 text-indigo-600 hover:bg-indigo-50 cursor-pointer"
-                              title="แก้ไขรายวิชา"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (window.confirm(`ลบรายวิชา "${sub.subject_code} ${sub.subject_name}" หรือไม่?`)) {
-                                  deleteCurSubjectMutation.mutate(sub.id);
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={syncCurToPp5Mutation.isPending}
+                            onClick={() => syncCurToPp5Mutation.mutate(sub.id)}
+                            className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-black cursor-pointer whitespace-nowrap"
+                            title="ซิงค์รายวิชานี้พร้อมตัวชี้วัด สพฐ. และรายชื่อนักเรียนเข้าสู่เล่ม ปพ.5"
+                          >
+                            ออก ปพ.5
+                          </button>
+                          {canEdit && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCurModal({
+                                    open: true,
+                                    editingId: sub.id,
+                                    grade_level: sub.grade_level,
+                                    subject_code: sub.subject_code,
+                                    subject_name: sub.subject_name,
+                                    learning_area: sub.learning_area,
+                                    subject_kind: sub.subject_kind,
+                                    hours_per_semester: sub.hours_per_semester,
+                                    hours_per_year: sub.hours_per_year,
+                                    credits: sub.credits,
+                                    color_key: sub.color_key,
+                                  })
                                 }
-                              }}
-                              className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                              title="ลบรายวิชา"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[10px] text-slate-400">โครงสร้างหลัก</span>
-                        )}
+                                className="p-1.5 rounded-lg border border-indigo-200 text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                                title="แก้ไขรายวิชา"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (window.confirm(`ลบรายวิชา "${sub.subject_code} ${sub.subject_name}" หรือไม่?`)) {
+                                    deleteCurSubjectMutation.mutate(sub.id);
+                                  }
+                                }}
+                                className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                title="ลบรายวิชา"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1938,15 +1981,15 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
       {/* =================================================================== */}
       {selectedSlotPopup && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => setSelectedSlotPopup(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-[28px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-popup-spring"
+            className="w-full max-w-md max-h-[88vh] flex flex-col rounded-[26px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-popup-spring"
           >
             <div
-              className={`p-5 ${
+              className={`shrink-0 p-4 sm:p-5 ${
                 (COLOR_THEMES[selectedSlotPopup.color_key] || COLOR_THEMES.emerald).cardCls
               }`}
             >
@@ -1978,7 +2021,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
               </div>
             </div>
 
-            <div className="p-5 space-y-2.5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-2.5">
               <button
                 type="button"
                 disabled={ensurePp5Mutation.isPending}
@@ -2106,299 +2149,312 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
       {/* =================================================================== */}
       {slotFormModal.open && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
           onClick={() => setSlotFormModal((p) => ({ ...p, open: false }))}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-[28px] bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-2xl p-5 space-y-4 animate-popup-spring"
+            className="w-full max-w-xl max-h-[88vh] flex flex-col rounded-[24px] bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-popup-spring"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-slate-900 dark:text-white">
-                {slotFormModal.editingId ? 'แก้ไขรายวิชาในตารางสอน' : 'เพิ่มรายวิชาลงตารางสอนสีสัน'}
-              </h3>
+            {/* Fixed Modal Header */}
+            <div className="shrink-0 flex items-center justify-between px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white leading-tight">
+                  {slotFormModal.editingId ? 'แก้ไขรายวิชาในตารางสอน' : 'เพิ่มรายวิชาลงตารางสอนสีสัน'}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  เลือกจากโครงสร้างหลักสูตรโรงเรียน หรือพิมพ์ชื่อรายวิชาเองแล้วกดบันทึกด้านล่าง
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setSlotFormModal((p) => ({ ...p, open: false }))}
-                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                aria-label="ปิดหน้าต่าง"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <label className="space-y-1">
-                <span className="font-bold">วันสอน</span>
-                <select
-                  value={slotFormModal.day_of_week}
-                  onChange={(e) =>
-                    setSlotFormModal({
-                      ...slotFormModal,
-                      day_of_week: Number(e.target.value) as 1 | 2 | 3 | 4 | 5,
-                    })
-                  }
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
-                >
-                  {DAYS.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.full}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="space-y-1">
-                <span className="font-bold">คาบเรียนเริ่มต้น</span>
-                <select
-                  value={slotFormModal.period_no}
-                  onChange={(e) => {
-                    const nextP = Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
-                    setSlotFormModal({
-                      ...slotFormModal,
-                      period_no: nextP,
-                      period_span: nextP === 3 || nextP === 7 ? 1 : slotFormModal.period_span,
-                    });
-                  }}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
-                >
-                  {PERIODS.map((p) => (
-                    <option key={p.no} value={p.no}>
-                      {p.label} ({p.time})
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {/* 1-Hour vs 2-Consecutive-Hours Teaching Duration Selector */}
-              <div className="col-span-2 rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 space-y-1.5">
-                <div className="font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5 text-xs">
-                  <Clock className="w-3.5 h-3.5" />
-                  ช่วงเวลาที่สอน (รองรับรายวิชาที่สอน 2 ชั่วโมงติดกัน)
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSlotFormModal({ ...slotFormModal, period_span: 1 })}
-                    className={`py-2 px-3 rounded-xl font-black text-xs border-2 transition cursor-pointer ${
-                      slotFormModal.period_span === 1
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
-                    }`}
-                  >
-                    1 คาบ (1 ชม.) · คาบ {slotFormModal.period_no}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={slotFormModal.period_no === 3 || slotFormModal.period_no === 7}
-                    onClick={() => setSlotFormModal({ ...slotFormModal, period_span: 2 })}
-                    className={`py-2 px-3 rounded-xl font-black text-xs border-2 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                      slotFormModal.period_span === 2
-                        ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-sm'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-400'
-                    }`}
-                  >
-                    {slotFormModal.period_no === 3 || slotFormModal.period_no === 7
-                      ? '2 ชม.ติดกัน (ข้ามพักกลางวัน/หมดวันไม่ได้)'
-                      : `2 คาบติดกัน (2 ชม.) · คาบ ${slotFormModal.period_no}–${slotFormModal.period_no + 1}`}
-                  </button>
-                </div>
-              </div>
-
-              {/* Smart Searchable School Curriculum Subject Picker (by Name, Grade, or Code!) */}
-              <div className="col-span-2 rounded-2xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 p-3 space-y-2">
-                <div className="font-black text-indigo-800 dark:text-indigo-200 flex items-center gap-1.5">
-                  <Library className="w-3.5 h-3.5" />
-                  เลือกจากฐานข้อมูลรายวิชาโรงเรียน (ค้นหาด้วย ชื่อรายวิชา · รหัสวิชา · ระดับชั้น)
-                </div>
-                <div className="flex gap-1.5">
-                  <div className="relative flex-1">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
-                    <input
-                      value={slotPickerSearch}
-                      onChange={(e) => setSlotPickerSearch(e.target.value)}
-                      placeholder="พิมพ์ชื่อวิชา รหัสวิชา หรือชั้น เช่น ว 21201, รักษ์ป่าน่าน, ป.4..."
-                      className="w-full rounded-xl border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-2.5 py-1.5 text-xs"
-                    />
-                  </div>
+            {/* Scrollable Compact Form Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3 space-y-2.5 text-xs">
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="space-y-1">
+                  <span className="font-bold">วันสอน</span>
                   <select
-                    value={slotPickerGrade}
-                    onChange={(e) => setSlotPickerGrade(e.target.value)}
-                    className="rounded-xl border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
+                    value={slotFormModal.day_of_week}
+                    onChange={(e) =>
+                      setSlotFormModal({
+                        ...slotFormModal,
+                        day_of_week: Number(e.target.value) as 1 | 2 | 3 | 4 | 5,
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-bold"
                   >
-                    <option value="ALL">ทุกชั้น</option>
-                    {['ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'].map((g) => (
-                      <option key={g} value={g}>
-                        {g}
+                    {DAYS.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.full}
                       </option>
                     ))}
                   </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold">คาบเรียนเริ่มต้น</span>
+                  <select
+                    value={slotFormModal.period_no}
+                    onChange={(e) => {
+                      const nextP = Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
+                      setSlotFormModal({
+                        ...slotFormModal,
+                        period_no: nextP,
+                        period_span: nextP === 3 || nextP === 7 ? 1 : slotFormModal.period_span,
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-bold"
+                  >
+                    {PERIODS.map((p) => (
+                      <option key={p.no} value={p.no}>
+                        {p.label} ({p.time})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {/* 1-Hour vs 2-Consecutive-Hours Teaching Duration Selector */}
+                <div className="col-span-2 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-2.5 space-y-1.5">
+                  <div className="font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5 text-[11px]">
+                    <Clock className="w-3.5 h-3.5" />
+                    ช่วงเวลาที่สอน (รองรับรายวิชาที่สอน 2 ชั่วโมงติดกัน)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSlotFormModal({ ...slotFormModal, period_span: 1 })}
+                      className={`py-1.5 px-2.5 rounded-lg font-black text-[11px] border-2 transition cursor-pointer ${
+                        slotFormModal.period_span === 1
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                      }`}
+                    >
+                      1 คาบ (1 ชม.) · คาบ {slotFormModal.period_no}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={slotFormModal.period_no === 3 || slotFormModal.period_no === 7}
+                      onClick={() => setSlotFormModal({ ...slotFormModal, period_span: 2 })}
+                      className={`py-1.5 px-2.5 rounded-lg font-black text-[11px] border-2 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        slotFormModal.period_span === 2
+                          ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-sm'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                      }`}
+                    >
+                      {slotFormModal.period_no === 3 || slotFormModal.period_no === 7
+                        ? '2 ชม.ติดกัน (ข้ามพักไม่ได้)'
+                        : `2 คาบติดกัน · คาบ ${slotFormModal.period_no}–${slotFormModal.period_no + 1}`}
+                    </button>
+                  </div>
                 </div>
-                <div className="max-h-32 overflow-y-auto divide-y divide-indigo-100 dark:divide-slate-800 bg-white dark:bg-slate-900 rounded-xl border border-indigo-100 dark:border-slate-800">
-                  {searchableSlotCurriculum.length === 0 ? (
-                    <div className="p-2.5 text-center text-[11px] text-slate-400">
-                      ไม่พบรายวิชาที่ค้นหา — สามารถพิมพ์ชื่อรายวิชาเองด้านล่างได้เลย
+
+                {/* Smart Searchable School Curriculum Subject Picker (by Name, Grade, or Code!) */}
+                <div className="col-span-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 p-2.5 space-y-1.5">
+                  <div className="font-black text-indigo-800 dark:text-indigo-200 flex items-center gap-1.5 text-[11px]">
+                    <Library className="w-3.5 h-3.5" />
+                    เลือกจากฐานข้อมูลรายวิชาโรงเรียน (ชื่อวิชา · รหัสวิชา · ระดับชั้น)
+                  </div>
+                  <div className="flex gap-1.5">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                      <input
+                        value={slotPickerSearch}
+                        onChange={(e) => setSlotPickerSearch(e.target.value)}
+                        placeholder="พิมพ์ชื่อวิชา รหัสวิชา หรือชั้น เช่น ว 21201, รักษ์ป่าน่าน..."
+                        className="w-full rounded-lg border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-2.5 py-1.5 text-xs"
+                      />
                     </div>
-                  ) : (
-                    searchableSlotCurriculum.slice(0, 30).map((c) => (
+                    <select
+                      value={slotPickerGrade}
+                      onChange={(e) => setSlotPickerGrade(e.target.value)}
+                      className="rounded-lg border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 font-bold text-xs"
+                    >
+                      <option value="ALL">ทุกชั้น</option>
+                      {['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'].map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="max-h-24 overflow-y-auto divide-y divide-indigo-100 dark:divide-slate-800 bg-white dark:bg-slate-900 rounded-lg border border-indigo-100 dark:border-slate-800">
+                    {searchableSlotCurriculum.length === 0 ? (
+                      <div className="p-2 text-center text-[11px] text-slate-400">
+                        ไม่พบรายวิชาที่ค้นหา — สามารถพิมพ์ชื่อรายวิชาเองด้านล่างได้เลย
+                      </div>
+                    ) : (
+                      searchableSlotCurriculum.slice(0, 30).map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() =>
+                            setSlotFormModal({
+                              ...slotFormModal,
+                              grade_level: c.grade_level,
+                              subject_code: c.subject_code,
+                              subject_name: c.subject_name,
+                              learning_area: c.learning_area,
+                              color_key: c.color_key,
+                            })
+                          }
+                          className="w-full text-left px-2.5 py-1 hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
+                        >
+                          <div className="min-w-0 flex items-center gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-200 font-black shrink-0">
+                              {c.grade_level}
+                            </span>
+                            <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
+                              {c.subject_code}
+                            </span>
+                            <span className="font-bold truncate">{c.subject_name}</span>
+                          </div>
+                          <span className="text-[10px] text-slate-400 shrink-0">
+                            {c.hours_per_semester} ชม.
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <label className="space-y-1 col-span-2">
+                  <span className="font-bold">ชื่อรายวิชา *</span>
+                  <input
+                    value={slotFormModal.subject_name}
+                    onChange={(e) =>
+                      setSlotFormModal({ ...slotFormModal, subject_name: e.target.value })
+                    }
+                    placeholder="เช่น วิทยาการคำนวณ (ว)"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 font-bold"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold">รหัสวิชา</span>
+                  <input
+                    value={slotFormModal.subject_code}
+                    onChange={(e) =>
+                      setSlotFormModal({ ...slotFormModal, subject_code: e.target.value })
+                    }
+                    placeholder="เช่น ว21201"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold">กลุ่มสาระการเรียนรู้</span>
+                  <select
+                    value={slotFormModal.learning_area}
+                    onChange={(e) =>
+                      setSlotFormModal({ ...slotFormModal, learning_area: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                  >
+                    {LEARNING_AREAS.map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold">ระดับชั้น</span>
+                  <div className="flex gap-1.5">
+                    <select
+                      value={slotFormModal.grade_level}
+                      onChange={(e) =>
+                        setSlotFormModal({ ...slotFormModal, grade_level: e.target.value })
+                      }
+                      className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-bold"
+                    >
+                      {GRADE_OPTIONS.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      value={slotFormModal.room_number}
+                      onChange={(e) =>
+                        setSlotFormModal({ ...slotFormModal, room_number: e.target.value })
+                      }
+                      placeholder="1"
+                      title="เลขห้อง (ค่าเริ่มต้น 1)"
+                      className="w-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1.5 text-center font-bold"
+                    />
+                  </div>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold">ห้องเรียน / สถานที่</span>
+                  <input
+                    value={slotFormModal.classroom_location}
+                    onChange={(e) =>
+                      setSlotFormModal({ ...slotFormModal, classroom_location: e.target.value })
+                    }
+                    placeholder="เช่น ห้องคอมพิวเตอร์"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                  />
+                </label>
+              </div>
+
+              {/* Color Swatches */}
+              <div className="space-y-1">
+                <span className="font-bold">เลือกโทนสีการ์ดรายวิชา</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(Object.entries(COLOR_THEMES) as Array<[TimetableColorKey, typeof COLOR_THEMES.emerald]>).map(
+                    ([key, theme]) => (
                       <button
-                        key={c.id}
+                        key={key}
                         type="button"
-                        onClick={() =>
-                          setSlotFormModal({
-                            ...slotFormModal,
-                            grade_level: c.grade_level,
-                            subject_code: c.subject_code,
-                            subject_name: c.subject_name,
-                            learning_area: c.learning_area,
-                            color_key: c.color_key,
-                          })
-                        }
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer text-[11px]"
+                        onClick={() => setSlotFormModal({ ...slotFormModal, color_key: key })}
+                        className={`px-2 py-1 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer border-2 ${
+                          slotFormModal.color_key === key
+                            ? 'border-slate-900 dark:border-white scale-105'
+                            : 'border-transparent bg-slate-100 dark:bg-slate-800'
+                        }`}
                       >
-                        <div className="min-w-0 flex items-center gap-1.5">
-                          <span className="px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-200 font-black shrink-0">
-                            {c.grade_level}
-                          </span>
-                          <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
-                            {c.subject_code}
-                          </span>
-                          <span className="font-bold truncate">{c.subject_name}</span>
-                        </div>
-                        <span className="text-[10px] text-slate-400 shrink-0">
-                          {c.hours_per_semester} ชม.
-                        </span>
+                        <span className={`w-2.5 h-2.5 rounded-full ${theme.chipCls}`} />
+                        <span>{theme.label.split(' ')[0]}</span>
                       </button>
-                    ))
+                    )
                   )}
                 </div>
               </div>
 
-              <label className="space-y-1 col-span-2">
-                <span className="font-bold">ชื่อรายวิชา *</span>
-                <input
-                  value={slotFormModal.subject_name}
-                  onChange={(e) =>
-                    setSlotFormModal({ ...slotFormModal, subject_name: e.target.value })
-                  }
-                  placeholder="เช่น วิทยาการคำนวณ (ว)"
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <span className="font-bold">รหัสวิชา</span>
-                <input
-                  value={slotFormModal.subject_code}
-                  onChange={(e) =>
-                    setSlotFormModal({ ...slotFormModal, subject_code: e.target.value })
-                  }
-                  placeholder="เช่น ว21201"
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <span className="font-bold">กลุ่มสาระการเรียนรู้</span>
-                <select
-                  value={slotFormModal.learning_area}
-                  onChange={(e) =>
-                    setSlotFormModal({ ...slotFormModal, learning_area: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                >
-                  {LEARNING_AREAS.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="space-y-1">
-                <span className="font-bold">ระดับชั้น / ห้อง</span>
-                <div className="flex gap-1.5">
-                  <select
-                    value={slotFormModal.grade_level}
-                    onChange={(e) =>
-                      setSlotFormModal({ ...slotFormModal, grade_level: e.target.value })
-                    }
-                    className="w-2/3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 font-bold"
-                  >
-                    {GRADE_OPTIONS.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
+              {!slotFormModal.editingId && (
+                <label className="flex items-center gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 p-2.5 cursor-pointer">
                   <input
-                    value={slotFormModal.room_number}
+                    type="checkbox"
+                    checked={slotFormModal.autoCreatePp5}
                     onChange={(e) =>
-                      setSlotFormModal({ ...slotFormModal, room_number: e.target.value })
+                      setSlotFormModal({ ...slotFormModal, autoCreatePp5: e.target.checked })
                     }
-                    placeholder="1"
-                    className="w-1/3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 text-center font-bold"
                   />
-                </div>
-              </label>
-
-              <label className="space-y-1">
-                <span className="font-bold">ห้องเรียน / สถานที่</span>
-                <input
-                  value={slotFormModal.classroom_location}
-                  onChange={(e) =>
-                    setSlotFormModal({ ...slotFormModal, classroom_location: e.target.value })
-                  }
-                  placeholder="เช่น ห้องคอมพิวเตอร์"
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                />
-              </label>
+                  <span className="font-bold text-[11px] text-emerald-900 dark:text-emerald-200">
+                    สร้างเล่ม ปพ.5 พร้อมดึงรายชื่อนักเรียนชั้น{' '}
+                    {formatGrade(slotFormModal.grade_level, slotFormModal.room_number)}{' '}
+                    จากฐานข้อมูลโรงเรียนให้อัตโนมัติ
+                  </span>
+                </label>
+              )}
             </div>
 
-            {/* Color Swatches */}
-            <div className="space-y-1.5">
-              <span className="font-bold">เลือกโทนสีการ์ดรายวิชา</span>
-              <div className="flex flex-wrap gap-2">
-                {(Object.entries(COLOR_THEMES) as Array<[TimetableColorKey, typeof COLOR_THEMES.emerald]>).map(
-                  ([key, theme]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setSlotFormModal({ ...slotFormModal, color_key: key })}
-                      className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer border-2 ${
-                        slotFormModal.color_key === key
-                          ? 'border-slate-900 dark:border-white scale-105'
-                          : 'border-transparent bg-slate-100 dark:bg-slate-800'
-                      }`}
-                    >
-                      <span className={`w-3 h-3 rounded-full ${theme.chipCls}`} />
-                      <span>{theme.label.split(' ')[0]}</span>
-                    </button>
-                  )
-                )}
-              </div>
-            </div>
-
-            {!slotFormModal.editingId && (
-              <label className="flex items-center gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 p-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={slotFormModal.autoCreatePp5}
-                  onChange={(e) =>
-                    setSlotFormModal({ ...slotFormModal, autoCreatePp5: e.target.checked })
-                  }
-                />
-                <span className="font-bold text-emerald-900 dark:text-emerald-200">
-                  สร้างเล่ม ปพ.5 พร้อมดึงรายชื่อนักเรียนชั้น {slotFormModal.grade_level}/
-                  {slotFormModal.room_number} จากฐานข้อมูลโรงเรียนให้อัตโนมัติ
-                </span>
-              </label>
-            )}
-
-            <div className="flex justify-end gap-2 pt-2">
+            {/* Pinned Sticky Footer — Always Visible */}
+            <div className="shrink-0 flex items-center justify-end gap-2 px-4 sm:px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/95">
               <button
                 type="button"
                 onClick={() => setSlotFormModal((p) => ({ ...p, open: false }))}
-                className="px-4 py-2 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                className="px-4 py-2 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer hover:bg-slate-100"
               >
                 ยกเลิก
               </button>
@@ -2406,7 +2462,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                 type="button"
                 disabled={!slotFormModal.subject_name.trim() || saveSlotMutation.isPending}
                 onClick={() => saveSlotMutation.mutate()}
-                className="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer disabled:opacity-50"
+                className="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-sm cursor-pointer disabled:opacity-50"
               >
                 {saveSlotMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกลงตารางสอน'}
               </button>
@@ -2425,9 +2481,9 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl rounded-[28px] bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 shadow-2xl p-5 space-y-4 animate-popup-spring"
+            className="w-full max-w-xl max-h-[88vh] flex flex-col rounded-[24px] bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-popup-spring"
           >
-            <div className="flex items-center justify-between">
+            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
                 <Upload className="w-5 h-5 text-emerald-600" />
                 นำเข้ารายชื่อนักเรียนทั้งชั้น / ทั้งโรงเรียน
@@ -2435,12 +2491,13 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
               <button
                 type="button"
                 onClick={() => setBulkModalOpen(false)}
-                className="p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3.5 space-y-3">
             <div className="grid grid-cols-3 gap-2.5">
               <label className="space-y-1">
                 <span className="font-bold">ระดับชั้นเริ่มต้น</span>
@@ -2505,12 +2562,13 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                 className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 font-mono text-xs"
               />
             </div>
+            </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="shrink-0 flex justify-end gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900">
               <button
                 type="button"
                 onClick={() => setBulkModalOpen(false)}
-                className="px-4 py-2 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                className="px-4 py-2 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold cursor-pointer"
               >
                 ยกเลิก
               </button>
@@ -2537,21 +2595,22 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-[28px] bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-2xl p-5 space-y-4 animate-popup-spring"
+            className="w-full max-w-md max-h-[88vh] flex flex-col rounded-[24px] bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-popup-spring"
           >
-            <div className="flex items-center justify-between">
+            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-base font-black text-slate-900 dark:text-white">
                 {studentModal.editingId ? 'แก้ไขข้อมูลนักเรียนรายบุคคล' : 'เพิ่มนักเรียนรายบุคคล'}
               </h3>
               <button
                 type="button"
                 onClick={() => setStudentModal((p) => ({ ...p, open: false }))}
-                className="p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3.5">
             <div className="grid grid-cols-2 gap-3">
               <label className="space-y-1">
                 <span className="font-bold">ระดับชั้น</span>
@@ -2662,12 +2721,13 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                 />
               </label>
             </div>
+            </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="shrink-0 flex justify-end gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900">
               <button
                 type="button"
                 onClick={() => setStudentModal((p) => ({ ...p, open: false }))}
-                className="px-4 py-2 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                className="px-4 py-2 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold cursor-pointer"
               >
                 ยกเลิก
               </button>
@@ -2694,21 +2754,22 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-[28px] bg-white dark:bg-slate-900 border border-violet-200 dark:border-slate-700 shadow-2xl p-5 space-y-4 animate-popup-spring"
+            className="w-full max-w-lg max-h-[88vh] flex flex-col rounded-[24px] bg-white dark:bg-slate-900 border border-violet-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-popup-spring"
           >
-            <div className="flex items-center justify-between">
+            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-base font-black text-slate-900 dark:text-white">
                 {curModal.editingId ? 'แก้ไขรายวิชาในโครงสร้างหลักสูตร' : 'เพิ่มรายวิชาใหม่ลงโครงสร้างหลักสูตร'}
               </h3>
               <button
                 type="button"
                 onClick={() => setCurModal((p) => ({ ...p, open: false }))}
-                className="p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3.5">
             <div className="grid grid-cols-2 gap-3">
               <label className="space-y-1">
                 <span className="font-bold">ระดับชั้น</span>
@@ -2812,12 +2873,13 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                 />
               </label>
             </div>
+            </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="shrink-0 flex justify-end gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900">
               <button
                 type="button"
                 onClick={() => setCurModal((p) => ({ ...p, open: false }))}
-                className="px-4 py-2 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                className="px-4 py-2 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold cursor-pointer"
               >
                 ยกเลิก
               </button>

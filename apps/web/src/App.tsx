@@ -177,7 +177,7 @@ function MainRouter() {
       );
     }
     if (basePath.startsWith('/classroom')) {
-      return <ClassroomPage initialRoute={basePath} />;
+      return <ClassroomPage initialRoute={basePath} onNavigate={navigate} />;
     }
     if (basePath === '/showcase') {
       return <InnovationShowcasePage showcaseMode />;

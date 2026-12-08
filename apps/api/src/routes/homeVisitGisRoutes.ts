@@ -1,0 +1,647 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { authenticateJwt as requireAuth, AuthenticatedRequest } from '../middleware/authRbac.js';
+import { getDb, logAudit, saveDb } from '../store/dataStore.js';
+import {
+  DEFAULT_SCHOOL_GIS_CENTER,
+  extractMooFromAddress,
+  SERVICE_VILLAGE_ZONES,
+  VILLAGE_ZONE_MAP,
+} from '../store/homeVisitGisDefaults.js';
+import { resolveTeacherAccessScope } from '../utils/levelScopeHelper.js';
+import type { StudentHomeVisitGisEntity } from '../types/storeTypes.js';
+
+export const homeVisitGisRouter = Router();
+
+const CLUSTER_COLORS = [
+  '#10b981',
+  '#0ea5e9',
+  '#8b5cf6',
+  '#f59e0b',
+  '#ec4899',
+  '#06b6d4',
+  '#f97316',
+  '#6366f1',
+  '#84cc16',
+  '#e11d48',
+];
+
+/** Haversine distance between two WGS84 coordinates in kilometers */
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+/** Compass bearing in degrees (0 = N, 90 = E, 180 = S, 270 = W) */
+function bearingDeg(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const toDeg = (rad: number) => (rad * 180) / Math.PI;
+  const y = Math.sin(toRad(lng2 - lng1)) * Math.cos(toRad(lat2));
+  const x =
+    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lng2 - lng1));
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+function bearingToThaiDir(deg: number): string {
+  const dirs = ['เหนือ', 'ตะวันออกเฉียงเหนือ', 'ตะวันออก', 'ตะวันออกเฉียงใต้', 'ใต้', 'ตะวันตกเฉียงใต้', 'ตะวันตก', 'ตะวันตกเฉียงเหนือ'];
+  return dirs[Math.round(deg / 45) % 8];
+}
+
+/** Extract latitude & longitude from a pasted Google Maps URL or raw "lat, lng" string */
+function parseLatLngFromGoogleMapsUrl(input?: string): { lat: number; lng: number } | null {
+  if (!input || !input.trim()) return null;
+  const raw = input.trim();
+
+  // Pattern 1: !3dLAT!4dLNG (Google Maps Place embed/pin exact coord)
+  const bang = raw.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
+  if (bang) {
+    const lat = Number(bang[1]);
+    const lng = Number(bang[2]);
+    if (isValidLatLng(lat, lng)) return { lat, lng };
+  }
+
+  // Pattern 2: @LAT,LNG
+  const at = raw.match(/@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/);
+  if (at) {
+    const lat = Number(at[1]);
+    const lng = Number(at[2]);
+    if (isValidLatLng(lat, lng)) return { lat, lng };
+  }
+
+  // Pattern 3: ?q=LAT,LNG or &ll=LAT,LNG or destination=LAT,LNG
+  const q = raw.match(/[?&](?:q|ll|query|destination)=(-?\d{1,2}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)/i);
+  if (q) {
+    const lat = Number(q[1]);
+    const lng = Number(q[2]);
+    if (isValidLatLng(lat, lng)) return { lat, lng };
+  }
+
+  // Pattern 4: Plain "18.8214, 100.8352"
+  const plain = raw.match(/^(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)$/);
+  if (plain) {
+    const lat = Number(plain[1]);
+    const lng = Number(plain[2]);
+    if (isValidLatLng(lat, lng)) return { lat, lng };
+  }
+
+  return null;
+}
+
+function isValidLatLng(lat: number, lng: number): boolean {
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+}
+
+/** Mask Thai 13-digit national ID for PDPA preview card */
+function maskNationalId(nid?: string): string {
+  if (!nid) return '-';
+  const digits = nid.replace(/\D/g, '');
+  if (digits.length !== 13) return nid;
+  return `${digits[0]}-${digits.slice(1, 5)}-XXXXX-${digits.slice(10, 12)}-${digits[12]}`;
+}
+
+/** Nearest-neighbor greedy ordering for optimal Google Maps multi-stop home visit route */
+function buildGoogleMapsRouteUrl(
+  originLat: number,
+  originLng: number,
+  points: Array<{ latitude: number; longitude: number }>
+): string {
+  if (points.length === 0) {
+    return `https://www.google.com/maps?q=${originLat},${originLng}`;
+  }
+  const remaining = [...points];
+  const ordered: Array<{ latitude: number; longitude: number }> = [];
+  let curLat = originLat;
+  let curLng = originLng;
+
+  // Limit to 10 stops per Google Maps URL spec (9 waypoints + 1 final destination)
+  while (remaining.length > 0 && ordered.length < 10) {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < remaining.length; i += 1) {
+      const d = haversineKm(curLat, curLng, remaining[i].latitude, remaining[i].longitude);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    const next = remaining.splice(bestIdx, 1)[0];
+    ordered.push(next);
+    curLat = next.latitude;
+    curLng = next.longitude;
+  }
+
+  const dest = ordered[ordered.length - 1];
+  const waypoints = ordered.slice(0, -1);
+  const base = `https://www.google.com/maps/dir/?api=1&origin=${originLat},${originLng}&destination=${dest.latitude},${dest.longitude}&travelmode=driving`;
+  if (waypoints.length === 0) return base;
+  const wpStr = waypoints.map((p) => `${p.latitude},${p.longitude}`).join('|');
+  return `${base}&waypoints=${encodeURIComponent(wpStr)}`;
+}
+
+const GRADE_ORDER = ['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'];
+
+/**
+ * GET /api/home-visits-gis/overview
+ * Query params:
+ *  - mode: 'village' | 'proximity' (default: 'village')
+ *  - radiusKm: number (0.2..3.0, default: school center default 0.65)
+ *  - grade: optional grade filter (e.g. 'ป.3' or 'ALL')
+ */
+homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const access = resolveTeacherAccessScope(req, db);
+  const center = db.schoolGisCenter || DEFAULT_SCHOOL_GIS_CENTER;
+
+  const mode = req.query.mode === 'proximity' ? 'proximity' : 'village';
+  const rawRadius = Number(req.query.radiusKm);
+  const radiusKm =
+    Number.isFinite(rawRadius) && rawRadius >= 0.15 && rawRadius <= 5
+      ? rawRadius
+      : center.default_cluster_radius_km || 0.65;
+  const gradeFilter = typeof req.query.grade === 'string' ? req.query.grade.trim() : 'ALL';
+
+  const gisMap = new Map<string, StudentHomeVisitGisEntity>(
+    (db.studentHomeVisitGis || []).map((g) => [g.student_id, g])
+  );
+
+  // Scoped strictly to teacher RBAC allowed grades (Super Admin sees all 74 active students)
+  const scopedMaster = (db.schoolMasterStudents || [])
+    .filter(
+      (s) =>
+        s.status === 'ACTIVE' &&
+        s.grade_level !== 'อ.2' &&
+        access.allowedGradeSet.has(s.grade_level)
+    )
+    .sort((a, b) => {
+      const ga = GRADE_ORDER.indexOf(a.grade_level);
+      const gb = GRADE_ORDER.indexOf(b.grade_level);
+      if (ga !== gb) return ga - gb;
+      return a.student_number - b.student_number;
+    });
+
+  const filteredMaster =
+    gradeFilter && gradeFilter !== 'ALL'
+      ? scopedMaster.filter((s) => s.grade_level === gradeFilter)
+      : scopedMaster;
+
+  const enrichedStudents = filteredMaster.map((st) => {
+    const g = gisMap.get(st.id);
+    const lat = g?.latitude ?? center.latitude;
+    const lng = g?.longitude ?? center.longitude;
+    const dist = Number(haversineKm(center.latitude, center.longitude, lat, lng).toFixed(2));
+    const bear = Math.round(bearingDeg(center.latitude, center.longitude, lat, lng));
+    const mooNo = g?.moo_no || extractMooFromAddress(st.address) || '1';
+    const zone = VILLAGE_ZONE_MAP.get(mooNo);
+
+    return {
+      student_id: st.id,
+      student_code: st.student_code,
+      national_id_masked: maskNationalId(st.national_id),
+      prefix: st.prefix,
+      first_name: st.first_name,
+      last_name: st.last_name,
+      full_name: st.full_name,
+      gender: st.gender,
+      birth_date_th: st.birth_date_th || '',
+      grade_level: st.grade_level,
+      room_number: st.room_number || '1',
+      student_number: st.student_number,
+      phone: st.phone || st.guardian_phone || '',
+      guardian_name: st.guardian_name || '',
+      guardian_phone: st.guardian_phone || st.phone || '',
+      photo_url: st.photo_url || '',
+      // GIS + Home Visit fields
+      latitude: lat,
+      longitude: lng,
+      coordinate_source: g?.coordinate_source || 'ESTIMATED',
+      moo_no: mooNo,
+      village_name: g?.village_name || zone?.village_name || `หมู่ที่ ${mooNo} ต.${center.subdistrict}`,
+      address_text: g?.address_text || st.address || `หมู่ที่ ${mooNo} ต.${center.subdistrict} อ.${center.district} จ.${center.province}`,
+      google_maps_url: g?.google_maps_url || `https://www.google.com/maps?q=${lat},${lng}`,
+      google_maps_nav_url: `https://www.google.com/maps/dir/?api=1&origin=${center.latitude},${center.longitude}&destination=${lat},${lng}&travelmode=driving`,
+      google_street_view_url: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`,
+      house_photo_url: g?.house_photo_url || '',
+      visit_status: g?.visit_status || 'PENDING',
+      visit_date: g?.visit_date || '',
+      visitor_name: g?.visitor_name || '',
+      sdq_risk_level: g?.sdq_risk_level || 'NORMAL',
+      sdq_score: g?.sdq_score ?? 0,
+      questionnaire_url: g?.questionnaire_url || '',
+      questionnaire_completed: Boolean(g?.questionnaire_completed),
+      living_with: g?.living_with || '',
+      housing_type: g?.housing_type || '',
+      travel_mode: g?.travel_mode || '',
+      household_income_band: g?.household_income_band || '',
+      internet_access: g?.internet_access || '',
+      support_needs: g?.support_needs || '',
+      family_note: g?.family_note || '',
+      summary_note: g?.summary_note || '',
+      updated_at: g?.updated_at || st.updated_at,
+      // Computed GIS metrics
+      distance_km: dist,
+      bearing_deg: bear,
+      direction_th: bearingToThaiDir(bear),
+      cluster_id: '',
+      cluster_color: zone?.color || '#10b981',
+      cluster_label: zone?.short_label || `หมู่ ${mooNo}`,
+    };
+  });
+
+  // Build Clusters (by Village OR Haversine Proximity Radius)
+  interface ClusterBucket {
+    id: string;
+    label: string;
+    subtitle: string;
+    moo_no: string;
+    color: string;
+    members: typeof enrichedStudents;
+  }
+
+  const buckets: ClusterBucket[] = [];
+
+  if (mode === 'village') {
+    const byMoo = new Map<string, typeof enrichedStudents>();
+    for (const s of enrichedStudents) {
+      const list = byMoo.get(s.moo_no) || [];
+      list.push(s);
+      byMoo.set(s.moo_no, list);
+    }
+    const sortedMoos = Array.from(byMoo.keys()).sort((a, b) => Number(a) - Number(b));
+    sortedMoos.forEach((moo, idx) => {
+      const members = byMoo.get(moo) || [];
+      const zone = VILLAGE_ZONE_MAP.get(moo);
+      const color = zone?.color || CLUSTER_COLORS[idx % CLUSTER_COLORS.length];
+      const cid = `cluster-moo-${moo}`;
+      const label = zone?.short_label || `หมู่ ${moo} ต.${center.subdistrict}`;
+      members.forEach((m) => {
+        m.cluster_id = cid;
+        m.cluster_color = color;
+        m.cluster_label = label;
+      });
+      buckets.push({
+        id: cid,
+        label,
+        subtitle: zone?.direction_label || `ต.${center.subdistrict} อ.${center.district}`,
+        moo_no: moo,
+        color,
+        members,
+      });
+    });
+  } else {
+    // Connected-component / Greedy centroid proximity clustering using exact Haversine radius
+    const unvisited = [...enrichedStudents].sort((a, b) => a.distance_km - b.distance_km);
+    let idx = 0;
+    while (unvisited.length > 0) {
+      const seed = unvisited.shift()!;
+      const group: typeof enrichedStudents = [seed];
+      let cLat = seed.latitude;
+      let cLng = seed.longitude;
+
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (let i = unvisited.length - 1; i >= 0; i -= 1) {
+          const cand = unvisited[i];
+          if (haversineKm(cLat, cLng, cand.latitude, cand.longitude) <= radiusKm) {
+            group.push(cand);
+            unvisited.splice(i, 1);
+            cLat = group.reduce((acc, p) => acc + p.latitude, 0) / group.length;
+            cLng = group.reduce((acc, p) => acc + p.longitude, 0) / group.length;
+            changed = true;
+          }
+        }
+      }
+
+      const color = CLUSTER_COLORS[idx % CLUSTER_COLORS.length];
+      const cid = `cluster-prox-${idx + 1}`;
+      // Find dominant moo inside this proximity group
+      const mooFreq = new Map<string, number>();
+      group.forEach((m) => mooFreq.set(m.moo_no, (mooFreq.get(m.moo_no) || 0) + 1));
+      const dominantMoo = Array.from(mooFreq.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || '1';
+      const label = `สายเยี่ยมที่ ${idx + 1} (หมู่ ${dominantMoo})`;
+      const bear = bearingDeg(center.latitude, center.longitude, cLat, cLng);
+      const distC = haversineKm(center.latitude, center.longitude, cLat, cLng);
+
+      group.forEach((m) => {
+        m.cluster_id = cid;
+        m.cluster_color = color;
+        m.cluster_label = label;
+      });
+      buckets.push({
+        id: cid,
+        label,
+        subtitle: `รัศมี ≤ ${radiusKm.toFixed(2)} กม. · ทิศ${bearingToThaiDir(bear)} (${distC.toFixed(2)} กม.)`,
+        moo_no: dominantMoo,
+        color,
+        members: group,
+      });
+      idx += 1;
+    }
+  }
+
+  const clusters = buckets.map((b) => {
+    const count = b.members.length;
+    const cLat = Number((b.members.reduce((sum, m) => sum + m.latitude, 0) / Math.max(1, count)).toFixed(6));
+    const cLng = Number((b.members.reduce((sum, m) => sum + m.longitude, 0) / Math.max(1, count)).toFixed(6));
+    const avgDist = Number((b.members.reduce((sum, m) => sum + m.distance_km, 0) / Math.max(1, count)).toFixed(2));
+    const maxDist = Number(Math.max(0, ...b.members.map((m) => m.distance_km)).toFixed(2));
+    const spreadKm = Number(
+      Math.max(0.18, ...b.members.map((m) => haversineKm(cLat, cLng, m.latitude, m.longitude))).toFixed(2)
+    );
+
+    const gradeMap: Record<string, number> = {};
+    b.members.forEach((m) => {
+      gradeMap[m.grade_level] = (gradeMap[m.grade_level] || 0) + 1;
+    });
+
+    return {
+      id: b.id,
+      label: b.label,
+      subtitle: b.subtitle,
+      moo_no: b.moo_no,
+      color: b.color,
+      centroid_lat: cLat,
+      centroid_lng: cLng,
+      spread_km: spreadKm,
+      avg_distance_km: avgDist,
+      max_distance_km: maxDist,
+      student_count: count,
+      visited_count: b.members.filter((m) => m.visit_status === 'VISITED').length,
+      pending_count: b.members.filter((m) => m.visit_status === 'PENDING').length,
+      follow_up_count: b.members.filter((m) => m.visit_status === 'FOLLOW_UP').length,
+      sdq_normal: b.members.filter((m) => m.sdq_risk_level === 'NORMAL').length,
+      sdq_risk: b.members.filter((m) => m.sdq_risk_level === 'RISK').length,
+      sdq_problem: b.members.filter((m) => m.sdq_risk_level === 'PROBLEM').length,
+      grade_breakdown: gradeMap,
+      student_ids: b.members.map((m) => m.student_id),
+      google_maps_route_url: buildGoogleMapsRouteUrl(center.latitude, center.longitude, b.members),
+    };
+  });
+
+  // Grade counts across full RBAC scope
+  const gradeCounts: Record<string, number> = {};
+  scopedMaster.forEach((s) => {
+    gradeCounts[s.grade_level] = (gradeCounts[s.grade_level] || 0) + 1;
+  });
+
+  const totalStudents = enrichedStudents.length;
+  const visitedCount = enrichedStudents.filter((s) => s.visit_status === 'VISITED').length;
+  const followUpCount = enrichedStudents.filter((s) => s.visit_status === 'FOLLOW_UP').length;
+  const pendingCount = enrichedStudents.filter((s) => s.visit_status === 'PENDING').length;
+  const verifiedGpsCount = enrichedStudents.filter((s) => s.coordinate_source === 'VERIFIED_GPS').length;
+  const withHousePhotoCount = enrichedStudents.filter((s) => Boolean(s.house_photo_url)).length;
+  const withStudentPhotoCount = enrichedStudents.filter((s) => Boolean(s.photo_url)).length;
+  const sdqNormal = enrichedStudents.filter((s) => s.sdq_risk_level === 'NORMAL').length;
+  const sdqRisk = enrichedStudents.filter((s) => s.sdq_risk_level === 'RISK').length;
+  const sdqProblem = enrichedStudents.filter((s) => s.sdq_risk_level === 'PROBLEM').length;
+  const avgDistanceKm = totalStudents
+    ? Number((enrichedStudents.reduce((acc, s) => acc + s.distance_km, 0) / totalStudents).toFixed(2))
+    : 0;
+  const maxDistanceKm = totalStudents
+    ? Number(Math.max(...enrichedStudents.map((s) => s.distance_km)).toFixed(2))
+    : 0;
+
+  res.json({
+    ok: true,
+    access: {
+      isSuperAdmin: access.isSuperAdmin,
+      role: access.role,
+      allowedGrades: access.allowedGrades,
+      totalInScope: scopedMaster.length,
+    },
+    mode,
+    radiusKm,
+    schoolCenter: center,
+    serviceVillages: SERVICE_VILLAGE_ZONES,
+    distanceRingsKm: [0.5, 1.0, 1.5, 2.0, 2.5],
+    gradeCounts,
+    summary: {
+      totalStudents,
+      visitedCount,
+      followUpCount,
+      pendingCount,
+      visitedPct: totalStudents ? Math.round((visitedCount / totalStudents) * 100) : 0,
+      verifiedGpsCount,
+      withHousePhotoCount,
+      withStudentPhotoCount,
+      sdqNormal,
+      sdqRisk,
+      sdqProblem,
+      clusterCount: clusters.length,
+      avgDistanceKm,
+      maxDistanceKm,
+    },
+    clusters,
+    students: enrichedStudents,
+  });
+});
+
+const updateStudentGisSchema = z.object({
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  google_maps_url: z.string().max(1000).optional(),
+  coordinate_source: z.enum(['VERIFIED_GPS', 'ADDRESS_MOOBAN', 'ESTIMATED']).optional(),
+  moo_no: z.string().max(10).optional(),
+  village_name: z.string().max(160).optional(),
+  address_text: z.string().max(400).optional(),
+  house_photo_url: z.string().max(2_000_000).optional(),
+  student_photo_url: z.string().max(2_000_000).optional(),
+  phone: z.string().max(60).optional(),
+  guardian_name: z.string().max(120).optional(),
+  visit_status: z.enum(['PENDING', 'VISITED', 'FOLLOW_UP']).optional(),
+  visit_date: z.string().max(40).optional(),
+  visitor_name: z.string().max(120).optional(),
+  sdq_risk_level: z.enum(['NORMAL', 'RISK', 'PROBLEM']).optional(),
+  sdq_score: z.number().min(0).max(40).optional(),
+  questionnaire_url: z.string().max(1000).optional(),
+  questionnaire_completed: z.boolean().optional(),
+  living_with: z.string().max(120).optional(),
+  housing_type: z.string().max(120).optional(),
+  travel_mode: z.string().max(120).optional(),
+  household_income_band: z.string().max(120).optional(),
+  internet_access: z.string().max(160).optional(),
+  support_needs: z.string().max(500).optional(),
+  family_note: z.string().max(1000).optional(),
+  summary_note: z.string().max(1500).optional(),
+});
+
+/**
+ * PUT /api/home-visits-gis/student/:studentId
+ * Updates a student's GPS pin (or extracts lat/lng from a pasted Google Maps URL),
+ * house photo, optional student portrait, visit status, SDQ, and questionnaire link/data.
+ */
+homeVisitGisRouter.put('/student/:studentId', requireAuth, (req: AuthenticatedRequest, res) => {
+  const parsed = updateStudentGisSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: 'ข้อมูลพิกัด/เยี่ยมบ้านไม่ถูกต้อง', details: parsed.error.flatten() });
+    return;
+  }
+
+  const db = getDb();
+  const access = resolveTeacherAccessScope(req, db);
+  const studentId = String(req.params.studentId);
+
+  const masterStudent = (db.schoolMasterStudents || []).find((s) => s.id === studentId);
+  if (!masterStudent) {
+    res.status(404).json({ ok: false, error: 'ไม่พบข้อมูลนักเรียนในฐานข้อมูลกลาง' });
+    return;
+  }
+
+  if (!access.isSuperAdmin && !access.allowedGradeSet.has(masterStudent.grade_level)) {
+    res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์แก้ไขข้อมูลเยี่ยมบ้านของนักเรียนนอกช่วงชั้นที่รับผิดชอบ' });
+    return;
+  }
+
+  const p = parsed.data;
+  const center = db.schoolGisCenter || DEFAULT_SCHOOL_GIS_CENTER;
+  if (!Array.isArray(db.studentHomeVisitGis)) db.studentHomeVisitGis = [];
+
+  let found = db.studentHomeVisitGis.find((r) => r.student_id === studentId);
+  if (!found) {
+    found = {
+      student_id: studentId,
+      latitude: center.latitude,
+      longitude: center.longitude,
+      coordinate_source: 'ESTIMATED',
+      moo_no: extractMooFromAddress(masterStudent.address) || '1',
+      village_name: 'บ้านหาดเค็ด (หมู่ที่ 1 ต.เมืองจัง)',
+      address_text: masterStudent.address || '',
+      visit_status: 'PENDING',
+      sdq_risk_level: 'NORMAL',
+      updated_at: new Date().toISOString(),
+    };
+    db.studentHomeVisitGis.push(found);
+  }
+  const rec: StudentHomeVisitGisEntity = found;
+
+  // Extract coordinates from pasted Google Maps URL if explicit lat/lng not changed
+  const parsedFromUrl = parseLatLngFromGoogleMapsUrl(p.google_maps_url);
+  if (typeof p.latitude === 'number' && typeof p.longitude === 'number') {
+    rec.latitude = Number(p.latitude.toFixed(6));
+    rec.longitude = Number(p.longitude.toFixed(6));
+    rec.coordinate_source = p.coordinate_source || 'VERIFIED_GPS';
+  } else if (parsedFromUrl) {
+    rec.latitude = Number(parsedFromUrl.lat.toFixed(6));
+    rec.longitude = Number(parsedFromUrl.lng.toFixed(6));
+    rec.coordinate_source = 'VERIFIED_GPS';
+  } else if (p.coordinate_source) {
+    rec.coordinate_source = p.coordinate_source;
+  }
+
+  if (p.google_maps_url !== undefined) {
+    rec.google_maps_url = p.google_maps_url.trim() || `https://www.google.com/maps?q=${rec.latitude},${rec.longitude}`;
+  } else if (typeof p.latitude === 'number' && typeof p.longitude === 'number') {
+    rec.google_maps_url = `https://www.google.com/maps?q=${rec.latitude},${rec.longitude}`;
+  }
+
+  if (p.moo_no !== undefined && p.moo_no.trim()) {
+    rec.moo_no = p.moo_no.trim();
+    const zone = VILLAGE_ZONE_MAP.get(rec.moo_no);
+    if (!p.village_name && zone) {
+      rec.village_name = zone.village_name;
+    }
+  }
+  if (p.village_name !== undefined && p.village_name.trim()) {
+    rec.village_name = p.village_name.trim();
+  }
+  if (p.address_text !== undefined) {
+    rec.address_text = p.address_text.trim();
+    masterStudent.address = rec.address_text;
+  }
+  if (p.house_photo_url !== undefined) rec.house_photo_url = p.house_photo_url;
+  if (p.student_photo_url !== undefined) masterStudent.photo_url = p.student_photo_url;
+  if (p.phone !== undefined) {
+    masterStudent.phone = p.phone.trim();
+    masterStudent.guardian_phone = p.phone.trim();
+  }
+  if (p.guardian_name !== undefined) masterStudent.guardian_name = p.guardian_name.trim();
+  if (p.visit_status !== undefined) rec.visit_status = p.visit_status;
+  if (p.visit_date !== undefined) rec.visit_date = p.visit_date;
+  if (p.visitor_name !== undefined) rec.visitor_name = p.visitor_name;
+  if (p.sdq_risk_level !== undefined) rec.sdq_risk_level = p.sdq_risk_level;
+  if (p.sdq_score !== undefined) rec.sdq_score = p.sdq_score;
+  if (p.questionnaire_url !== undefined) rec.questionnaire_url = p.questionnaire_url.trim();
+  if (p.questionnaire_completed !== undefined) rec.questionnaire_completed = p.questionnaire_completed;
+  if (p.living_with !== undefined) rec.living_with = p.living_with;
+  if (p.housing_type !== undefined) rec.housing_type = p.housing_type;
+  if (p.travel_mode !== undefined) rec.travel_mode = p.travel_mode;
+  if (p.household_income_band !== undefined) rec.household_income_band = p.household_income_band;
+  if (p.internet_access !== undefined) rec.internet_access = p.internet_access;
+  if (p.support_needs !== undefined) rec.support_needs = p.support_needs;
+  if (p.family_note !== undefined) rec.family_note = p.family_note;
+  if (p.summary_note !== undefined) rec.summary_note = p.summary_note;
+
+  const nowIso = new Date().toISOString();
+  rec.updated_at = nowIso;
+  masterStudent.updated_at = nowIso;
+
+  saveDb(db);
+  logAudit(
+    req.authUser!,
+    'UPDATE',
+    'CLASSROOM',
+    'home_visit_gis',
+    `อัปเดตพิกัด GIS/เยี่ยมบ้าน ${masterStudent.full_name} (${masterStudent.grade_level}) [${rec.latitude}, ${rec.longitude}]`,
+    studentId
+  );
+
+  res.json({ ok: true, record: rec, extractedFromUrl: Boolean(parsedFromUrl) });
+});
+
+const updateCenterSchema = z.object({
+  school_name: z.string().min(2).max(160),
+  address: z.string().max(300).optional(),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  default_cluster_radius_km: z.number().min(0.15).max(5).optional(),
+});
+
+/**
+ * PUT /api/home-visits-gis/school-center
+ * Super Admin can update the school landmark name & center GPS coordinate.
+ */
+homeVisitGisRouter.put('/school-center', requireAuth, (req: AuthenticatedRequest, res) => {
+  const db = getDb();
+  const access = resolveTeacherAccessScope(req, db);
+  if (!access.isSuperAdmin) {
+    res.status(403).json({ ok: false, error: 'เฉพาะ Super Admin เท่านั้นที่แก้ไขจุดศูนย์กลางโรงเรียนได้' });
+    return;
+  }
+
+  const parsed = updateCenterSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ ok: false, error: 'ข้อมูลพิกัดโรงเรียนไม่ถูกต้อง' });
+    return;
+  }
+
+  const prev = db.schoolGisCenter || DEFAULT_SCHOOL_GIS_CENTER;
+  db.schoolGisCenter = {
+    ...prev,
+    school_name: parsed.data.school_name.trim(),
+    address: parsed.data.address?.trim() ?? prev.address,
+    latitude: Number(parsed.data.latitude.toFixed(6)),
+    longitude: Number(parsed.data.longitude.toFixed(6)),
+    default_cluster_radius_km:
+      parsed.data.default_cluster_radius_km ?? prev.default_cluster_radius_km,
+    updated_at: new Date().toISOString(),
+  };
+
+  saveDb(db);
+  logAudit(
+    req.authUser!,
+    'UPDATE',
+    'CLASSROOM',
+    'school_gis_center',
+    `ปรับจุดศูนย์กลาง GIS: ${db.schoolGisCenter.school_name} (${db.schoolGisCenter.latitude}, ${db.schoolGisCenter.longitude})`
+  );
+
+  res.json({ ok: true, schoolCenter: db.schoolGisCenter });
+});

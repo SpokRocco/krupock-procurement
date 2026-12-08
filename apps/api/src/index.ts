@@ -11,6 +11,7 @@ import {
   hydrateStoreFromTursoIfNeeded,
 } from './store/dataStore.js';
 import { checkTursoHealth } from './store/tursoAdapter.js';
+import { checkSupabaseHealth } from './store/supabaseAdapter.js';
 import { authRouter } from './routes/authRoutes.js';
 import { dashboardAndMenuRouter } from './routes/menuAndDashboardRoutes.js';
 import { pillarRouter } from './routes/pillarRoutes.js';
@@ -26,6 +27,8 @@ import { savingsRouter } from './routes/savingsRoutes.js';
 import { assetRegistryRouter } from './routes/assetRegistryRoutes.js';
 import { iotFarmRouter } from './routes/iotFarmRoutes.js';
 import { masterDirectoryRouter } from './routes/masterDirectoryRoutes.js';
+import { homeVisitGisRouter } from './routes/homeVisitGisRoutes.js';
+import { systemDbRouter } from './routes/systemDbRoutes.js';
 
 const app = express();
 const port = Number(process.env.API_PORT || 4000);
@@ -44,18 +47,24 @@ app.use(morgan('dev'));
 getDb();
 
 app.get('/api/health', async (_req, res) => {
-  const turso = await checkTursoHealth();
+  const [supabase, turso] = await Promise.all([
+    checkSupabaseHealth(),
+    checkTursoHealth(),
+  ]);
   res.json({
     ok: true,
     brand: 'KRUPOCK.COM',
     creator: 'นายปิยะพันธุ์ ขันไร่',
     pillars: Object.keys(PILLAR_METADATA),
     storage: {
-      mode: turso.connected
+      mode: supabase.connected
+        ? 'supabase-postgres'
+        : turso.connected
         ? 'turso-libsql'
         : process.env.VERCEL
         ? 'vercel-tmp-json'
         : 'local-json',
+      supabase,
       turso,
     },
     timestamp: new Date().toISOString(),
@@ -92,6 +101,8 @@ app.use('/api/school-savings', savingsRouter);
 app.use('/api/assets-registry', assetRegistryRouter);
 app.use('/api/iot-farm', iotFarmRouter);
 app.use('/api/master-directory', masterDirectoryRouter);
+app.use('/api/home-visits-gis', homeVisitGisRouter);
+app.use('/api/system', systemDbRouter);
 app.use('/api/procurement', procurementEgpRouter);
 app.use('/api', dashboardAndMenuRouter);
 app.use('/api', pillarRouter);

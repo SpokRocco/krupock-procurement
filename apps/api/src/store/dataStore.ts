@@ -18,11 +18,17 @@ import { ensureSavingsDefaults } from './savingsDefaults.js';
 import { ensureAssetRegistryDefaults } from './assetRegistryDefaults.js';
 import { ensureIotFarmDefaults } from './iotFarmDefaults.js';
 import { ensureMasterDirectoryDefaults } from './masterDirectoryDefaults.js';
+import { ensureHomeVisitGisDefaults } from './homeVisitGisDefaults.js';
 import {
   isTursoConfigured,
   loadDbFromTurso,
   saveDbToTurso,
 } from './tursoAdapter.js';
+import {
+  isSupabaseConfigured,
+  loadDbFromSupabase,
+  saveDbToSupabase,
+} from './supabaseAdapter.js';
 
 const DATA_DIR = process.env.VERCEL
   ? '/tmp/krupock-data'
@@ -820,33 +826,143 @@ let cachedDb: PlatformDatabase | null = null;
 let pendingTursoPromise: Promise<void> | null = null;
 let lastTursoSyncAt = 0;
 
-export async function hydrateStoreFromTursoIfNeeded(): Promise<void> {
-  if (!isTursoConfigured()) return;
-  if (cachedDb && Date.now() - lastTursoSyncAt < 3000) return;
+function runAllDefaults(target: PlatformDatabase): void {
+  ensureProcurementDefaults(target);
+  ensureCmsDefaults(target);
+  ensureLycheeDefaults(target);
+  ensurePp5Defaults(target);
+  ensureTimetableRosterDefaults(target);
+  ensureMasterDirectoryDefaults(target);
+  ensureCurriculumReportDefaults(target);
+  ensureHealthMilkDefaults(target);
+  ensureSavingsDefaults(target);
+  ensureAssetRegistryDefaults(target);
+  ensureIotFarmDefaults(target);
+  ensureHomeVisitGisDefaults(target);
+}
+
+/**
+ * Purges all placeholder/demo seed records so the database holds only authentic school data.
+ * Called automatically when initializing a fresh production Supabase DB or on demand by Super Admin.
+ */
+export function purgeDemoDataInPlace(
+  db: PlatformDatabase,
+  mode: 'PURGE_DEMO_ONLY' | 'CLEAN_SLATE_ALL' = 'PURGE_DEMO_ONLY'
+): { clearedTables: string[]; keptAuthentic: string[] } {
+  const nowIso = new Date().toISOString();
+  db.demoDataPurgedAt = nowIso;
+
+  // Always clear legacy/placeholder mock arrays
+  db.students = [];
+  db.attendanceRecords = [];
+  db.gradebookScores = [];
+  db.homeVisits = [];
+  db.assets = [];
+  db.assetTransactions = [];
+  db.procurements = [];
+  db.procurementCodes = [];
+  db.innovations = [];
+  db.generalTasks = (db.generalTasks || []).filter((t) => t.pillarTag === 'CUSTOM_PAGE');
+  db.academicDocuments = [];
+  db.teacherTimetableSlots = [];
+  db.dailyMilkLogs = [];
+  db.monthlyGrowthRecords = [];
+  db.savingsReportArchives = [];
+  db.schoolStudentReportCards = [];
+  db.iotFarmProjects = [];
+  db.iotTelemetryPoints = [];
+  db.iotWateringLogs = [];
+  db.lycheeChatLogs = [];
+  db.cmsPublicContents = [];
+
+  // Keep only active Super Admin + Teacher staff accounts (drop legacy executive/lead/student demo logins)
+  db.users = db.users.filter(
+    (u) => u.role === 'SUPER_ADMIN' || u.role === 'TEACHER_STAFF'
+  );
+
+  const clearedTables = [
+    'procurements (จัดซื้อจัดจ้างตัวอย่าง)',
+    'procurementCodes (ทะเบียนคุมตัวอย่าง)',
+    'innovations (นวัตกรรมตัวอย่าง)',
+    'generalTasks (งานทั่วไป/โครงการตัวอย่าง)',
+    'academicDocuments (ปพ.5 ตัวอย่าง)',
+    'teacherTimetableSlots (ตารางสอนตัวอย่าง)',
+    'dailyMilkLogs & monthlyGrowthRecords (บันทึกนม/น้ำหนักตัวอย่าง)',
+    'iotFarmProjects & telemetry (IoT ตัวอย่าง)',
+    'legacy students / attendance / gradebook / homeVisits / assets',
+    'schoolStudentReportCards & savingsReportArchives',
+  ];
+
+  let keptAuthentic: string[];
+
+  if (mode === 'CLEAN_SLATE_ALL') {
+    db.schoolMasterStudents = [];
+    db.masterStudents2569T2Synced = true;
+    db.studentSavingEntries = [];
+    db.savingsP4AuthenticSynced = true;
+    db.assetRegistryItems = [];
+    db.assetRepairRequests = [];
+    db.assetInspectionLogs = [];
+    db.assetReportSnapshots = [];
+    db.studentHomeVisitGis = [];
+    db.schoolTermRosterSnapshots = [];
+    db.generalTasks = [];
+    clearedTables.push(
+      'schoolMasterStudents (ล้างรายชื่อนักเรียนทั้งหมด)',
+      'studentSavingEntries (ล้างรายการออมเงินทั้งหมด)',
+      'assetRegistryItems (ล้างรายการครุภัณฑ์ทั้งหมด)',
+      'studentHomeVisitGis (ล้างพิกัดเยี่ยมบ้านทั้งหมด)'
+    );
+    keptAuthentic = [
+      'บัญชีผู้ดูแลระบบสูงสุด (Super Admin) & ครูประจำชั้น',
+      'โครงสร้างเมนู LMS/CMS และตั้งค่าสถานศึกษา',
+      'โครงสร้างหลักสูตร สพฐ. ป.1–ม.3 (รวมวิทยาการคำนวณ & ออกแบบเทคโนโลยี)',
+    ];
+  } else {
+    // Keep authentic ป.4 Dec 2569 ledger entries only; purge any other demo savings rows
+    db.studentSavingEntries = (db.studentSavingEntries || []).filter(
+      (e) => e.grade_level === 'ป.4' && (e.month_key === '2569-12' || e.month_key === '2569-11')
+    );
+    db.savingsP4AuthenticSynced = true;
+    keptAuthentic = [
+      `รายชื่อนักเรียนจริงโรงเรียนบ้านหาดเค็ด (${(db.schoolMasterStudents || []).filter((s) => s.status === 'ACTIVE').length} คน · อ.3–ม.3)`,
+      `ครุภัณฑ์จริงจากไฟล์ทะเบียนโรงเรียน (${(db.assetRegistryItems || []).length} รายการ)`,
+      `โครงสร้างหลักสูตร สพฐ. ป.1–ม.3 รวมวิทยาการคำนวณ & การออกแบบเทคโนโลยี (${(db.schoolCurriculumSubjects || []).length} รายวิชา)`,
+      `บันทึกการออม ป.4 จริง ธ.ค. 2569 (${db.studentSavingEntries.length} รายการ)`,
+      `พิกัด GIS เยี่ยมบ้านนักเรียน (${(db.studentHomeVisitGis || []).length} จุด)`,
+    ];
+  }
+
+  return { clearedTables, keptAuthentic };
+}
+
+export async function hydrateStoreFromTursoIfNeeded(force = false): Promise<void> {
+  const useSupa = isSupabaseConfigured();
+  const useTurso = !useSupa && isTursoConfigured();
+  if (!useSupa && !useTurso) return;
+  if (!force && cachedDb && Date.now() - lastTursoSyncAt < 1500) return;
 
   try {
-    const remote = await loadDbFromTurso();
+    const remote = useSupa ? await loadDbFromSupabase() : await loadDbFromTurso();
     if (remote) {
-      ensureProcurementDefaults(remote);
-      ensureCmsDefaults(remote);
-      ensureLycheeDefaults(remote);
-      ensurePp5Defaults(remote);
-      ensureTimetableRosterDefaults(remote);
-      ensureMasterDirectoryDefaults(remote);
-      ensureCurriculumReportDefaults(remote);
-      ensureHealthMilkDefaults(remote);
-      ensureSavingsDefaults(remote);
-      ensureAssetRegistryDefaults(remote);
-      ensureIotFarmDefaults(remote);
+      runAllDefaults(remote);
       cachedDb = remote;
       lastTursoSyncAt = Date.now();
       return;
     }
+    // First-ever boot on a fresh cloud Postgres DB: initialize clean production DB (zero demo data!)
     const seed = getDb();
-    await saveDbToTurso(seed);
+    if (useSupa && !seed.demoDataPurgedAt) {
+      purgeDemoDataInPlace(seed, 'PURGE_DEMO_ONLY');
+    }
+    if (useSupa) {
+      await saveDbToSupabase(seed);
+    } else {
+      await saveDbToTurso(seed);
+    }
     lastTursoSyncAt = Date.now();
   } catch (err) {
-    console.warn('Turso hydrate skipped, falling back to local store:', err);
+    console.warn('Remote DB hydrate skipped, falling back to local store:', err);
   }
 }
 
@@ -860,7 +976,7 @@ export async function flushPendingTursoWrites(): Promise<void> {
   try {
     await active;
   } catch (err) {
-    console.error('Turso write error:', err);
+    console.error('Remote DB write error:', err);
   } finally {
     if (pendingTursoPromise === active) {
       pendingTursoPromise = null;
@@ -870,64 +986,24 @@ export async function flushPendingTursoWrites(): Promise<void> {
 
 export function getDb(): PlatformDatabase {
   if (cachedDb) {
-    ensureProcurementDefaults(cachedDb);
-    ensureCmsDefaults(cachedDb);
-    ensureLycheeDefaults(cachedDb);
-    ensurePp5Defaults(cachedDb);
-    ensureTimetableRosterDefaults(cachedDb);
-    ensureMasterDirectoryDefaults(cachedDb);
-    ensureCurriculumReportDefaults(cachedDb);
-    ensureHealthMilkDefaults(cachedDb);
-    ensureSavingsDefaults(cachedDb);
-    ensureAssetRegistryDefaults(cachedDb);
-    ensureIotFarmDefaults(cachedDb);
+    runAllDefaults(cachedDb);
     return cachedDb;
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) {
     cachedDb = createInitialDb();
-    ensureProcurementDefaults(cachedDb);
-    ensureCmsDefaults(cachedDb);
-    ensureLycheeDefaults(cachedDb);
-    ensurePp5Defaults(cachedDb);
-    ensureTimetableRosterDefaults(cachedDb);
-    ensureMasterDirectoryDefaults(cachedDb);
-    ensureCurriculumReportDefaults(cachedDb);
-    ensureHealthMilkDefaults(cachedDb);
-    ensureSavingsDefaults(cachedDb);
-    ensureAssetRegistryDefaults(cachedDb);
-    ensureIotFarmDefaults(cachedDb);
+    runAllDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     cachedDb = JSON.parse(raw) as PlatformDatabase;
-    ensureProcurementDefaults(cachedDb);
-    ensureCmsDefaults(cachedDb);
-    ensureLycheeDefaults(cachedDb);
-    ensurePp5Defaults(cachedDb);
-    ensureTimetableRosterDefaults(cachedDb);
-    ensureMasterDirectoryDefaults(cachedDb);
-    ensureCurriculumReportDefaults(cachedDb);
-    ensureHealthMilkDefaults(cachedDb);
-    ensureSavingsDefaults(cachedDb);
-    ensureAssetRegistryDefaults(cachedDb);
-    ensureIotFarmDefaults(cachedDb);
+    runAllDefaults(cachedDb);
     return cachedDb;
   } catch {
     cachedDb = createInitialDb();
-    ensureProcurementDefaults(cachedDb);
-    ensureCmsDefaults(cachedDb);
-    ensureLycheeDefaults(cachedDb);
-    ensurePp5Defaults(cachedDb);
-    ensureTimetableRosterDefaults(cachedDb);
-    ensureMasterDirectoryDefaults(cachedDb);
-    ensureCurriculumReportDefaults(cachedDb);
-    ensureHealthMilkDefaults(cachedDb);
-    ensureSavingsDefaults(cachedDb);
-    ensureAssetRegistryDefaults(cachedDb);
-    ensureIotFarmDefaults(cachedDb);
+    runAllDefaults(cachedDb);
     fs.writeFileSync(DB_FILE, JSON.stringify(cachedDb, null, 2), 'utf8');
     return cachedDb;
   }
@@ -938,7 +1014,13 @@ export function saveDb(db: PlatformDatabase): void {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf8');
 
-  if (isTursoConfigured()) {
+  if (isSupabaseConfigured()) {
+    lastTursoSyncAt = Date.now();
+    const prev = pendingTursoPromise || Promise.resolve();
+    pendingTursoPromise = prev
+      .catch(() => {})
+      .then(() => saveDbToSupabase(db));
+  } else if (isTursoConfigured()) {
     lastTursoSyncAt = Date.now();
     const prev = pendingTursoPromise || Promise.resolve();
     pendingTursoPromise = prev

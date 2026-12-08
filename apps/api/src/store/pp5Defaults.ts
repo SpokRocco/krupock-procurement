@@ -432,8 +432,12 @@ export function createDefaultAcademicDocuments(directorName = ''): AcademicDocum
 
 export function ensurePp5Defaults(db: PlatformDatabase): void {
   if (!Array.isArray(db.academicDocuments)) {
-    const dirName = db.siteSettings?.director_name_th || db.settings?.directorName || '';
-    db.academicDocuments = createDefaultAcademicDocuments(dirName);
+    if (db.demoDataPurgedAt) {
+      db.academicDocuments = [];
+    } else {
+      const dirName = db.siteSettings?.director_name_th || db.settings?.directorName || '';
+      db.academicDocuments = createDefaultAcademicDocuments(dirName);
+    }
   }
 
   // Ensure Section 11 share fields exist on every stored academic document

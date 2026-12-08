@@ -27,6 +27,7 @@ export interface AuthenticatedRequest extends Request {
     position: string;
     role: RoleCode;
     effectiveRole: RoleCode;
+    previewGrade?: string;
     assignedPillars: string[];
   };
 }
@@ -69,6 +70,7 @@ export function authenticateJwt(
     }
 
     const previewHeader = req.headers['x-preview-role'];
+    const rawPreviewGrade = req.headers['x-preview-grade'];
     const validRoles: RoleCode[] = [
       'SUPER_ADMIN',
       'EXECUTIVE',
@@ -83,6 +85,20 @@ export function authenticateJwt(
         ? (previewHeader as RoleCode)
         : user.role;
 
+    const validGrades = ['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'];
+    let previewGrade: string | undefined;
+    if (typeof rawPreviewGrade === 'string' && rawPreviewGrade.trim()) {
+      let decodedGrade = rawPreviewGrade.trim();
+      try {
+        decodedGrade = decodeURIComponent(decodedGrade);
+      } catch {
+        // keep raw
+      }
+      if (validGrades.includes(decodedGrade)) {
+        previewGrade = decodedGrade;
+      }
+    }
+
     req.authUser = {
       id: user.id,
       username: user.username,
@@ -90,6 +106,7 @@ export function authenticateJwt(
       position: user.position,
       role: user.role,
       effectiveRole,
+      previewGrade,
       assignedPillars: user.assignedPillars,
     };
     next();

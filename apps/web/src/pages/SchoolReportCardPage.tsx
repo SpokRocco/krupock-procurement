@@ -387,12 +387,12 @@ export const SchoolReportCardPage: React.FC<SchoolReportCardPageProps> = ({ onNa
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${previewModal.fileBaseName}.doc`;
+      a.download = `${previewModal.fileBaseName}.docx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 3500);
-      showToast('ดาวน์โหลดไฟล์ Word / Google Docs (.doc) เรียบร้อย!');
+      showToast('ดาวน์โหลดไฟล์ Word Office 365 / Google Docs (.docx) เรียบร้อย!');
     } finally {
       setWordBusy(false);
     }
@@ -1288,7 +1288,7 @@ export const SchoolReportCardPage: React.FC<SchoolReportCardPageProps> = ({ onNa
                   className="px-3.5 py-2 rounded-full bg-white text-indigo-800 hover:bg-indigo-50 font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>{wordBusy ? 'กำลังสร้าง...' : 'Word (.doc)'}</span>
+                  <span>{wordBusy ? 'กำลังสร้าง...' : 'Word 365 (.docx)'}</span>
                 </button>
                 <button
                   type="button"

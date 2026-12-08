@@ -1,0 +1,1738 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Box,
+  Camera,
+  ClipboardList,
+  Compass,
+  CreditCard,
+  Crosshair,
+  ExternalLink,
+  Eye,
+  Home,
+  Layers,
+  LocateFixed,
+  Map as MapIcon,
+  MapPin,
+  Navigation,
+  Phone,
+  PiggyBank,
+  RotateCcw,
+  RotateCw,
+  Route,
+  Save,
+  School,
+  Search,
+  Settings2,
+  Square,
+  Users,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { apiRequest } from '../../lib/apiClient';
+import { resizeImageFileToDataUrl } from '../../lib/imageResizeHelper';
+import { useSiteSettings } from '../../context/SiteSettingsContext';
+
+// ============================================================================
+// Types (mirror /api/home-visits-gis/overview)
+// ============================================================================
+type VisitStatus = 'PENDING' | 'VISITED' | 'FOLLOW_UP';
+type SdqRisk = 'NORMAL' | 'RISK' | 'PROBLEM';
+type CoordSource = 'VERIFIED_GPS' | 'ADDRESS_MOOBAN' | 'ESTIMATED';
+
+interface GisStudent {
+  student_id: string;
+  student_code: string;
+  national_id_masked: string;
+  prefix: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  gender: 'M' | 'F';
+  birth_date_th: string;
+  grade_level: string;
+  room_number: string;
+  student_number: number;
+  phone: string;
+  guardian_name: string;
+  guardian_phone: string;
+  photo_url: string;
+  latitude: number;
+  longitude: number;
+  coordinate_source: CoordSource;
+  moo_no: string;
+  village_name: string;
+  address_text: string;
+  google_maps_url: string;
+  google_maps_nav_url: string;
+  google_street_view_url: string;
+  house_photo_url: string;
+  visit_status: VisitStatus;
+  visit_date: string;
+  visitor_name: string;
+  sdq_risk_level: SdqRisk;
+  sdq_score: number;
+  questionnaire_url: string;
+  questionnaire_completed: boolean;
+  living_with: string;
+  housing_type: string;
+  travel_mode: string;
+  household_income_band: string;
+  internet_access: string;
+  support_needs: string;
+  family_note: string;
+  summary_note: string;
+  distance_km: number;
+  bearing_deg: number;
+  direction_th: string;
+  cluster_id: string;
+  cluster_color: string;
+  cluster_label: string;
+}
+
+interface GisCluster {
+  id: string;
+  label: string;
+  subtitle: string;
+  moo_no: string;
+  color: string;
+  centroid_lat: number;
+  centroid_lng: number;
+  spread_km: number;
+  avg_distance_km: number;
+  max_distance_km: number;
+  student_count: number;
+  visited_count: number;
+  pending_count: number;
+  follow_up_count: number;
+  sdq_normal: number;
+  sdq_risk: number;
+  sdq_problem: number;
+  grade_breakdown: Record<string, number>;
+  student_ids: string[];
+  google_maps_route_url: string;
+}
+
+interface ServiceVillage {
+  moo_no: string;
+  village_name: string;
+  short_label: string;
+  center_lat: number;
+  center_lng: number;
+  color: string;
+  direction_label: string;
+}
+
+interface SchoolCenter {
+  school_name: string;
+  address: string;
+  subdistrict: string;
+  district: string;
+  province: string;
+  latitude: number;
+  longitude: number;
+  default_cluster_radius_km: number;
+}
+
+interface GisOverviewDto {
+  ok: boolean;
+  access: { isSuperAdmin: boolean; role: string; allowedGrades: string[]; totalInScope: number };
+  mode: 'village' | 'proximity';
+  radiusKm: number;
+  schoolCenter: SchoolCenter;
+  serviceVillages: ServiceVillage[];
+  distanceRingsKm: number[];
+  gradeCounts: Record<string, number>;
+  summary: {
+    totalStudents: number;
+    visitedCount: number;
+    followUpCount: number;
+    pendingCount: number;
+    visitedPct: number;
+    verifiedGpsCount: number;
+    withHousePhotoCount: number;
+    withStudentPhotoCount: number;
+    sdqNormal: number;
+    sdqRisk: number;
+    sdqProblem: number;
+    clusterCount: number;
+    avgDistanceKm: number;
+    maxDistanceKm: number;
+  };
+  clusters: GisCluster[];
+  students: GisStudent[];
+}
+
+// ============================================================================
+// Constants & GIS math (Web Mercator, same projection as Google Maps)
+// ============================================================================
+const GRADE_ORDER = ['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'];
+const TILE = 256;
+const MAP_Z = 15;
+const STAGE = 1280;
+
+const VISIT_META: Record<VisitStatus, { label: string; color: string; cls: string }> = {
+  VISITED: { label: 'เยี่ยมแล้ว', color: '#10b981', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' },
+  FOLLOW_UP: { label: 'ติดตามซ้ำ', color: '#f59e0b', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200' },
+  PENDING: { label: 'รอเยี่ยม', color: '#64748b', cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200' },
+};
+
+const SDQ_META: Record<SdqRisk, { label: string; color: string; cls: string }> = {
+  NORMAL: { label: 'SDQ ปกติ', color: '#10b981', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' },
+  RISK: { label: 'SDQ เสี่ยง', color: '#f59e0b', cls: 'bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300' },
+  PROBLEM: { label: 'SDQ มีปัญหา', color: '#e11d48', cls: 'bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
+};
+
+const COORD_META: Record<CoordSource, string> = {
+  VERIFIED_GPS: 'GPS ยืนยันแล้ว',
+  ADDRESS_MOOBAN: 'อ้างอิงที่อยู่ (หมู่บ้าน)',
+  ESTIMATED: 'พิกัดประมาณการ',
+};
+
+type Basemap = 'satellite' | 'street' | 'vector';
+
+const BASEMAP_URL: Record<Exclude<Basemap, 'vector'>, (x: number, y: number, z: number) => string> = {
+  satellite: (x, y, z) =>
+    `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+  street: (x, y, z) =>
+    `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
+};
+const LABEL_OVERLAY_URL = (x: number, y: number, z: number) =>
+  `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x}`;
+
+function projectPx(lat: number, lng: number, z = MAP_Z): { x: number; y: number } {
+  const scale = TILE * 2 ** z;
+  const sin = Math.sin((lat * Math.PI) / 180);
+  const x = ((lng + 180) / 360) * scale;
+  const y = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale;
+  return { x, y };
+}
+
+function kmPerPx(lat: number, z = MAP_Z): number {
+  return (40075.016686 * Math.cos((lat * Math.PI) / 180)) / (TILE * 2 ** z);
+}
+
+function parseLatLngInput(input: string): { lat: number; lng: number } | null {
+  const raw = input.trim();
+  if (!raw) return null;
+  const patterns = [
+    /!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/,
+    /@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/,
+    /[?&](?:q|ll|query|destination)=(-?\d{1,2}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)/i,
+    /^(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)$/,
+  ];
+  for (const re of patterns) {
+    const m = raw.match(re);
+    if (m) {
+      const lat = Number(m[1]);
+      const lng = Number(m[2]);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+        return { lat, lng };
+      }
+    }
+  }
+  return null;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+// ============================================================================
+// Mini Student Smart ID Card (used in hover popup & drawer header)
+// ============================================================================
+const StudentAvatar: React.FC<{ s: GisStudent; size: number; ring?: string }> = ({ s, size, ring }) =>
+  s.photo_url ? (
+    <img
+      src={s.photo_url}
+      alt={s.full_name}
+      className="rounded-full object-cover bg-white shrink-0"
+      style={{ width: size, height: size, boxShadow: ring ? `0 0 0 2.5px ${ring}` : undefined }}
+      draggable={false}
+    />
+  ) : (
+    <div
+      className="rounded-full flex items-center justify-center font-black text-white shrink-0"
+      style={{
+        width: size,
+        height: size,
+        fontSize: size * 0.42,
+        background: s.gender === 'F' ? 'linear-gradient(135deg,#f472b6,#a855f7)' : 'linear-gradient(135deg,#38bdf8,#6366f1)',
+        boxShadow: ring ? `0 0 0 2.5px ${ring}` : undefined,
+      }}
+    >
+      {(s.first_name || s.full_name).replace(/^(เด็กชาย|เด็กหญิง|นาย|นางสาว)/, '').charAt(0)}
+    </div>
+  );
+
+const SmartIdMiniCard: React.FC<{ s: GisStudent; schoolName: string; gradeLabel: string }> = ({
+  s,
+  schoolName,
+  gradeLabel,
+}) => (
+  <div className="w-[300px] rounded-2xl overflow-hidden bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-700 text-[11px]">
+    <div
+      className="px-3 py-2 text-white flex items-center justify-between"
+      style={{ background: `linear-gradient(120deg, ${s.cluster_color}, #312e81)` }}
+    >
+      <div className="font-black leading-tight">
+        บัตรประจำตัวนักเรียน
+        <div className="text-[9.5px] font-semibold opacity-90">{schoolName}</div>
+      </div>
+      <span className="px-2 py-0.5 rounded-full bg-white/25 font-black text-[10px]">{s.cluster_label}</span>
+    </div>
+    <div className="p-3 flex gap-3">
+      <div className="flex flex-col items-center gap-1.5">
+        {s.photo_url ? (
+          <img src={s.photo_url} alt="" className="w-[64px] h-[80px] rounded-lg object-cover border border-slate-200" />
+        ) : (
+          <div className="w-[64px] h-[80px] rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+            <StudentAvatar s={s} size={46} />
+          </div>
+        )}
+        <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">{s.student_code}</span>
+      </div>
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="font-black text-[12.5px] text-slate-900 dark:text-white leading-snug">{s.full_name}</div>
+        <div className="text-slate-600 dark:text-slate-300">
+          ชั้น <b>{gradeLabel}</b> · เลขที่ {s.student_number}
+        </div>
+        <div className="text-slate-500 font-mono text-[10px]">ปชช. {s.national_id_masked}</div>
+        {s.phone && (
+          <div className="text-slate-600 dark:text-slate-300 flex items-center gap-1">
+            <Phone className="w-3 h-3" /> {s.phone}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-1 pt-1">
+          <span className={`px-1.5 py-0.5 rounded-full font-bold text-[9.5px] ${VISIT_META[s.visit_status].cls}`}>
+            {VISIT_META[s.visit_status].label}
+          </span>
+          <span className={`px-1.5 py-0.5 rounded-full font-bold text-[9.5px] ${SDQ_META[s.sdq_risk_level].cls}`}>
+            {SDQ_META[s.sdq_risk_level].label}
+          </span>
+        </div>
+      </div>
+    </div>
+    <div className="px-3 pb-3 flex gap-2.5">
+      {s.house_photo_url ? (
+        <img src={s.house_photo_url} alt="บ้านนักเรียน" className="w-[96px] h-[64px] rounded-lg object-cover border border-slate-200" />
+      ) : (
+        <div className="w-[96px] h-[64px] rounded-lg bg-gradient-to-br from-emerald-50 to-sky-50 dark:from-slate-800 dark:to-slate-800 border border-dashed border-emerald-300 dark:border-slate-600 flex flex-col items-center justify-center text-emerald-700 dark:text-slate-300">
+          <Home className="w-5 h-5" />
+          <span className="text-[9px] font-bold">ยังไม่มีรูปบ้าน</span>
+        </div>
+      )}
+      <div className="min-w-0 flex-1 space-y-0.5 text-slate-600 dark:text-slate-300">
+        <div className="font-bold text-slate-800 dark:text-slate-100 line-clamp-2 leading-snug">{s.address_text}</div>
+        <div>
+          ห่างโรงเรียน <b className="text-indigo-700 dark:text-indigo-300">{s.distance_km.toFixed(2)} กม.</b> · ทิศ{s.direction_th}
+        </div>
+        <div className="font-mono text-[9.5px] text-slate-400">
+          {s.latitude.toFixed(5)}, {s.longitude.toFixed(5)} · {COORD_META[s.coordinate_source]}
+        </div>
+      </div>
+    </div>
+    <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/70 text-[9.5px] text-slate-500 text-center font-bold">
+      คลิกที่หมุดเพื่อเปิดข้อมูลเยี่ยมบ้าน · แบบสอบถาม · นำทาง Google Maps
+    </div>
+  </div>
+);
+
+// ============================================================================
+// Main Dashboard
+// ============================================================================
+export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) => void }> = ({ onNavigate }) => {
+  const qc = useQueryClient();
+  const { formatGrade } = useSiteSettings();
+
+  // Server-side query params
+  const [gradeFilter, setGradeFilter] = useState('ALL');
+  const [clusterMode, setClusterMode] = useState<'village' | 'proximity'>('village');
+  const [radiusKm, setRadiusKm] = useState(0.65);
+
+  // Client-side filters
+  const [viewMode, setViewMode] = useState<'gis' | 'google' | 'clusters'>('gis');
+  const [colorBy, setColorBy] = useState<'cluster' | 'visit' | 'sdq'>('cluster');
+  const [visitFilter, setVisitFilter] = useState<'ALL' | VisitStatus>('ALL');
+  const [sdqFilter, setSdqFilter] = useState<'ALL' | SdqRisk>('ALL');
+  const [clusterFilter, setClusterFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+
+  // 2D / 2.5D camera
+  const [basemap, setBasemap] = useState<Basemap>('satellite');
+  const [showLabels, setShowLabels] = useState(true);
+  const [tilt, setTilt] = useState(48);
+  const [rotate, setRotate] = useState(-12);
+  const [zoom, setZoom] = useState(0.95);
+  const [pan, setPan] = useState({ x: 0, y: 30 });
+  const [showRings, setShowRings] = useState(true);
+  const [showHalos, setShowHalos] = useState(true);
+
+  // Interaction
+  const [hover, setHover] = useState<{ s: GisStudent; x: number; y: number } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [googleTarget, setGoogleTarget] = useState<{ lat: number; lng: number; label: string } | null>(null);
+  const [googleLayer, setGoogleLayer] = useState<'k' | 'm'>('k');
+  const [toast, setToast] = useState('');
+  const [centerEditOpen, setCenterEditOpen] = useState(false);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ px: number; py: number; mode: 'pan' | 'rotate'; startPan: { x: number; y: number }; startRot: number; startTilt: number } | null>(null);
+
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['home-visits-gis', gradeFilter, clusterMode, radiusKm],
+    queryFn: () =>
+      apiRequest<GisOverviewDto>(
+        `/home-visits-gis/overview?grade=${encodeURIComponent(gradeFilter)}&mode=${clusterMode}&radiusKm=${radiusKm}`
+      ),
+    placeholderData: (prev) => prev,
+  });
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(''), 3200);
+  };
+
+  const center = data?.schoolCenter;
+  const schoolPx = useMemo(
+    () => (center ? projectPx(center.latitude, center.longitude) : { x: 0, y: 0 }),
+    [center]
+  );
+  const stageLeft = schoolPx.x - STAGE / 2;
+  const stageTop = schoolPx.y - STAGE / 2;
+  const pxPerKm = center ? 1 / kmPerPx(center.latitude) : 220;
+
+  const toStage = (lat: number, lng: number) => {
+    const p = projectPx(lat, lng);
+    return { x: p.x - stageLeft, y: p.y - stageTop };
+  };
+
+  const tiles = useMemo(() => {
+    if (!center) return [] as Array<{ key: string; x: number; y: number; left: number; top: number }>;
+    const list: Array<{ key: string; x: number; y: number; left: number; top: number }> = [];
+    const x0 = Math.floor(stageLeft / TILE);
+    const x1 = Math.floor((stageLeft + STAGE - 1) / TILE);
+    const y0 = Math.floor(stageTop / TILE);
+    const y1 = Math.floor((stageTop + STAGE - 1) / TILE);
+    for (let tx = x0; tx <= x1; tx += 1) {
+      for (let ty = y0; ty <= y1; ty += 1) {
+        list.push({ key: `${tx}-${ty}`, x: tx, y: ty, left: tx * TILE - stageLeft, top: ty * TILE - stageTop });
+      }
+    }
+    return list;
+  }, [center, stageLeft, stageTop]);
+
+  const students = data?.students || [];
+  const visibleStudents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return students.filter((s) => {
+      if (visitFilter !== 'ALL' && s.visit_status !== visitFilter) return false;
+      if (sdqFilter !== 'ALL' && s.sdq_risk_level !== sdqFilter) return false;
+      if (clusterFilter !== 'ALL' && s.cluster_id !== clusterFilter) return false;
+      if (q) {
+        const hay = `${s.full_name} ${s.student_code} ${s.grade_level} ${s.village_name} ${s.address_text}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [students, visitFilter, sdqFilter, clusterFilter, search]);
+
+  const selected = useMemo(
+    () => students.find((s) => s.student_id === selectedId) || null,
+    [students, selectedId]
+  );
+
+  const pinColor = (s: GisStudent) =>
+    colorBy === 'visit'
+      ? VISIT_META[s.visit_status].color
+      : colorBy === 'sdq'
+      ? SDQ_META[s.sdq_risk_level].color
+      : s.cluster_color;
+
+  // Reset cluster filter when clustering mode changes
+  useEffect(() => {
+    setClusterFilter('ALL');
+  }, [clusterMode, radiusKm, gradeFilter]);
+
+  // Non-passive wheel zoom
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      setZoom((z) => clamp(Number((z * (e.deltaY > 0 ? 0.92 : 1.08)).toFixed(3)), 0.6, 2.8));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [viewMode, isLoading]);
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('[data-map-ui]')) return;
+    const mode: 'pan' | 'rotate' = e.shiftKey || e.button === 2 || e.ctrlKey ? 'rotate' : 'pan';
+    dragRef.current = { px: e.clientX, py: e.clientY, mode, startPan: pan, startRot: rotate, startTilt: tilt };
+    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+    setHover(null);
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const dx = e.clientX - d.px;
+    const dy = e.clientY - d.py;
+    if (d.mode === 'pan') {
+      setPan({ x: d.startPan.x + dx, y: d.startPan.y + dy });
+    } else {
+      setRotate(clamp(Math.round(d.startRot + dx * 0.4), -180, 180));
+      setTilt(clamp(Math.round(d.startTilt - dy * 0.25), 0, 62));
+    }
+  };
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragRef.current = null;
+    try {
+      (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId);
+    } catch {
+      /* noop */
+    }
+  };
+
+  /** Pan camera so a given lat/lng sits at screen center (approx. inverse of rotate+scale+tilt) */
+  const focusOn = (lat: number, lng: number, nextZoom?: number) => {
+    const p = toStage(lat, lng);
+    const vx = p.x - STAGE / 2;
+    const vy = p.y - STAGE / 2;
+    const r = (rotate * Math.PI) / 180;
+    const z = nextZoom ?? zoom;
+    const rx = (vx * Math.cos(r) - vy * Math.sin(r)) * z;
+    const ry = (vx * Math.sin(r) + vy * Math.cos(r)) * z * Math.cos((tilt * Math.PI) / 180);
+    if (nextZoom) setZoom(nextZoom);
+    setPan({ x: -rx, y: -ry });
+  };
+
+  const resetView = (mode: '2d' | '25d') => {
+    if (mode === '2d') {
+      setTilt(0);
+      setRotate(0);
+      setZoom(0.85);
+      setPan({ x: 0, y: 0 });
+    } else {
+      setTilt(48);
+      setRotate(-12);
+      setZoom(0.95);
+      setPan({ x: 0, y: 30 });
+    }
+  };
+
+  const openStudent = (s: GisStudent) => {
+    setSelectedId(s.student_id);
+    setHover(null);
+  };
+
+  // ==========================================================================
+  // Rendering helpers
+  // ==========================================================================
+  if (isLoading && !data) {
+    return (
+      <div className="space-y-3">
+        <div className="h-24 rounded-2xl bg-slate-200/70 dark:bg-slate-800 animate-pulse" />
+        <div className="h-[560px] rounded-2xl bg-slate-200/70 dark:bg-slate-800 animate-pulse" />
+      </div>
+    );
+  }
+  if (isError || !data || !center) {
+    return (
+      <div className="rounded-2xl border border-rose-200 bg-rose-50 dark:bg-rose-950/40 p-5 text-sm font-bold text-rose-700 dark:text-rose-200">
+        ไม่สามารถโหลดข้อมูลแผนที่ GIS เยี่ยมบ้านได้ กรุณาลองใหม่อีกครั้ง
+      </div>
+    );
+  }
+
+  const sm = data.summary;
+  const schoolStage = toStage(center.latitude, center.longitude);
+  const gradeKeys = GRADE_ORDER.filter((g) => data.gradeCounts[g]);
+  const selectedStage = selected ? toStage(selected.latitude, selected.longitude) : null;
+  const billboard = `rotateZ(${-rotate}deg) rotateX(${-tilt}deg)`;
+  const googleLat = googleTarget?.lat ?? selected?.latitude ?? center.latitude;
+  const googleLng = googleTarget?.lng ?? selected?.longitude ?? center.longitude;
+  const googleZoom = googleTarget || selected ? 17 : 15;
+
+  const cw = containerRef.current?.clientWidth || 900;
+
+  return (
+    <div className="space-y-4">
+      {toast && (
+        <div className="fixed top-5 right-5 z-[80] rounded-2xl bg-emerald-600 text-white px-4 py-2.5 text-xs font-bold shadow-xl">
+          {toast}
+        </div>
+      )}
+
+      {/* ================= HEADER & KPI ================= */}
+      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-gradient-to-br from-emerald-50 via-white to-sky-50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 text-[11px] font-black">
+              GIS เยี่ยมบ้านนักเรียน · Google Maps · 2D / 2.5D
+            </span>
+            <h2 className="text-lg sm:text-xl font-black mt-1 text-slate-900 dark:text-white flex items-center gap-2">
+              <MapIcon className="w-5 h-5 text-emerald-600" /> แผนที่บ้านนักเรียน {center.school_name}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              ศูนย์กลาง: {center.address} ({center.latitude.toFixed(4)}, {center.longitude.toFixed(4)}) ·{' '}
+              {data.access.isSuperAdmin ? 'Super Admin เห็นทุกช่วงชั้น' : `แสดงเฉพาะชั้น ${data.access.allowedGrades.join(', ')}`}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <a
+              href={`https://www.google.com/maps?q=${center.latitude},${center.longitude}`}
+              target="_blank"
+              rel="noreferrer"
+              className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-slate-50"
+            >
+              <School className="w-3.5 h-3.5 text-indigo-600" /> โรงเรียนบน Google Maps
+            </a>
+            {data.access.isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => setCenterEditOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:bg-slate-50"
+              >
+                <Settings2 className="w-3.5 h-3.5" /> ตั้งค่าจุดศูนย์กลาง
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          {[
+            { label: 'นักเรียนบนแผนที่', value: `${sm.totalStudents} คน`, sub: `${sm.clusterCount} กลุ่มบ้านใกล้กัน`, color: 'from-indigo-500 to-violet-500' },
+            { label: 'เยี่ยมบ้านแล้ว', value: `${sm.visitedCount} คน`, sub: `${sm.visitedPct}% · ติดตาม ${sm.followUpCount}`, color: 'from-emerald-500 to-teal-500' },
+            { label: 'รอเยี่ยมบ้าน', value: `${sm.pendingCount} คน`, sub: 'วางแผนตามสายหมู่บ้าน', color: 'from-slate-500 to-slate-600' },
+            { label: 'SDQ เสี่ยง / มีปัญหา', value: `${sm.sdqRisk} / ${sm.sdqProblem}`, sub: `ปกติ ${sm.sdqNormal} คน`, color: 'from-amber-500 to-rose-500' },
+            { label: 'ระยะทางเฉลี่ย', value: `${sm.avgDistanceKm} กม.`, sub: `ไกลสุด ${sm.maxDistanceKm} กม.`, color: 'from-sky-500 to-cyan-500' },
+            { label: 'GPS ยืนยัน / รูปบ้าน', value: `${sm.verifiedGpsCount} / ${sm.withHousePhotoCount}`, sub: `มีรูปนักเรียน ${sm.withStudentPhotoCount}`, color: 'from-pink-500 to-fuchsia-500' },
+          ].map((k) => (
+            <div key={k.label} className={`rounded-xl p-2.5 text-white bg-gradient-to-br ${k.color} shadow-sm`}>
+              <div className="text-[10.5px] font-bold opacity-90">{k.label}</div>
+              <div className="text-base sm:text-lg font-black leading-tight">{k.value}</div>
+              <div className="text-[10px] opacity-90">{k.sub}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ================= FILTER BAR ================= */}
+      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 justify-between">
+          <div className="flex flex-wrap gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl font-bold">
+            {(
+              [
+                { k: 'gis', label: 'แผนที่ GIS 2D / 2.5D (หมุน-เอียงได้)', icon: Box },
+                { k: 'google', label: 'Google Maps ดาวเทียม/ถนนจริง', icon: MapIcon },
+                { k: 'clusters', label: 'จัดกลุ่มสายเยี่ยมบ้าน', icon: Route },
+              ] as const
+            ).map((v) => (
+              <button
+                key={v.k}
+                type="button"
+                onClick={() => setViewMode(v.k)}
+                className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
+                  viewMode === v.k ? 'bg-white dark:bg-slate-900 shadow-sm text-emerald-700 dark:text-emerald-300' : 'text-slate-500'
+                }`}
+              >
+                <v.icon className="w-3.5 h-3.5" /> {v.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="ค้นหาชื่อ รหัส หมู่บ้าน..."
+              className="w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-8 pr-2.5 py-1.5"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-black text-slate-500 mr-1">ชั้น:</span>
+          <button
+            type="button"
+            onClick={() => setGradeFilter('ALL')}
+            className={`px-2.5 py-1 rounded-full font-bold cursor-pointer border ${
+              gradeFilter === 'ALL' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+            }`}
+          >
+            ทั้งหมด ({data.access.totalInScope})
+          </button>
+          {gradeKeys.map((g) => (
+            <button
+              key={g}
+              type="button"
+              onClick={() => setGradeFilter(g)}
+              className={`px-2.5 py-1 rounded-full font-bold cursor-pointer border ${
+                gradeFilter === g ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              {formatGrade(g, '1')} ({data.gradeCounts[g]})
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="inline-flex items-center gap-1.5">
+            <span className="font-black text-slate-500">จัดกลุ่ม:</span>
+            <select
+              value={clusterMode}
+              onChange={(e) => setClusterMode(e.target.value as 'village' | 'proximity')}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
+            >
+              <option value="village">ตามหมู่บ้านในเขตบริการ</option>
+              <option value="proximity">ตามระยะบ้านใกล้กัน (รัศมี)</option>
+            </select>
+          </label>
+          {clusterMode === 'proximity' && (
+            <label className="inline-flex items-center gap-1.5">
+              <span className="font-bold text-slate-500">รัศมี {radiusKm.toFixed(2)} กม.</span>
+              <input
+                type="range"
+                min={0.2}
+                max={1.5}
+                step={0.05}
+                value={radiusKm}
+                onChange={(e) => setRadiusKm(Number(e.target.value))}
+                className="w-28 accent-emerald-600"
+              />
+            </label>
+          )}
+          <label className="inline-flex items-center gap-1.5">
+            <span className="font-black text-slate-500">สีหมุด:</span>
+            <select
+              value={colorBy}
+              onChange={(e) => setColorBy(e.target.value as 'cluster' | 'visit' | 'sdq')}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
+            >
+              <option value="cluster">ตามกลุ่มบ้าน/หมู่บ้าน</option>
+              <option value="visit">ตามสถานะเยี่ยมบ้าน</option>
+              <option value="sdq">ตามผลคัดกรอง SDQ</option>
+            </select>
+          </label>
+          <select
+            value={clusterFilter}
+            onChange={(e) => setClusterFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
+          >
+            <option value="ALL">ทุกกลุ่ม ({data.clusters.length})</option>
+            {data.clusters.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label} ({c.student_count})
+              </option>
+            ))}
+          </select>
+          <select
+            value={visitFilter}
+            onChange={(e) => setVisitFilter(e.target.value as 'ALL' | VisitStatus)}
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
+          >
+            <option value="ALL">ทุกสถานะเยี่ยม</option>
+            <option value="VISITED">เยี่ยมแล้ว</option>
+            <option value="FOLLOW_UP">ติดตามซ้ำ</option>
+            <option value="PENDING">รอเยี่ยม</option>
+          </select>
+          <select
+            value={sdqFilter}
+            onChange={(e) => setSdqFilter(e.target.value as 'ALL' | SdqRisk)}
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
+          >
+            <option value="ALL">ทุกผล SDQ</option>
+            <option value="NORMAL">ปกติ</option>
+            <option value="RISK">เสี่ยง</option>
+            <option value="PROBLEM">มีปัญหา</option>
+          </select>
+          <span className="text-slate-400 font-bold">แสดง {visibleStudents.length} / {students.length} คน</span>
+        </div>
+      </div>
+
+      {/* ================= MAIN VIEW ================= */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="xl:col-span-9 space-y-2">
+          {viewMode === 'gis' && (
+            <div
+              ref={containerRef}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerLeave={() => setHover(null)}
+              onContextMenu={(e) => e.preventDefault()}
+              className="relative h-[600px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 select-none touch-none"
+              style={{
+                perspective: '1500px',
+                perspectiveOrigin: '50% 30%',
+                background: 'radial-gradient(ellipse at 50% 0%, #bae6fd 0%, #e0f2fe 30%, #0f172a 140%)',
+                cursor: dragRef.current ? 'grabbing' : 'grab',
+              }}
+            >
+              {/* ---------- 3D STAGE ---------- */}
+              <div
+                className="absolute"
+                style={{
+                  width: STAGE,
+                  height: STAGE,
+                  left: '50%',
+                  top: '50%',
+                  marginLeft: -STAGE / 2,
+                  marginTop: -STAGE / 2,
+                  transformStyle: 'preserve-3d',
+                  transform: `translate(${pan.x}px, ${pan.y}px) rotateX(${tilt}deg) rotateZ(${rotate}deg) scale(${zoom})`,
+                  transition: dragRef.current ? 'none' : 'transform 0.35s ease-out',
+                }}
+              >
+                {/* Vector GIS base (always beneath tiles / fallback) */}
+                <svg width={STAGE} height={STAGE} className="absolute inset-0" style={{ background: '#ecfdf5' }}>
+                  <defs>
+                    <pattern id="gis-grid" width="64" height="64" patternUnits="userSpaceOnUse">
+                      <path d="M 64 0 L 0 0 0 64" fill="none" stroke="#a7f3d0" strokeWidth="1" />
+                    </pattern>
+                  </defs>
+                  <rect width={STAGE} height={STAGE} fill="url(#gis-grid)" />
+                </svg>
+
+                {basemap !== 'vector' &&
+                  tiles.map((t) => (
+                    <img
+                      key={`${basemap}-${t.key}`}
+                      src={BASEMAP_URL[basemap](t.x, t.y, MAP_Z)}
+                      alt=""
+                      draggable={false}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
+                      }}
+                      className="absolute pointer-events-none"
+                      style={{ left: t.left, top: t.top, width: TILE, height: TILE }}
+                    />
+                  ))}
+                {basemap === 'satellite' &&
+                  showLabels &&
+                  tiles.map((t) => (
+                    <img
+                      key={`lbl-${t.key}`}
+                      src={LABEL_OVERLAY_URL(t.x, t.y, MAP_Z)}
+                      alt=""
+                      draggable={false}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
+                      }}
+                      className="absolute pointer-events-none opacity-90"
+                      style={{ left: t.left, top: t.top, width: TILE, height: TILE }}
+                    />
+                  ))}
+
+                {/* Ground overlays: rings, halos, route line */}
+                <svg width={STAGE} height={STAGE} className="absolute inset-0 pointer-events-none">
+                  {showHalos &&
+                    data.clusters
+                      .filter((c) => clusterFilter === 'ALL' || c.id === clusterFilter)
+                      .map((c) => {
+                        const p = toStage(c.centroid_lat, c.centroid_lng);
+                        return (
+                          <circle
+                            key={c.id}
+                            cx={p.x}
+                            cy={p.y}
+                            r={(c.spread_km + 0.07) * pxPerKm}
+                            fill={c.color}
+                            fillOpacity={0.16}
+                            stroke={c.color}
+                            strokeWidth={2.5}
+                            strokeOpacity={0.85}
+                          />
+                        );
+                      })}
+                  {showRings &&
+                    data.distanceRingsKm.map((km) => (
+                      <g key={km}>
+                        <circle
+                          cx={schoolStage.x}
+                          cy={schoolStage.y}
+                          r={km * pxPerKm}
+                          fill="none"
+                          stroke="#ffffff"
+                          strokeWidth={2}
+                          strokeDasharray="10 7"
+                          strokeOpacity={0.95}
+                        />
+                        <circle
+                          cx={schoolStage.x}
+                          cy={schoolStage.y}
+                          r={km * pxPerKm}
+                          fill="none"
+                          stroke="#4f46e5"
+                          strokeWidth={1}
+                          strokeDasharray="10 7"
+                          strokeOpacity={0.7}
+                        />
+                        <rect
+                          x={schoolStage.x - 26}
+                          y={schoolStage.y - km * pxPerKm - 10}
+                          width={52}
+                          height={18}
+                          rx={9}
+                          fill="#4f46e5"
+                          fillOpacity={0.88}
+                        />
+                        <text
+                          x={schoolStage.x}
+                          y={schoolStage.y - km * pxPerKm + 3}
+                          textAnchor="middle"
+                          fontSize={11}
+                          fontWeight={800}
+                          fill="#fff"
+                        >
+                          {km} กม.
+                        </text>
+                      </g>
+                    ))}
+                  {selectedStage && (
+                    <line
+                      x1={schoolStage.x}
+                      y1={schoolStage.y}
+                      x2={selectedStage.x}
+                      y2={selectedStage.y}
+                      stroke="#f43f5e"
+                      strokeWidth={4}
+                      strokeDasharray="12 8"
+                      strokeLinecap="round"
+                    />
+                  )}
+                </svg>
+
+                {/* Village labels (billboards) */}
+                {data.serviceVillages.map((v) => {
+                  const p = toStage(v.center_lat, v.center_lng);
+                  return (
+                    <div
+                      key={v.moo_no}
+                      className="absolute pointer-events-none"
+                      style={{ left: p.x, top: p.y - 46, transformStyle: 'preserve-3d' }}
+                    >
+                      <div
+                        className="px-2.5 py-1 rounded-full text-[11px] font-black text-white whitespace-nowrap shadow-lg border border-white/70"
+                        style={{
+                          background: v.color,
+                          transform: `translate(-50%, -100%) ${billboard}`,
+                          transformOrigin: 'bottom center',
+                        }}
+                      >
+                        {v.short_label}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* School landmark (center) */}
+                <div className="absolute" style={{ left: schoolStage.x, top: schoolStage.y, transformStyle: 'preserve-3d' }}>
+                  <div
+                    className="flex flex-col items-center"
+                    style={{ transform: `translate(-50%, -100%) ${billboard}`, transformOrigin: 'bottom center' }}
+                  >
+                    <div className="px-2.5 py-1 rounded-xl bg-indigo-700 text-white text-[11px] font-black shadow-xl whitespace-nowrap border-2 border-white flex items-center gap-1">
+                      <School className="w-3.5 h-3.5" /> {center.school_name}
+                    </div>
+                    <div className="w-11 h-11 mt-1 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 border-[3px] border-white shadow-2xl flex items-center justify-center">
+                      <School className="w-5 h-5 text-white" />
+                    </div>
+                    <div className="w-0 h-0 border-l-[7px] border-r-[7px] border-t-[11px] border-l-transparent border-r-transparent border-t-violet-600" />
+                  </div>
+                </div>
+
+                {/* Student home pins (billboards) */}
+                {visibleStudents.map((s) => {
+                  const p = toStage(s.latitude, s.longitude);
+                  const col = pinColor(s);
+                  const isSel = s.student_id === selectedId;
+                  return (
+                    <div
+                      key={s.student_id}
+                      className="absolute"
+                      style={{ left: p.x, top: p.y, transformStyle: 'preserve-3d', zIndex: isSel ? 30 : 10 }}
+                    >
+                      <button
+                        type="button"
+                        data-map-ui="pin"
+                        onMouseEnter={(e) => {
+                          const cRect = containerRef.current?.getBoundingClientRect();
+                          const r = e.currentTarget.getBoundingClientRect();
+                          if (!cRect) return;
+                          setHover({ s, x: r.left + r.width / 2 - cRect.left, y: r.top - cRect.top });
+                        }}
+                        onMouseLeave={() => setHover(null)}
+                        onClick={() => openStudent(s)}
+                        className="flex flex-col items-center cursor-pointer group"
+                        style={{
+                          transform: `translate(-50%, -100%) ${billboard} scale(${isSel ? 1.25 : 1})`,
+                          transformOrigin: 'bottom center',
+                        }}
+                      >
+                        <div
+                          className="rounded-full p-[2.5px] shadow-lg group-hover:scale-125 transition-transform"
+                          style={{ background: col }}
+                        >
+                          <StudentAvatar s={s} size={30} ring="#ffffff" />
+                        </div>
+                        <div
+                          className="w-0 h-0 border-l-[5px] border-r-[5px] border-t-[8px] border-l-transparent border-r-transparent -mt-[1px]"
+                          style={{ borderTopColor: col }}
+                        />
+                        {isSel && (
+                          <span className="mt-0.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black whitespace-nowrap">
+                            {s.first_name}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* ---------- SCREEN-SPACE UI ---------- */}
+              {/* Hover Smart ID popup */}
+              {hover && (
+                <div
+                  className="absolute z-40 pointer-events-none"
+                  style={{
+                    left: clamp(hover.x, 156, cw - 156),
+                    top: hover.y < 330 ? hover.y + 52 : hover.y - 8,
+                    transform: hover.y < 330 ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
+                  }}
+                >
+                  <SmartIdMiniCard
+                    s={hover.s}
+                    schoolName={center.school_name}
+                    gradeLabel={formatGrade(hover.s.grade_level, hover.s.room_number)}
+                  />
+                </div>
+              )}
+
+              {/* Camera controls */}
+              <div
+                data-map-ui="controls"
+                className="absolute top-3 left-3 z-30 w-[230px] rounded-2xl bg-white/92 dark:bg-slate-900/92 backdrop-blur border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-2 text-[11px] cursor-default"
+              >
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => resetView('2d')}
+                    className={`py-1.5 rounded-lg font-black inline-flex items-center justify-center gap-1 cursor-pointer ${
+                      tilt === 0 ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
+                    }`}
+                  >
+                    <Square className="w-3.5 h-3.5" /> 2D ตรง
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => resetView('25d')}
+                    className={`py-1.5 rounded-lg font-black inline-flex items-center justify-center gap-1 cursor-pointer ${
+                      tilt > 0 ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
+                    }`}
+                  >
+                    <Box className="w-3.5 h-3.5" /> 2.5D กึ่ง 3 มิติ
+                  </button>
+                </div>
+                <label className="block">
+                  <div className="flex justify-between font-bold"><span>เอียงมุมมอง (Tilt)</span><span>{tilt}°</span></div>
+                  <input type="range" min={0} max={62} value={tilt} onChange={(e) => setTilt(Number(e.target.value))} className="w-full accent-emerald-600" />
+                </label>
+                <label className="block">
+                  <div className="flex justify-between font-bold"><span>หมุนแผนที่ (Rotate)</span><span>{rotate}°</span></div>
+                  <input type="range" min={-180} max={180} value={rotate} onChange={(e) => setRotate(Number(e.target.value))} className="w-full accent-indigo-600" />
+                </label>
+                <label className="block">
+                  <div className="flex justify-between font-bold"><span>ซูม</span><span>{zoom.toFixed(2)}×</span></div>
+                  <input type="range" min={0.6} max={2.8} step={0.05} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-full accent-sky-600" />
+                </label>
+                <div className="grid grid-cols-4 gap-1">
+                  <button type="button" title="หมุนซ้าย" onClick={() => setRotate((r) => clamp(r - 15, -180, 180))} className="py-1 rounded-lg bg-slate-100 dark:bg-slate-800 flex justify-center cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /></button>
+                  <button type="button" title="หมุนขวา" onClick={() => setRotate((r) => clamp(r + 15, -180, 180))} className="py-1 rounded-lg bg-slate-100 dark:bg-slate-800 flex justify-center cursor-pointer"><RotateCw className="w-3.5 h-3.5" /></button>
+                  <button type="button" title="ซูมเข้า" onClick={() => setZoom((z) => clamp(z * 1.15, 0.6, 2.8))} className="py-1 rounded-lg bg-slate-100 dark:bg-slate-800 flex justify-center cursor-pointer"><ZoomIn className="w-3.5 h-3.5" /></button>
+                  <button type="button" title="ซูมออก" onClick={() => setZoom((z) => clamp(z / 1.15, 0.6, 2.8))} className="py-1 rounded-lg bg-slate-100 dark:bg-slate-800 flex justify-center cursor-pointer"><ZoomOut className="w-3.5 h-3.5" /></button>
+                </div>
+                <div className="flex items-center gap-1 font-bold">
+                  <Layers className="w-3.5 h-3.5 text-slate-500" />
+                  <select
+                    value={basemap}
+                    onChange={(e) => setBasemap(e.target.value as Basemap)}
+                    className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1"
+                  >
+                    <option value="satellite">ภาพดาวเทียม (Esri World Imagery)</option>
+                    <option value="street">แผนที่ถนน (Esri Street)</option>
+                    <option value="vector">แผนที่เวกเตอร์ GIS</option>
+                  </select>
+                </div>
+                <div className="flex flex-wrap gap-x-2.5 gap-y-1 font-bold">
+                  <label className="inline-flex items-center gap-1"><input type="checkbox" checked={showRings} onChange={(e) => setShowRings(e.target.checked)} /> วงระยะทาง</label>
+                  <label className="inline-flex items-center gap-1"><input type="checkbox" checked={showHalos} onChange={(e) => setShowHalos(e.target.checked)} /> กลุ่มบ้าน</label>
+                  {basemap === 'satellite' && (
+                    <label className="inline-flex items-center gap-1"><input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} /> ถนน</label>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => focusOn(center.latitude, center.longitude)}
+                  className="w-full py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-200 font-black inline-flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Crosshair className="w-3.5 h-3.5" /> กลับจุดศูนย์กลางโรงเรียน
+                </button>
+              </div>
+
+              {/* Compass */}
+              <button
+                type="button"
+                data-map-ui="compass"
+                title="หันทิศเหนือขึ้น"
+                onClick={() => setRotate(0)}
+                className="absolute top-3 right-3 z-30 w-14 h-14 rounded-full bg-white/92 dark:bg-slate-900/92 shadow-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center cursor-pointer"
+              >
+                <div style={{ transform: `rotate(${rotate}deg)`, transition: 'transform .3s' }} className="flex flex-col items-center">
+                  <span className="text-[10px] font-black text-rose-600 leading-none">N</span>
+                  <Compass className="w-6 h-6 text-slate-700 dark:text-slate-200" />
+                </div>
+              </button>
+
+              {/* Legend */}
+              <div
+                data-map-ui="legend"
+                className="absolute bottom-3 left-3 z-30 rounded-xl bg-white/92 dark:bg-slate-900/92 backdrop-blur border border-slate-200 dark:border-slate-700 shadow-lg px-2.5 py-2 text-[10.5px] font-bold space-y-1 max-w-[60%] cursor-default"
+              >
+                <div className="flex flex-wrap gap-x-2.5 gap-y-1">
+                  {colorBy === 'cluster' &&
+                    data.clusters.map((c) => (
+                      <span key={c.id} className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ background: c.color }} />
+                        {c.label} ({c.student_count})
+                      </span>
+                    ))}
+                  {colorBy === 'visit' &&
+                    (Object.keys(VISIT_META) as VisitStatus[]).map((k) => (
+                      <span key={k} className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ background: VISIT_META[k].color }} />
+                        {VISIT_META[k].label}
+                      </span>
+                    ))}
+                  {colorBy === 'sdq' &&
+                    (Object.keys(SDQ_META) as SdqRisk[]).map((k) => (
+                      <span key={k} className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ background: SDQ_META[k].color }} />
+                        {SDQ_META[k].label}
+                      </span>
+                    ))}
+                </div>
+                <div className="text-slate-400 font-semibold">
+                  ลาก = เลื่อนแผนที่ · Shift/คลิกขวา + ลาก = หมุน/เอียง · ล้อเมาส์ = ซูม · ชี้หมุด = บัตรนักเรียน
+                </div>
+              </div>
+
+              <div className="absolute bottom-3 right-3 z-30 text-[9.5px] text-white/90 font-semibold bg-black/35 rounded px-1.5 py-0.5 pointer-events-none">
+                Tiles © Esri, Maxar, Earthstar Geographics · พิกัด WGS84 (เดียวกับ Google Maps)
+              </div>
+            </div>
+          )}
+
+          {viewMode === 'google' && (
+            <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 dark:border-slate-800 text-xs">
+                <div className="font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-rose-600" />
+                  {googleTarget?.label || (selected ? `บ้าน ${selected.full_name}` : center.school_name)}
+                  <span className="font-mono font-semibold text-slate-400">
+                    ({googleLat.toFixed(5)}, {googleLng.toFixed(5)})
+                  </span>
+                </div>
+                <div className="flex gap-1.5">
+                  <div className="flex bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5 font-bold">
+                    <button type="button" onClick={() => setGoogleLayer('k')} className={`px-2.5 py-1 rounded-md cursor-pointer ${googleLayer === 'k' ? 'bg-white dark:bg-slate-900 shadow-sm' : ''}`}>ดาวเทียม</button>
+                    <button type="button" onClick={() => setGoogleLayer('m')} className={`px-2.5 py-1 rounded-md cursor-pointer ${googleLayer === 'm' ? 'bg-white dark:bg-slate-900 shadow-sm' : ''}`}>ถนน</button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setGoogleTarget({ lat: center.latitude, lng: center.longitude, label: center.school_name })}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-200 font-bold cursor-pointer"
+                  >
+                    โรงเรียน
+                  </button>
+                  <a
+                    href={`https://www.google.com/maps?q=${googleLat},${googleLng}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> เปิดใน Google Maps
+                  </a>
+                </div>
+              </div>
+              <iframe
+                key={`${googleLat}-${googleLng}-${googleLayer}`}
+                title="Google Maps บ้านนักเรียน"
+                src={`https://maps.google.com/maps?q=${googleLat},${googleLng}&t=${googleLayer}&z=${googleZoom}&hl=th&output=embed`}
+                className="w-full h-[540px] border-0"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+              <div className="px-3 py-2 text-[11px] text-slate-500 border-t border-slate-100 dark:border-slate-800">
+                เลือกนักเรียนจากรายชื่อด้านขวาเพื่อดูตำแหน่งบ้านบนภาพดาวเทียม Google Maps จริง หรือกด “เส้นทางสายเยี่ยม” ในแต่ละกลุ่มเพื่อเปิดเส้นทางหลายจุดบน Google Maps
+              </div>
+            </div>
+          )}
+
+          {viewMode === 'clusters' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {data.clusters.map((c) => {
+                const members = students.filter((s) => s.cluster_id === c.id);
+                return (
+                  <div key={c.id} className="rounded-2xl border bg-white dark:bg-slate-900 p-3.5 space-y-2.5 text-xs" style={{ borderColor: c.color }}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-black text-sm flex items-center gap-1.5">
+                          <span className="w-3 h-3 rounded-full" style={{ background: c.color }} /> {c.label}
+                        </div>
+                        <div className="text-slate-500">{c.subtitle}</div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full text-white font-black" style={{ background: c.color }}>
+                        {c.student_count} คน
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5 text-center">
+                      <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 p-1.5"><div className="font-black text-emerald-700 dark:text-emerald-300">{c.visited_count}</div><div className="text-[10px] text-slate-500">เยี่ยมแล้ว</div></div>
+                      <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-1.5"><div className="font-black">{c.pending_count}</div><div className="text-[10px] text-slate-500">รอเยี่ยม</div></div>
+                      <div className="rounded-lg bg-amber-50 dark:bg-amber-950/50 p-1.5"><div className="font-black text-amber-700 dark:text-amber-300">{c.sdq_risk + c.sdq_problem}</div><div className="text-[10px] text-slate-500">SDQ เฝ้าระวัง</div></div>
+                      <div className="rounded-lg bg-sky-50 dark:bg-sky-950/50 p-1.5"><div className="font-black text-sky-700 dark:text-sky-300">{c.avg_distance_km}</div><div className="text-[10px] text-slate-500">กม. เฉลี่ย</div></div>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {Object.entries(c.grade_breakdown)
+                        .sort((a, b) => GRADE_ORDER.indexOf(a[0]) - GRADE_ORDER.indexOf(b[0]))
+                        .map(([g, n]) => (
+                          <span key={g} className="px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-950 text-violet-700 dark:text-violet-200 font-bold">
+                            {formatGrade(g, '1')} × {n}
+                          </span>
+                        ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {members.map((m) => (
+                        <button
+                          key={m.student_id}
+                          type="button"
+                          onClick={() => openStudent(m)}
+                          title={`${m.full_name} · ${m.distance_km} กม.`}
+                          className="cursor-pointer hover:scale-110 transition-transform"
+                        >
+                          <StudentAvatar s={m} size={30} ring={VISIT_META[m.visit_status].color} />
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <a
+                        href={c.google_maps_route_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1"
+                      >
+                        <Route className="w-3.5 h-3.5" /> เส้นทางสายเยี่ยม (Google Maps)
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClusterFilter(c.id);
+                          setViewMode('gis');
+                          window.setTimeout(() => focusOn(c.centroid_lat, c.centroid_lng, 1.4), 30);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> ดูบนแผนที่ 2.5D
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* ================= SIDEBAR: STUDENTS BY DISTANCE ================= */}
+        <div className="xl:col-span-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 text-xs flex flex-col max-h-[660px]">
+          <div className="font-black text-sm flex items-center gap-1.5 mb-2">
+            <Users className="w-4 h-4 text-indigo-600" /> รายชื่อเรียงตามระยะทาง
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 -mx-1">
+            {[...visibleStudents]
+              .sort((a, b) => a.distance_km - b.distance_km)
+              .map((s) => (
+                <button
+                  key={s.student_id}
+                  type="button"
+                  onClick={() => {
+                    openStudent(s);
+                    if (viewMode === 'google') setGoogleTarget({ lat: s.latitude, lng: s.longitude, label: `บ้าน ${s.full_name}` });
+                    if (viewMode === 'gis') focusOn(s.latitude, s.longitude);
+                  }}
+                  className={`w-full text-left px-1.5 py-1.5 flex items-center gap-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg ${
+                    s.student_id === selectedId ? 'bg-rose-50 dark:bg-rose-950/40' : ''
+                  }`}
+                >
+                  <StudentAvatar s={s} size={28} ring={pinColor(s)} />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold truncate">{s.full_name}</div>
+                    <div className="text-[10.5px] text-slate-500 truncate">
+                      {formatGrade(s.grade_level, s.room_number)} · {s.cluster_label}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-black text-indigo-700 dark:text-indigo-300">{s.distance_km.toFixed(2)}</div>
+                    <div className="text-[9.5px] text-slate-400">กม.</div>
+                  </div>
+                </button>
+              ))}
+            {visibleStudents.length === 0 && (
+              <div className="p-4 text-center text-slate-400">ไม่พบนักเรียนตามตัวกรอง</div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {selected && (
+        <StudentHomeVisitDrawer
+          key={selected.student_id}
+          s={selected}
+          center={center}
+          villages={data.serviceVillages}
+          gradeLabel={formatGrade(selected.grade_level, selected.room_number)}
+          onClose={() => setSelectedId(null)}
+          onNavigate={onNavigate}
+          onSaved={(msg) => {
+            showToast(msg);
+            void qc.invalidateQueries({ queryKey: ['home-visits-gis'] });
+          }}
+          onShowGoogle={() => {
+            setGoogleTarget({ lat: selected.latitude, lng: selected.longitude, label: `บ้าน ${selected.full_name}` });
+            setViewMode('google');
+          }}
+        />
+      )}
+
+      {centerEditOpen && (
+        <SchoolCenterEditModal
+          center={center}
+          onClose={() => setCenterEditOpen(false)}
+          onSaved={() => {
+            setCenterEditOpen(false);
+            showToast('บันทึกจุดศูนย์กลางโรงเรียนเรียบร้อย');
+            void qc.invalidateQueries({ queryKey: ['home-visits-gis'] });
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+// ============================================================================
+// Student Detail / Home Visit Drawer
+// ============================================================================
+const StudentHomeVisitDrawer: React.FC<{
+  s: GisStudent;
+  center: SchoolCenter;
+  villages: ServiceVillage[];
+  gradeLabel: string;
+  onClose: () => void;
+  onSaved: (msg: string) => void;
+  onNavigate?: (path: string) => void;
+  onShowGoogle: () => void;
+}> = ({ s, center, villages, gradeLabel, onClose, onSaved, onNavigate, onShowGoogle }) => {
+  const [lat, setLat] = useState(String(s.latitude));
+  const [lng, setLng] = useState(String(s.longitude));
+  const [mapsUrl, setMapsUrl] = useState('');
+  const [mooNo, setMooNo] = useState(s.moo_no);
+  const [address, setAddress] = useState(s.address_text);
+  const [phone, setPhone] = useState(s.phone);
+  const [guardian, setGuardian] = useState(s.guardian_name);
+  const [visitStatus, setVisitStatus] = useState<VisitStatus>(s.visit_status);
+  const [visitDate, setVisitDate] = useState(s.visit_date || new Date().toISOString().slice(0, 10));
+  const [visitor, setVisitor] = useState(s.visitor_name);
+  const [sdqRisk, setSdqRisk] = useState<SdqRisk>(s.sdq_risk_level);
+  const [sdqScore, setSdqScore] = useState(String(s.sdq_score || ''));
+  const [qUrl, setQUrl] = useState(s.questionnaire_url);
+  const [qDone, setQDone] = useState(s.questionnaire_completed);
+  const [livingWith, setLivingWith] = useState(s.living_with);
+  const [housing, setHousing] = useState(s.housing_type);
+  const [travel, setTravel] = useState(s.travel_mode);
+  const [income, setIncome] = useState(s.household_income_band);
+  const [internet, setInternet] = useState(s.internet_access);
+  const [support, setSupport] = useState(s.support_needs);
+  const [summary, setSummary] = useState(s.summary_note);
+  const [housePhoto, setHousePhoto] = useState<string | undefined>(undefined);
+  const [studentPhoto, setStudentPhoto] = useState<string | undefined>(undefined);
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const latN = Number(lat);
+  const lngN = Number(lng);
+  const coordValid = Number.isFinite(latN) && Number.isFinite(lngN) && Math.abs(latN) <= 90 && Math.abs(lngN) <= 180;
+  const coordChanged = coordValid && (Math.abs(latN - s.latitude) > 1e-7 || Math.abs(lngN - s.longitude) > 1e-7);
+
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      apiRequest(`/home-visits-gis/student/${encodeURIComponent(s.student_id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...(coordChanged ? { latitude: latN, longitude: lngN, coordinate_source: 'VERIFIED_GPS' } : {}),
+          ...(mapsUrl.trim() ? { google_maps_url: mapsUrl.trim() } : {}),
+          moo_no: mooNo,
+          address_text: address,
+          phone,
+          guardian_name: guardian,
+          visit_status: visitStatus,
+          visit_date: visitDate,
+          visitor_name: visitor,
+          sdq_risk_level: sdqRisk,
+          ...(sdqScore.trim() && Number.isFinite(Number(sdqScore)) ? { sdq_score: clamp(Number(sdqScore), 0, 40) } : {}),
+          questionnaire_url: qUrl,
+          questionnaire_completed: qDone,
+          living_with: livingWith,
+          housing_type: housing,
+          travel_mode: travel,
+          household_income_band: income,
+          internet_access: internet,
+          support_needs: support,
+          summary_note: summary,
+          ...(housePhoto !== undefined ? { house_photo_url: housePhoto } : {}),
+          ...(studentPhoto !== undefined ? { student_photo_url: studentPhoto } : {}),
+        }),
+      }),
+    onSuccess: () => onSaved(`บันทึกข้อมูลเยี่ยมบ้าน/พิกัดของ ${s.full_name} เรียบร้อย`),
+    onError: (e: unknown) => setErr(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'),
+  });
+
+  const pullDeviceGps = () => {
+    if (!navigator.geolocation) {
+      setErr('อุปกรณ์นี้ไม่รองรับการดึงพิกัด GPS');
+      return;
+    }
+    setGpsBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLat(pos.coords.latitude.toFixed(6));
+        setLng(pos.coords.longitude.toFixed(6));
+        setGpsBusy(false);
+      },
+      () => {
+        setErr('ไม่สามารถดึงพิกัดได้ กรุณาอนุญาตการเข้าถึงตำแหน่ง');
+        setGpsBusy(false);
+      },
+      { enableHighAccuracy: true, timeout: 12000 }
+    );
+  };
+
+  const handleUrlPaste = (v: string) => {
+    setMapsUrl(v);
+    const p = parseLatLngInput(v);
+    if (p) {
+      setLat(p.lat.toFixed(6));
+      setLng(p.lng.toFixed(6));
+    }
+  };
+
+  const go = (path: string) => {
+    if (onNavigate) onNavigate(path);
+    else window.location.href = path;
+  };
+
+  const inputCls = 'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5';
+  const housePreview = housePhoto !== undefined ? housePhoto : s.house_photo_url;
+  const studentPreview = studentPhoto !== undefined ? studentPhoto : s.photo_url;
+
+  return (
+    <div className="fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-sm flex justify-end" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[520px] h-full bg-white dark:bg-slate-900 shadow-2xl flex flex-col text-xs"
+      >
+        {/* Header */}
+        <div
+          className="shrink-0 p-4 text-white"
+          style={{ background: `linear-gradient(120deg, ${s.cluster_color}, #1e1b4b)` }}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex gap-3 items-center min-w-0">
+              {studentPreview ? (
+                <img src={studentPreview} alt="" className="w-16 h-20 rounded-xl object-cover border-2 border-white/80" />
+              ) : (
+                <StudentAvatar s={s} size={60} ring="#ffffff" />
+              )}
+              <div className="min-w-0">
+                <div className="text-[10.5px] font-bold opacity-90">บัตรนักเรียน · {s.student_code}</div>
+                <div className="text-base font-black leading-tight">{s.full_name}</div>
+                <div className="opacity-90">
+                  ชั้น {gradeLabel} · เลขที่ {s.student_number} · {s.cluster_label}
+                </div>
+                <div className="opacity-90">
+                  ห่างโรงเรียน {s.distance_km.toFixed(2)} กม. (ทิศ{s.direction_th})
+                </div>
+              </div>
+            </div>
+            <button type="button" onClick={onClose} className="p-1.5 rounded-full bg-white/20 hover:bg-white/30 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Quick links */}
+        <div className="shrink-0 grid grid-cols-3 gap-1.5 p-3 border-b border-slate-100 dark:border-slate-800">
+          <a href={s.google_maps_nav_url} target="_blank" rel="noreferrer" className="py-2 rounded-xl bg-emerald-600 text-white font-bold flex flex-col items-center gap-0.5">
+            <Navigation className="w-4 h-4" /> นำทางไปบ้าน
+          </a>
+          <a href={s.google_street_view_url} target="_blank" rel="noreferrer" className="py-2 rounded-xl bg-sky-600 text-white font-bold flex flex-col items-center gap-0.5">
+            <Eye className="w-4 h-4" /> Street View
+          </a>
+          <button type="button" onClick={onShowGoogle} className="py-2 rounded-xl bg-indigo-600 text-white font-bold flex flex-col items-center gap-0.5 cursor-pointer">
+            <MapIcon className="w-4 h-4" /> ดูดาวเทียม
+          </button>
+          {s.questionnaire_url ? (
+            <a href={s.questionnaire_url} target="_blank" rel="noreferrer" className="py-2 rounded-xl bg-violet-600 text-white font-bold flex flex-col items-center gap-0.5">
+              <ClipboardList className="w-4 h-4" /> แบบสอบถาม
+            </a>
+          ) : (
+            <span className="py-2 rounded-xl bg-violet-50 dark:bg-violet-950 text-violet-500 font-bold flex flex-col items-center gap-0.5 text-center" title="วางลิงก์แบบสอบถามด้านล่าง">
+              <ClipboardList className="w-4 h-4" /> ยังไม่มีแบบสอบถาม
+            </span>
+          )}
+          <button type="button" onClick={() => go('/classroom/student-id-cards')} className="py-2 rounded-xl bg-amber-500 text-slate-950 font-bold flex flex-col items-center gap-0.5 cursor-pointer">
+            <CreditCard className="w-4 h-4" /> บัตรนักเรียน
+          </button>
+          <button type="button" onClick={() => go('/classroom/savings')} className="py-2 rounded-xl bg-pink-600 text-white font-bold flex flex-col items-center gap-0.5 cursor-pointer">
+            <PiggyBank className="w-4 h-4" /> ข้อมูลการออม
+          </button>
+        </div>
+
+        {/* Scrollable form */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+          {err && <div className="rounded-lg bg-rose-50 text-rose-700 px-3 py-2 font-bold">{err}</div>}
+
+          <section className="space-y-2">
+            <h4 className="font-black text-sm flex items-center gap-1.5"><MapPin className="w-4 h-4 text-rose-600" /> พิกัดบ้านนักเรียน</h4>
+            <div className="text-[10.5px] text-slate-500">
+              สถานะพิกัด: <b>{COORD_META[s.coordinate_source]}</b> — แนะนำให้ปักหมุดจริงหน้าบ้านขณะออกเยี่ยม
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-0.5"><span className="font-bold">Latitude</span><input value={lat} onChange={(e) => setLat(e.target.value)} className={`${inputCls} font-mono`} /></label>
+              <label className="space-y-0.5"><span className="font-bold">Longitude</span><input value={lng} onChange={(e) => setLng(e.target.value)} className={`${inputCls} font-mono`} /></label>
+            </div>
+            <input
+              value={mapsUrl}
+              onChange={(e) => handleUrlPaste(e.target.value)}
+              placeholder="หรือวางลิงก์ Google Maps / พิกัด เช่น 18.8214, 100.8352"
+              className={inputCls}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={pullDeviceGps} disabled={gpsBusy} className="px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-200 font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50">
+                <LocateFixed className="w-3.5 h-3.5" /> {gpsBusy ? 'กำลังดึง GPS...' : 'ดึง GPS ปัจจุบัน (ยืนหน้าบ้าน)'}
+              </button>
+              {coordValid && (
+                <a href={`https://www.google.com/maps?q=${latN},${lngN}`} target="_blank" rel="noreferrer" className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold inline-flex items-center gap-1">
+                  <ExternalLink className="w-3.5 h-3.5" /> ตรวจบน Google Maps
+                </a>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-0.5">
+                <span className="font-bold">หมู่บ้าน (เขตบริการ)</span>
+                <select value={mooNo} onChange={(e) => setMooNo(e.target.value)} className={inputCls}>
+                  {villages.map((v) => (
+                    <option key={v.moo_no} value={v.moo_no}>{v.short_label}</option>
+                  ))}
+                  {!villages.some((v) => v.moo_no === mooNo) && <option value={mooNo}>หมู่ {mooNo}</option>}
+                </select>
+              </label>
+              <label className="space-y-0.5"><span className="font-bold">เบอร์โทรผู้ปกครอง</span><input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} /></label>
+            </div>
+            <label className="block space-y-0.5"><span className="font-bold">ที่อยู่</span><input value={address} onChange={(e) => setAddress(e.target.value)} className={inputCls} /></label>
+            <label className="block space-y-0.5"><span className="font-bold">ชื่อผู้ปกครอง</span><input value={guardian} onChange={(e) => setGuardian(e.target.value)} className={inputCls} /></label>
+          </section>
+
+          <section className="space-y-2">
+            <h4 className="font-black text-sm flex items-center gap-1.5"><Camera className="w-4 h-4 text-sky-600" /> รูปภาพ (ไม่บังคับ)</h4>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-2 flex flex-col items-center gap-1 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+                {housePreview ? <img src={housePreview} alt="" className="w-full h-24 object-cover rounded-lg" /> : <Home className="w-8 h-8 text-slate-400 my-6" />}
+                <span className="font-bold">อัปโหลดรูปบ้าน</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (f) setHousePhoto(await resizeImageFileToDataUrl(f, 960, 720, 0.82));
+                  }}
+                />
+              </label>
+              <label className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-2 flex flex-col items-center gap-1 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+                {studentPreview ? <img src={studentPreview} alt="" className="h-24 object-cover rounded-lg" /> : <Users className="w-8 h-8 text-slate-400 my-6" />}
+                <span className="font-bold">รูปนักเรียน (บัตร)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (f) setStudentPhoto(await resizeImageFileToDataUrl(f, 320, 400, 0.85));
+                  }}
+                />
+              </label>
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <h4 className="font-black text-sm flex items-center gap-1.5"><Home className="w-4 h-4 text-emerald-600" /> บันทึกการเยี่ยมบ้าน</h4>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(Object.keys(VISIT_META) as VisitStatus[]).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setVisitStatus(k)}
+                  className={`py-1.5 rounded-lg font-black border-2 cursor-pointer ${visitStatus === k ? 'text-white' : 'bg-white dark:bg-slate-900'}`}
+                  style={{ borderColor: VISIT_META[k].color, background: visitStatus === k ? VISIT_META[k].color : undefined }}
+                >
+                  {VISIT_META[k].label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-0.5"><span className="font-bold">วันที่เยี่ยม</span><input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} className={inputCls} /></label>
+              <label className="space-y-0.5"><span className="font-bold">ผู้เยี่ยม</span><input value={visitor} onChange={(e) => setVisitor(e.target.value)} placeholder="ครูประจำชั้น" className={inputCls} /></label>
+              <label className="space-y-0.5"><span className="font-bold">อาศัยอยู่กับ</span><input value={livingWith} onChange={(e) => setLivingWith(e.target.value)} className={inputCls} /></label>
+              <label className="space-y-0.5"><span className="font-bold">ลักษณะบ้าน</span><input value={housing} onChange={(e) => setHousing(e.target.value)} className={inputCls} /></label>
+              <label className="space-y-0.5"><span className="font-bold">การเดินทางมาเรียน</span><input value={travel} onChange={(e) => setTravel(e.target.value)} className={inputCls} /></label>
+              <label className="space-y-0.5"><span className="font-bold">รายได้ครัวเรือน</span><input value={income} onChange={(e) => setIncome(e.target.value)} className={inputCls} /></label>
+            </div>
+            <label className="block space-y-0.5"><span className="font-bold">อินเทอร์เน็ต/อุปกรณ์การเรียน</span><input value={internet} onChange={(e) => setInternet(e.target.value)} className={inputCls} /></label>
+            <label className="block space-y-0.5"><span className="font-bold">ความต้องการช่วยเหลือ</span><input value={support} onChange={(e) => setSupport(e.target.value)} className={inputCls} /></label>
+            <label className="block space-y-0.5"><span className="font-bold">สรุปผลการเยี่ยมบ้าน</span><textarea rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} className={inputCls} /></label>
+          </section>
+
+          <section className="space-y-2">
+            <h4 className="font-black text-sm flex items-center gap-1.5"><ClipboardList className="w-4 h-4 text-violet-600" /> คัดกรอง SDQ &amp; แบบสอบถามนักเรียน</h4>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(Object.keys(SDQ_META) as SdqRisk[]).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setSdqRisk(k)}
+                  className={`py-1.5 rounded-lg font-black border-2 cursor-pointer ${sdqRisk === k ? 'text-white' : 'bg-white dark:bg-slate-900'}`}
+                  style={{ borderColor: SDQ_META[k].color, background: sdqRisk === k ? SDQ_META[k].color : undefined }}
+                >
+                  {SDQ_META[k].label}
+                </button>
+              ))}
+            </div>
+            <label className="block space-y-0.5"><span className="font-bold">คะแนน SDQ รวม (0–40)</span><input type="number" min={0} max={40} value={sdqScore} onChange={(e) => setSdqScore(e.target.value)} className={inputCls} /></label>
+            <label className="block space-y-0.5">
+              <span className="font-bold">ลิงก์แบบสอบถามนักเรียน (เช่น Google Forms)</span>
+              <input value={qUrl} onChange={(e) => setQUrl(e.target.value)} placeholder="https://forms.gle/..." className={inputCls} />
+            </label>
+            <label className="inline-flex items-center gap-1.5 font-bold">
+              <input type="checkbox" checked={qDone} onChange={(e) => setQDone(e.target.checked)} /> นักเรียน/ผู้ปกครองตอบแบบสอบถามแล้ว
+            </label>
+          </section>
+
+          <div className="text-[10.5px] text-slate-400">
+            จุดศูนย์กลาง: {center.school_name} · ข้อมูลส่วนบุคคลใช้เพื่อการดูแลช่วยเหลือนักเรียนตาม PDPA เท่านั้น
+          </div>
+        </div>
+
+        {/* Sticky footer */}
+        <div className="shrink-0 flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold cursor-pointer">
+            ปิด
+          </button>
+          <button
+            type="button"
+            disabled={saveMutation.isPending || (!coordValid && !mapsUrl.trim())}
+            onClick={() => {
+              setErr('');
+              saveMutation.mutate();
+            }}
+            className="px-5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Save className="w-3.5 h-3.5" /> {saveMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกข้อมูลเยี่ยมบ้าน'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// Super Admin: School Center Settings
+// ============================================================================
+const SchoolCenterEditModal: React.FC<{
+  center: SchoolCenter;
+  onClose: () => void;
+  onSaved: () => void;
+}> = ({ center, onClose, onSaved }) => {
+  const [name, setName] = useState(center.school_name);
+  const [address, setAddress] = useState(center.address);
+  const [lat, setLat] = useState(String(center.latitude));
+  const [lng, setLng] = useState(String(center.longitude));
+  const [radius, setRadius] = useState(String(center.default_cluster_radius_km));
+  const [err, setErr] = useState('');
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      apiRequest('/home-visits-gis/school-center', {
+        method: 'PUT',
+        body: JSON.stringify({
+          school_name: name,
+          address,
+          latitude: Number(lat),
+          longitude: Number(lng),
+          default_cluster_radius_km: Number(radius) || 0.65,
+        }),
+      }),
+    onSuccess: onSaved,
+    onError: (e: unknown) => setErr(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'),
+  });
+
+  const inputCls = 'w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5';
+
+  return (
+    <div className="fixed inset-0 z-[75] bg-slate-950/55 flex items-center justify-center p-4" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md max-h-[88vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 shadow-2xl text-xs overflow-hidden">
+        <div className="shrink-0 px-4 py-3 border-b border-slate-100 dark:border-slate-800 font-black text-sm flex justify-between items-center">
+          ตั้งค่าจุดศูนย์กลางโรงเรียน (GIS)
+          <button type="button" onClick={onClose} className="p-1 rounded-full hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5">
+          {err && <div className="rounded-lg bg-rose-50 text-rose-700 px-3 py-2 font-bold">{err}</div>}
+          <label className="block space-y-0.5"><span className="font-bold">ชื่อโรงเรียน</span><input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} /></label>
+          <label className="block space-y-0.5"><span className="font-bold">ที่อยู่</span><input value={address} onChange={(e) => setAddress(e.target.value)} className={inputCls} /></label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-0.5"><span className="font-bold">Latitude</span><input value={lat} onChange={(e) => setLat(e.target.value)} className={`${inputCls} font-mono`} /></label>
+            <label className="space-y-0.5"><span className="font-bold">Longitude</span><input value={lng} onChange={(e) => setLng(e.target.value)} className={`${inputCls} font-mono`} /></label>
+          </div>
+          <input
+            placeholder="วางลิงก์ Google Maps ของโรงเรียนเพื่อดึงพิกัดอัตโนมัติ"
+            onChange={(e) => {
+              const p = parseLatLngInput(e.target.value);
+              if (p) {
+                setLat(p.lat.toFixed(6));
+                setLng(p.lng.toFixed(6));
+              }
+            }}
+            className={inputCls}
+          />
+          <label className="block space-y-0.5"><span className="font-bold">รัศมีจัดกลุ่มเริ่มต้น (กม.)</span><input value={radius} onChange={(e) => setRadius(e.target.value)} className={inputCls} /></label>
+        </div>
+        <div className="shrink-0 flex justify-end gap-2 px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold cursor-pointer">ยกเลิก</button>
+          <button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate()} className="px-5 py-2 rounded-full bg-indigo-600 text-white font-black cursor-pointer disabled:opacity-50">
+            {mutation.isPending ? 'กำลังบันทึก...' : 'บันทึก'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

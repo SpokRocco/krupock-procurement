@@ -365,7 +365,7 @@ export function ensureTimetableRosterDefaults(db: PlatformDatabase): void {
     }
   }
   if (!Array.isArray(db.teacherTimetableSlots)) {
-    db.teacherTimetableSlots = createDefaultTimetableSlots();
+    db.teacherTimetableSlots = db.demoDataPurgedAt ? [] : createDefaultTimetableSlots();
   }
   if (!db.academicSchoolConfig) {
     const dirName = db.siteSettings?.director_name_th || db.settings?.directorName || '';

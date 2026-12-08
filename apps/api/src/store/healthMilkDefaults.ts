@@ -170,9 +170,15 @@ export function ensureHealthMilkDefaults(db: PlatformDatabase): boolean {
 
   const activeStudents = (db.schoolMasterStudents || []).filter((s) => s.status === 'ACTIVE');
 
-  // 2. Seed realistic Monthly Growth Records (starting Nov 2569: 2569-11 & 2569-12) for any student missing them
+  // 2. Seed realistic Monthly Growth Records only when demo data has not been purged
   if (!Array.isArray(db.monthlyGrowthRecords)) {
     db.monthlyGrowthRecords = [];
+  }
+  if (!Array.isArray(db.dailyMilkLogs)) {
+    db.dailyMilkLogs = [];
+  }
+  if (db.demoDataPurgedAt) {
+    return changed;
   }
   const existingGrowthKeys = new Set(
     db.monthlyGrowthRecords.map((r) => `${r.month_key}__${r.student_id}`)

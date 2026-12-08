@@ -227,9 +227,9 @@ export const Pp5PrintSpoolModal: React.FC<Pp5PrintSpoolModalProps> = ({
     try {
       await downloadAuthenticatedAcademicFile(
         `/academic-docs/${documentId}/export/word?mode=${mode}`,
-        `${fileBaseName || documentTitle}.doc`
+        `${fileBaseName || documentTitle}.docx`
       );
-      notify('ดาวน์โหลดไฟล์ Word / Google Docs (.doc) เรียบร้อยแล้ว');
+      notify('ดาวน์โหลดไฟล์ Word Office 365 / Google Docs (.docx) เรียบร้อยแล้ว');
     } finally {
       setDownloading('');
     }
@@ -415,7 +415,7 @@ export const Pp5PrintSpoolModal: React.FC<Pp5PrintSpoolModalProps> = ({
               className="px-3 py-2 rounded-full bg-white text-indigo-800 hover:bg-indigo-50 font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>{downloading === 'word' ? 'กำลังสร้าง...' : 'Word (.doc)'}</span>
+              <span>{downloading === 'word' ? 'กำลังสร้าง...' : 'Word 365 (.docx)'}</span>
             </button>
 
             <button

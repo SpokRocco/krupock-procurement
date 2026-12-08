@@ -17,6 +17,7 @@ import {
   buildPp5ExcelBuffer,
   type Pp5ExportMode,
 } from '../services/pp5DocumentExportService.js';
+import { convertReportHtmlToDocxBuffer } from '../services/htmlToDocxService.js';
 import { SCHOOL_GRADE_LEVELS } from '../store/timetableRosterDefaults.js';
 import { LEVEL_GROUP_META, type LevelGroupKey } from '../utils/levelScopeHelper.js';
 import type {
@@ -124,9 +125,9 @@ academicDocRouter.get('/shared/:token', (req, res) => {
 });
 
 /**
- * Public Word / Google Docs (.doc) download for a PDPA-enabled shared report
+ * Public Word Office 365 / Google Docs (.docx) download for a PDPA-enabled shared report
  */
-academicDocRouter.get('/shared/:token/word', (req, res) => {
+academicDocRouter.get('/shared/:token/word', async (req, res) => {
   const token = String(req.params.token || '').trim();
   const db = getDb();
   const doc = (db.academicDocuments || []).find(
@@ -143,13 +144,20 @@ academicDocRouter.get('/shared/:token/word', (req, res) => {
     schoolConfig: db.academicSchoolConfig,
   });
   const baseName = buildModeFileTitle(doc, mode);
-  const safeName = encodeURIComponent(`${baseName}.doc`);
-  res.setHeader('Content-Type', 'application/msword; charset=utf-8');
+  const docxBuf = await convertReportHtmlToDocxBuffer(html, {
+    title: baseName,
+    orientation: mode === 'FULL_PP5' ? 'landscape' : 'portrait',
+  });
+  const safeName = encodeURIComponent(`${baseName}.docx`);
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="pp5-shared.doc"; filename*=UTF-8''${safeName}`
+    `attachment; filename="pp5-shared.docx"; filename*=UTF-8''${safeName}`
   );
-  res.send(`\uFEFF${html}`);
+  res.send(docxBuf);
 });
 
 /**
@@ -927,9 +935,9 @@ academicDocRouter.post(
 );
 
 /**
- * Export Word / Google Docs (.doc with exact A4 layout for all 4 modes)
+ * Export Genuine Word Office 365 / Google Docs (.docx with exact A4 layout for all 4 modes)
  */
-academicDocRouter.get('/:id/export/word', authenticateJwt, (req, res) => {
+academicDocRouter.get('/:id/export/word', authenticateJwt, async (req, res) => {
   const db = getDb();
   const doc = (db.academicDocuments || []).find((d) => d.id === req.params.id);
   if (!doc) {
@@ -943,13 +951,21 @@ academicDocRouter.get('/:id/export/word', authenticateJwt, (req, res) => {
     schoolConfig: db.academicSchoolConfig,
   });
 
-  const safeName = encodeURIComponent(`${buildModeFileTitle(doc, mode)}.doc`);
-  res.setHeader('Content-Type', 'application/msword; charset=utf-8');
+  const title = buildModeFileTitle(doc, mode);
+  const docxBuf = await convertReportHtmlToDocxBuffer(html, {
+    title,
+    orientation: mode === 'FULL_PP5' ? 'landscape' : 'portrait',
+  });
+  const safeName = encodeURIComponent(`${title}.docx`);
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="pp5-report.doc"; filename*=UTF-8''${safeName}`
+    `attachment; filename="pp5-report.docx"; filename*=UTF-8''${safeName}`
   );
-  res.send(`\uFEFF${html}`);
+  res.send(docxBuf);
 });
 
 /**

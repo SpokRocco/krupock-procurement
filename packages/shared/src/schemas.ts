@@ -48,11 +48,27 @@ export const CustomFormFieldSchema = z.object({
   placeholder: z.string().optional(),
 });
 
+export const LmsUnitSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1).max(200),
+  gradeLevel: z.string().max(40).default('ทุกชั้น'),
+  description: z.string().max(1000).default(''),
+  resourceType: z.enum(['LESSON', 'WORKSHEET', 'VIDEO', 'QUIZ', 'ASSIGNMENT', 'LINK']).default('LESSON'),
+  resourceUrl: z.string().max(1000).default(''),
+  hours: z.number().min(0).max(200).default(1),
+});
+
 export const DynamicPageConfigSchema = z
   .object({
     subtitle: z.string().optional(),
     badgeText: z.string().optional(),
+    badgeColor: z.string().optional(),
+    iconGradient: z.string().optional(),
     externalUrl: z.string().optional(),
+    pageTemplate: z.enum(['FORM_CRUD', 'LMS_COURSE', 'CMS_ARTICLE', 'IFRAME_EMBED']).optional(),
+    embedUrl: z.string().optional(),
+    cmsHtmlContent: z.string().optional(),
+    lmsUnits: z.array(LmsUnitSchema).optional(),
     fields: z.array(CustomFormFieldSchema).default([]),
   })
   .passthrough();
@@ -592,8 +608,9 @@ export const UpsertMasterStudentSchema = z.object({
 });
 
 export const UpsertTimetableSlotSchema = z.object({
+  teacher_user_id: z.string().max(80).optional(),
   academic_year: z.string().max(10).default('2569'),
-  semester: z.string().max(10).default('1'),
+  semester: z.string().max(10).default('2'),
   day_of_week: z.number().int().min(1).max(5),
   period_no: z.number().int().min(1).max(7),
   period_span: z.number().int().min(1).max(2).default(1),
@@ -603,7 +620,11 @@ export const UpsertTimetableSlotSchema = z.object({
   subject_name: z.string().min(1).max(180),
   learning_area: z.string().max(160).default('วิทยาศาสตร์และเทคโนโลยี'),
   grade_level: z.string().min(1).max(20).default('ม.1'),
-  room_number: z.string().min(1).max(20).default('1'),
+  room_number: z
+    .string()
+    .max(20)
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : '1')),
   classroom_location: z.string().max(120).default(''),
   color_key: TimetableColorKeySchema.default('emerald'),
   linked_academic_doc_id: z.string().max(64).nullable().optional(),

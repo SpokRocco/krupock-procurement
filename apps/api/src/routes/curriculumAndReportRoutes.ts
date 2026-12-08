@@ -9,7 +9,10 @@ import {
 import {
   createDefaultSchoolReportActivities,
   createDefaultSchoolReportHeaderFooter,
+  resolveObecIndicatorsForSubject,
 } from '../store/curriculumReportDefaults.js';
+import { computeAcademicDocCompletion } from '../store/pp5Defaults.js';
+import { convertReportHtmlToDocxBuffer } from '../services/htmlToDocxService.js';
 import {
   buildSchoolReportCardsA4Html,
   computeSchoolReportMetrics,
@@ -690,7 +693,155 @@ curriculumAndReportRouter.post('/school-reports/export/html', authenticateJwt, (
   });
 });
 
-curriculumAndReportRouter.post('/school-reports/export/word', authenticateJwt, (req, res) => {
+curriculumAndReportRouter.post(
+  '/curriculum/:id/sync-pp5',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const sub = (db.schoolCurriculumSubjects || []).find((s) => s.id === req.params.id && s.is_active);
+    if (!sub) {
+      res.status(404).json({ ok: false, error: 'ไม่พบรายวิชาในโครงสร้างหลักสูตร' });
+      return;
+    }
+
+    const cfg = db.academicSchoolConfig;
+    const academicYear = String(req.body?.academic_year || cfg?.academic_year || '2569');
+    const semester = String(req.body?.semester || cfg?.semester || '2');
+    const roomNumber = String(req.body?.room_number || '1');
+
+    // Return existing ปพ.5 if already synced for this grade/subject/term
+    const existing = (db.academicDocuments || []).find(
+      (d) =>
+        d.grade_level === sub.grade_level &&
+        d.room_number === roomNumber &&
+        d.academic_year === academicYear &&
+        d.semester === semester &&
+        (normalizeSubjectCode(d.subject_code) === normalizeSubjectCode(sub.subject_code) ||
+          d.subject_name.trim() === sub.subject_name.trim())
+    );
+    if (existing) {
+      res.json({ ok: true, created: false, doc: existing });
+      return;
+    }
+
+    const classStudents = (db.schoolMasterStudents || [])
+      .filter((s) => s.status === 'ACTIVE' && s.grade_level === sub.grade_level)
+      .sort((a, b) => a.student_number - b.student_number);
+
+    const obecSeeds = resolveObecIndicatorsForSubject(
+      sub.grade_level,
+      sub.subject_code,
+      sub.subject_name,
+      sub
+    );
+    const indicators =
+      obecSeeds && obecSeeds.length > 0
+        ? obecSeeds.map((seed, idx) => ({
+            id: `ind${idx + 1}`,
+            orderNo: idx + 1,
+            code: seed.code,
+            description: seed.description,
+            maxScore: seed.maxScore,
+          }))
+        : [
+            {
+              id: 'ind1',
+              orderNo: 1,
+              code: `${sub.subject_code} ข้อ 1`,
+              description: 'ความรู้ความเข้าใจตามมาตรฐานการเรียนรู้',
+              maxScore: 30,
+            },
+            {
+              id: 'ind2',
+              orderNo: 2,
+              code: `${sub.subject_code} ข้อ 2`,
+              description: 'ทักษะกระบวนการปฏิบัติและการประยุกต์ใช้',
+              maxScore: 30,
+            },
+          ];
+
+    const emptyScores: Record<string, number> = {};
+    indicators.forEach((ind) => {
+      emptyScores[ind.id] = 0;
+    });
+
+    const isPrimary = sub.grade_level.startsWith('ป.') || sub.grade_level.startsWith('อ.');
+    const nowIso = new Date().toISOString();
+    const doc = {
+      id: `adoc-cur-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      doc_type: 'PP5_SUBJECT' as const,
+      title_th: `ปพ.5 ${sub.subject_code} ${sub.subject_name} ชั้น ${sub.grade_level} ภาค ${semester}/${academicYear}`,
+      school_name: cfg?.school_name || db.settings.schoolName || 'โรงเรียนบ้านหาดเค็ด',
+      affiliation: cfg?.affiliation || db.settings.affiliation || 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1',
+      academic_year: academicYear,
+      semester,
+      grade_level: sub.grade_level,
+      room_number: roomNumber,
+      subject_code: sub.subject_code,
+      subject_name: sub.subject_name,
+      learning_area: sub.learning_area,
+      subject_kind: sub.subject_kind,
+      credits: sub.credits,
+      total_hours: sub.hours_per_semester,
+      teacher_name: req.authUser!.fullName,
+      head_dept_name: '',
+      registrar_name: cfg?.registrar_name || '',
+      academic_head_name: cfg?.academic_head_name || '',
+      director_name: cfg?.director_name || db.settings.directorName || '',
+      eval_period_mode: (isPrimary ? 'YEARLY' : 'SEMESTER') as 'YEARLY' | 'SEMESTER',
+      rounding_policy: 'NO_ROUND' as const,
+      score_ratio: { formative: 60, midterm: 20, final: 20, passIndicatorPct: 50 },
+      indicators,
+      students: classStudents.map((ms, idx) => ({
+        id: `stu-${ms.id}`,
+        no: ms.student_number || idx + 1,
+        studentCode: ms.student_code,
+        fullName: ms.full_name,
+        attendedHours: 0,
+        indicatorScores: { ...emptyScores },
+        formativeScore: 0,
+        midtermScore: 0,
+        finalScore: 0,
+        specialStatus: '' as const,
+        retest1: '',
+        retest2: '',
+        finalAfterRetest: '',
+        traitsScores: [3, 3, 3, 3, 3, 3, 3, 3],
+        rtwLevel: 3,
+        note: '',
+      })),
+      attendance_sessions: [],
+      extra_config: { sourceCurriculumId: sub.id },
+      completion_pct: 0,
+      status: 'DRAFT' as const,
+      share_token: null,
+      share_enabled: false,
+      share_default_mode: 'FULL_PP5' as const,
+      share_views: 0,
+      share_logs: [],
+      created_by: req.authUser!.id,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    doc.completion_pct = computeAcademicDocCompletion(doc).pct;
+    db.academicDocuments = [doc, ...(db.academicDocuments || [])];
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'CREATE',
+      'ACADEMIC_PP5',
+      'AcademicDocument',
+      `ซิงค์รายวิชา ${sub.subject_code} ${sub.subject_name} (${sub.grade_level}) สู่เล่ม ปพ.5 (${indicators.length} ตัวชี้วัด · นักเรียน ${doc.students.length} คน)`,
+      doc.id
+    );
+
+    res.status(201).json({ ok: true, created: true, doc });
+  }
+);
+
+curriculumAndReportRouter.post('/school-reports/export/word', authenticateJwt, async (req, res) => {
   const db = getDb();
   const cards = collectCardsForExport(db, req.body || {});
   if (cards.length === 0) {
@@ -704,14 +855,21 @@ curriculumAndReportRouter.post('/school-reports/export/word', authenticateJwt, (
   const baseName =
     cards.length === 1
       ? `รายงานผลการเรียน_${cards[0].student_full_name}_${cards[0].grade_level}`
-      : `รายงานผลการเรียนทั้งชั้น_${cards[0].grade_level}_${cards[0].room_number}`;
-  const safeName = encodeURIComponent(`${baseName.replace(/[/\\?%*:|"<>]/g, '_')}.doc`);
-  res.setHeader('Content-Type', 'application/msword; charset=utf-8');
+      : `รายงานผลการเรียนทั้งชั้น_${cards[0].grade_level}`;
+  const docxBuf = await convertReportHtmlToDocxBuffer(html, {
+    title: baseName,
+    orientation: 'portrait',
+  });
+  const safeName = encodeURIComponent(`${baseName.replace(/[/\\?%*:|"<>]/g, '_')}.docx`);
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="school-report.doc"; filename*=UTF-8''${safeName}`
+    `attachment; filename="school-report.docx"; filename*=UTF-8''${safeName}`
   );
-  res.send(`\uFEFF${html}`);
+  res.send(docxBuf);
 });
 
 // ============================================================================

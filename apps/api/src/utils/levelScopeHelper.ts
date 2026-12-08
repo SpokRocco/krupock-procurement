@@ -99,24 +99,32 @@ export function resolveTeacherAccessScope(req: AuthenticatedRequest, db: Platfor
     )
     .map((a) => ({ grade_level: a.grade_level, room_number: a.room_number }));
 
+  const previewGrade = !isSuperAdmin ? req.authUser?.previewGrade : undefined;
+
   const homeroomGrade =
+    previewGrade ||
     userRec?.homeroomGradeLevel ||
     masterTeacherGrades[0] ||
     assignedClasses[0]?.grade_level ||
     'ป.4';
   const homeroomRoom =
     userRec?.homeroomRoomNumber || assignedClasses[0]?.room_number || '1';
-  const homeroomLevelGroup = (userRec?.homeroomLevelGroup ||
-    gradeToLevelGroupKey(homeroomGrade)) as LevelGroupKey;
+  const homeroomLevelGroup = (
+    previewGrade
+      ? gradeToLevelGroupKey(previewGrade)
+      : userRec?.homeroomLevelGroup || gradeToLevelGroupKey(homeroomGrade)
+  ) as LevelGroupKey;
 
   const baseLevelGrades = LEVEL_GROUP_META[homeroomLevelGroup]?.grades || [homeroomGrade];
-  const mergedTeacherGrades = Array.from(
-    new Set([
-      ...baseLevelGrades,
-      ...masterTeacherGrades,
-      ...assignedClasses.map((c) => c.grade_level),
-    ])
-  ).filter((g) => g !== 'อ.2');
+  const mergedTeacherGrades = previewGrade
+    ? [previewGrade]
+    : Array.from(
+        new Set([
+          ...baseLevelGrades,
+          ...masterTeacherGrades,
+          ...assignedClasses.map((c) => c.grade_level),
+        ])
+      ).filter((g) => g !== 'อ.2');
 
   const allowedGrades = isSuperAdmin
     ? ['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3']

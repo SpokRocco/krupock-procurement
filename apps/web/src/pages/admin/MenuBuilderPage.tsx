@@ -238,8 +238,31 @@ export const MenuBuilderPage: React.FC<{
   const [iconSearch, setIconSearch] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
-  // Custom Page Builder state
+  // Custom Page + LMS/CMS Builder state
   const [customFields, setCustomFields] = useState<CustomFormFieldInput[]>([]);
+  const [pageTemplate, setPageTemplate] = useState<'FORM_CRUD' | 'LMS_COURSE' | 'CMS_ARTICLE' | 'IFRAME_EMBED'>('FORM_CRUD');
+  const [iconGradient, setIconGradient] = useState<string>('indigo');
+  const [badgeText, setBadgeText] = useState<string>('');
+  const [embedUrl, setEmbedUrl] = useState<string>('');
+  const [cmsHtmlContent, setCmsHtmlContent] = useState<string>('');
+  const [lmsUnits, setLmsUnits] = useState<
+    Array<{
+      id: string;
+      title: string;
+      gradeLevel: string;
+      description: string;
+      resourceType: 'LESSON' | 'WORKSHEET' | 'VIDEO' | 'QUIZ' | 'ASSIGNMENT' | 'LINK';
+      resourceUrl: string;
+      hours: number;
+    }>
+  >([]);
+  const [newUnitTitle, setNewUnitTitle] = useState('');
+  const [newUnitGrade, setNewUnitGrade] = useState('ป.1–ม.3');
+  const [newUnitType, setNewUnitType] = useState<'LESSON' | 'WORKSHEET' | 'VIDEO' | 'QUIZ' | 'ASSIGNMENT' | 'LINK'>('LESSON');
+  const [newUnitUrl, setNewUnitUrl] = useState('');
+  const [newUnitDesc, setNewUnitDesc] = useState('');
+  const [newUnitHours, setNewUnitHours] = useState(2);
+
   const [newFieldKey, setNewFieldKey] = useState('');
   const [newFieldLabel, setNewFieldLabel] = useState('');
   const [newFieldType, setNewFieldType] = useState<CustomFormFieldInput['type']>('text');
@@ -369,31 +392,77 @@ export const MenuBuilderPage: React.FC<{
     onError: (e) => showToast(`ไม่สามารถลบได้: ${e instanceof Error ? e.message : '403'}`),
   });
 
-  const startCreateMode = (parentMenu?: MenuNodeDto) => {
+  const startCreateMode = (
+    parentMenu?: MenuNodeDto,
+    presetTemplate?: 'FORM_CRUD' | 'LMS_COURSE' | 'CMS_ARTICLE' | 'IFRAME_EMBED'
+  ) => {
     setEditingMenu(null);
-    setInspectorTab('general');
+    const tpl = presetTemplate || 'FORM_CRUD';
+    setPageTemplate(tpl);
+    setIconGradient(
+      tpl === 'LMS_COURSE' ? 'violet' : tpl === 'CMS_ARTICLE' ? 'emerald' : tpl === 'IFRAME_EMBED' ? 'sky' : 'indigo'
+    );
+    setBadgeText(
+      tpl === 'LMS_COURSE' ? 'LMS' : tpl === 'CMS_ARTICLE' ? 'CMS' : tpl === 'IFRAME_EMBED' ? 'APP' : ''
+    );
+    setEmbedUrl('');
+    setCmsHtmlContent('');
+    setLmsUnits([]);
+    setInspectorTab(presetTemplate ? 'custom' : 'general');
     setCustomFields([]);
+    const slugAuto = `${tpl === 'LMS_COURSE' ? 'lms' : tpl === 'CMS_ARTICLE' ? 'cms' : 'app'}-${Date.now().toString().slice(-4)}`;
     form.reset({
       parent_id: parentMenu ? parentMenu.id : null,
-      pillar_group: parentMenu ? parentMenu.pillar_group : 'GENERAL',
-      title_th: '',
+      pillar_group: parentMenu
+        ? parentMenu.pillar_group
+        : tpl === 'LMS_COURSE'
+        ? 'CLASSROOM'
+        : 'GENERAL',
+      title_th:
+        tpl === 'LMS_COURSE'
+          ? 'ห้องเรียนออนไลน์ (LMS)'
+          : tpl === 'CMS_ARTICLE'
+          ? 'ศูนย์ข้อมูล/ประกาศ (CMS)'
+          : tpl === 'IFRAME_EMBED'
+          ? 'ระบบฝังแอป / แบบฟอร์ม'
+          : '',
       title_en: '',
-      slug: '',
-      route_path: parentMenu ? `${parentMenu.route_path}/` : '/custom/',
-      icon_name: 'FolderKanban',
+      slug: presetTemplate ? slugAuto : '',
+      route_path: presetTemplate
+        ? `/custom/${slugAuto}`
+        : parentMenu
+        ? `${parentMenu.route_path}/`
+        : '/custom/',
+      icon_name:
+        tpl === 'LMS_COURSE'
+          ? 'BookOpen'
+          : tpl === 'CMS_ARTICLE'
+          ? 'FileText'
+          : tpl === 'IFRAME_EMBED'
+          ? 'Globe'
+          : 'FolderKanban',
       sort_order: 99,
       is_visible: true,
       is_system_locked: false,
-      allowed_role_codes: ['SUPER_ADMIN', 'EXECUTIVE', 'MODULE_LEAD', 'TEACHER_STAFF'],
-      menu_type: 'INTERNAL',
+      allowed_role_codes: ['SUPER_ADMIN', 'TEACHER_STAFF'],
+      menu_type: presetTemplate ? 'CUSTOM_PAGE' : 'INTERNAL',
       menu_scope: 'ADMIN',
-      config_json: { fields: [] },
+      config_json: { fields: [], pageTemplate: tpl },
     });
   };
 
   const loadIntoInspector = (m: MenuNodeDto) => {
     setEditingMenu(m);
+    const cfg = (m.config_json || {}) as Record<string, unknown>;
     setCustomFields(m.config_json?.fields || []);
+    setPageTemplate(
+      (cfg.pageTemplate as 'FORM_CRUD' | 'LMS_COURSE' | 'CMS_ARTICLE' | 'IFRAME_EMBED') || 'FORM_CRUD'
+    );
+    setIconGradient((cfg.iconGradient as string) || 'indigo');
+    setBadgeText((cfg.badgeText as string) || '');
+    setEmbedUrl((cfg.embedUrl as string) || '');
+    setCmsHtmlContent((cfg.cmsHtmlContent as string) || '');
+    setLmsUnits(Array.isArray(cfg.lmsUnits) ? (cfg.lmsUnits as typeof lmsUnits) : []);
     form.reset({
       parent_id: m.parent_id,
       pillar_group: m.pillar_group,
@@ -421,6 +490,12 @@ export const MenuBuilderPage: React.FC<{
           : values.route_path,
       config_json: {
         ...(values.config_json || {}),
+        iconGradient,
+        badgeText: badgeText.trim() || undefined,
+        pageTemplate: values.menu_type === 'CUSTOM_PAGE' ? pageTemplate : undefined,
+        embedUrl: pageTemplate === 'IFRAME_EMBED' ? embedUrl.trim() : undefined,
+        cmsHtmlContent: pageTemplate === 'CMS_ARTICLE' ? cmsHtmlContent : undefined,
+        lmsUnits: pageTemplate === 'LMS_COURSE' ? lmsUnits : undefined,
         fields: values.menu_type === 'CUSTOM_PAGE' ? customFields : values.config_json?.fields || [],
       },
     };
@@ -649,6 +724,48 @@ export const MenuBuilderPage: React.FC<{
       )}
 
       {/* Split Pane Workspace: Left Drag & Drop Tree (7 cols) / Right Sticky Inspector (5 cols) */}
+      {/* LMS & CMS 1-Click Menu Composer Templates */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+        {(
+          [
+            {
+              tpl: 'LMS_COURSE' as const,
+              title: '+ สร้างคอร์สเรียน LMS',
+              desc: 'หน่วยการเรียนรู้ ใบงาน วิดีโอ แบบทดสอบ แยกชั้น',
+              grad: 'from-violet-600 to-fuchsia-600',
+            },
+            {
+              tpl: 'CMS_ARTICLE' as const,
+              title: '+ สร้างหน้าเนื้อหา CMS',
+              desc: 'หน้าข่าวสาร คู่มือ ประกาศ และเอกสารดาวน์โหลด',
+              grad: 'from-emerald-600 to-teal-600',
+            },
+            {
+              tpl: 'IFRAME_EMBED' as const,
+              title: '+ ฝัง Google Form / แอป',
+              desc: 'ฝังเว็บ แบบสอบถาม Looker Studio ในเมนูทันที',
+              grad: 'from-sky-600 to-cyan-600',
+            },
+            {
+              tpl: 'FORM_CRUD' as const,
+              title: '+ ฟอร์มเก็บข้อมูล (DB)',
+              desc: 'สร้างฟิลด์บันทึกข้อมูล/พิกัด GPS ลงฐานข้อมูลกลาง',
+              grad: 'from-indigo-600 to-blue-600',
+            },
+          ]
+        ).map((card) => (
+          <button
+            key={card.tpl}
+            type="button"
+            onClick={() => startCreateMode(undefined, card.tpl)}
+            className={`text-left p-3.5 rounded-2xl bg-gradient-to-br ${card.grad} text-white shadow-sm hover:brightness-105 transition cursor-pointer`}
+          >
+            <div className="font-black text-xs">{card.title}</div>
+            <div className="text-[10.5px] opacity-90 mt-0.5 leading-snug">{card.desc}</div>
+          </button>
+        ))}
+      </div>
+
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* LEFT PANE */}
         <div className="xl:col-span-7 space-y-4">
@@ -754,7 +871,7 @@ export const MenuBuilderPage: React.FC<{
                   : 'text-slate-500'
               }`}
             >
-              3. Custom Form
+              3. LMS / CMS / Form
             </button>
           </div>
 
@@ -989,6 +1106,34 @@ export const MenuBuilderPage: React.FC<{
                   )}
                 </div>
 
+                {/* Icon Gradient Color & Badge Tag for React Sidebar Popover */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-bold mb-1">สีไล่เฉดไอคอน (React Sidebar)</label>
+                    <select
+                      value={iconGradient}
+                      onChange={(e) => setIconGradient(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 font-bold"
+                    >
+                      <option value="indigo">Indigo / Violet</option>
+                      <option value="emerald">Emerald / Teal</option>
+                      <option value="amber">Amber / Orange</option>
+                      <option value="rose">Rose / Pink</option>
+                      <option value="sky">Sky / Cyan</option>
+                      <option value="violet">Violet / Fuchsia</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">ป้ายกำกับสั้น (Badge)</label>
+                    <input
+                      value={badgeText}
+                      onChange={(e) => setBadgeText(e.target.value)}
+                      placeholder="เช่น LMS, CMS, ใหม่"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2"
+                    />
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap gap-4 pt-1">
                   <label className="flex items-center gap-2 font-bold cursor-pointer">
                     <input type="checkbox" {...form.register('is_visible')} />
@@ -1075,98 +1220,225 @@ export const MenuBuilderPage: React.FC<{
               </div>
             )}
 
-            {/* TAB 3: CUSTOM PAGE BUILDER */}
+            {/* TAB 3: LMS / CMS / EMBED / CUSTOM FORM BUILDER */}
             {inspectorTab === 'custom' && (
               <div className="space-y-3">
-                <div className="rounded-xl bg-fuchsia-50 dark:bg-fuchsia-950/40 border border-fuchsia-200 dark:border-fuchsia-800 p-3 text-[11px] text-fuchsia-900 dark:text-fuchsia-200">
-                  ออกแบบฟิลด์ข้อมูลสำหรับ <strong>CUSTOM_PAGE</strong> (เซฟลง <code>config_json</code> และเก็บข้อมูลใน <code>general_tasks.custom_fields</code>)
+                <div>
+                  <label className="block font-bold mb-1">รูปแบบหน้าเมนู (LMS / CMS Template)</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { k: 'LMS_COURSE', label: 'คอร์สเรียน LMS' },
+                        { k: 'CMS_ARTICLE', label: 'หน้าเนื้อหา CMS' },
+                        { k: 'IFRAME_EMBED', label: 'ฝังเว็บ / Google Form' },
+                        { k: 'FORM_CRUD', label: 'ฟอร์มเก็บข้อมูล' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.k}
+                        type="button"
+                        onClick={() => setPageTemplate(opt.k)}
+                        className={`py-1.5 px-2.5 rounded-xl font-black text-[11px] border cursor-pointer ${
+                          pageTemplate === opt.k
+                            ? 'bg-fuchsia-600 text-white border-fuchsia-600'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {customFields.map((f, idx) => (
-                    <div
-                      key={`${f.field_key}-${idx}`}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 flex items-center justify-between gap-2"
-                    >
-                      <div>
-                        <div className="font-bold">
-                          {f.label_th} {f.required && <span className="text-rose-500">*</span>}
+                {pageTemplate === 'LMS_COURSE' && (
+                  <div className="space-y-2.5">
+                    <div className="rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800 p-2.5 text-[11px] text-violet-900 dark:text-violet-200">
+                      เพิ่มหน่วยการเรียนรู้ ใบงาน วิดีโอ หรือแบบทดสอบสำหรับหน้า <strong>LMS Course</strong>
+                    </div>
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {lmsUnits.map((u, idx) => (
+                        <div key={u.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold truncate">{u.title}</div>
+                            <div className="text-[10px] text-slate-500">{u.gradeLevel} · {u.resourceType} · {u.hours} ชม.</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setLmsUnits((prev) => prev.filter((_, i) => i !== idx))}
+                            className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
-                        <div className="text-[10.5px] font-mono text-slate-500">
-                          {f.field_key} · {f.type}
-                        </div>
+                      ))}
+                    </div>
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-2 bg-slate-50/70 dark:bg-slate-950/60">
+                      <input
+                        value={newUnitTitle}
+                        onChange={(e) => setNewUnitTitle(e.target.value)}
+                        placeholder="ชื่อบทเรียน/หน่วย เช่น หน่วยที่ 1 แนวคิดเชิงคำนวณ"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                      />
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <input value={newUnitGrade} onChange={(e) => setNewUnitGrade(e.target.value)} placeholder="ชั้น" className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5" />
+                        <select value={newUnitType} onChange={(e) => setNewUnitType(e.target.value as typeof newUnitType)} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5">
+                          <option value="LESSON">บทเรียน</option>
+                          <option value="WORKSHEET">ใบงาน</option>
+                          <option value="VIDEO">วิดีโอ</option>
+                          <option value="QUIZ">แบบทดสอบ</option>
+                          <option value="ASSIGNMENT">งานมอบหมาย</option>
+                          <option value="LINK">ลิงก์เสริม</option>
+                        </select>
+                        <input type="number" min={1} value={newUnitHours} onChange={(e) => setNewUnitHours(Number(e.target.value) || 1)} placeholder="ชม." className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-center" />
                       </div>
+                      <input value={newUnitUrl} onChange={(e) => setNewUnitUrl(e.target.value)} placeholder="ลิงก์สื่อ/วิดีโอ/ใบงาน (URL)" className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5" />
+                      <input value={newUnitDesc} onChange={(e) => setNewUnitDesc(e.target.value)} placeholder="คำอธิบายสั้นๆ" className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5" />
                       <button
                         type="button"
-                        onClick={() =>
-                          setCustomFields((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                        onClick={() => {
+                          if (!newUnitTitle.trim()) return;
+                          setLmsUnits((prev) => [
+                            ...prev,
+                            {
+                              id: `u-${Date.now().toString().slice(-5)}`,
+                              title: newUnitTitle.trim(),
+                              gradeLevel: newUnitGrade.trim() || 'ทุกชั้น',
+                              resourceType: newUnitType,
+                              resourceUrl: newUnitUrl.trim(),
+                              description: newUnitDesc.trim(),
+                              hours: newUnitHours || 1,
+                            },
+                          ]);
+                          setNewUnitTitle('');
+                          setNewUnitUrl('');
+                          setNewUnitDesc('');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-violet-600 text-white font-bold cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        + เพิ่มหน่วยการเรียนรู้
                       </button>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                )}
 
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2 bg-slate-50/70 dark:bg-slate-950/60">
-                  <div className="font-bold">เพิ่มฟิลด์ใหม่</div>
-                  <input
-                    type="text"
-                    value={newFieldLabel}
-                    onChange={(e) => setNewFieldLabel(e.target.value)}
-                    placeholder="ชื่อฟิลด์ภาษาไทย เช่น ชื่อกิจกรรม, งบประมาณ"
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={newFieldKey}
-                      onChange={(e) => setNewFieldKey(e.target.value)}
-                      placeholder="field_key (อังกฤษ)"
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono"
+                {pageTemplate === 'CMS_ARTICLE' && (
+                  <div className="space-y-2">
+                    <label className="block font-bold">เนื้อหาหน้า CMS (รองรับข้อความยาว / ประกาศ / คู่มือ)</label>
+                    <textarea
+                      rows={7}
+                      value={cmsHtmlContent}
+                      onChange={(e) => setCmsHtmlContent(e.target.value)}
+                      placeholder="พิมพ์เนื้อหา ประกาศ ขั้นตอนการใช้งาน หรือรายการลิงก์สำหรับหน้า CMS นี้..."
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-xs"
                     />
-                    <select
-                      value={newFieldType}
-                      onChange={(e) =>
-                        setNewFieldType(e.target.value as CustomFormFieldInput['type'])
-                      }
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5"
-                    >
-                      {FIELD_TYPES.map((ft) => (
-                        <option key={ft.value} value={ft.value}>
-                          {ft.label}
-                        </option>
+                  </div>
+                )}
+
+                {pageTemplate === 'IFRAME_EMBED' && (
+                  <div className="space-y-2">
+                    <label className="block font-bold">ลิงก์สำหรับฝังหน้าเว็บ (Google Form / Sheet / Looker Studio / App)</label>
+                    <input
+                      type="url"
+                      value={embedUrl}
+                      onChange={(e) => setEmbedUrl(e.target.value)}
+                      placeholder="https://docs.google.com/forms/d/e/.../viewform?embedded=true"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2"
+                    />
+                  </div>
+                )}
+
+                {pageTemplate === 'FORM_CRUD' && (
+                  <>
+                    <div className="rounded-xl bg-fuchsia-50 dark:bg-fuchsia-950/40 border border-fuchsia-200 dark:border-fuchsia-800 p-3 text-[11px] text-fuchsia-900 dark:text-fuchsia-200">
+                      ออกแบบฟิลด์ข้อมูลสำหรับ <strong>CUSTOM_PAGE</strong> (เก็บลงฐานข้อมูลกลาง Supabase)
+                    </div>
+                    <div className="space-y-2 max-h-48 overflow-y-auto">
+                      {customFields.map((f, idx) => (
+                        <div
+                          key={`${f.field_key}-${idx}`}
+                          className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div>
+                            <div className="font-bold">
+                              {f.label_th} {f.required && <span className="text-rose-500">*</span>}
+                            </div>
+                            <div className="text-[10.5px] font-mono text-slate-500">
+                              {f.field_key} · {f.type}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCustomFields((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       ))}
-                    </select>
-                  </div>
-                  {newFieldType === 'select' && (
-                    <input
-                      type="text"
-                      value={newFieldOptions}
-                      onChange={(e) => setNewFieldOptions(e.target.value)}
-                      placeholder="ตัวเลือกคั่นด้วยลูกน้ำ เช่น ผ่าน, ปรับปรุง, ดีเยี่ยม"
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
-                    />
-                  )}
-                  <div className="flex items-center justify-between pt-1">
-                    <label className="flex items-center gap-1.5 font-semibold cursor-pointer">
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2 bg-slate-50/70 dark:bg-slate-950/60">
+                      <div className="font-bold">เพิ่มฟิลด์ใหม่</div>
                       <input
-                        type="checkbox"
-                        checked={newFieldReq}
-                        onChange={(e) => setNewFieldReq(e.target.checked)}
+                        type="text"
+                        value={newFieldLabel}
+                        onChange={(e) => setNewFieldLabel(e.target.value)}
+                        placeholder="ชื่อฟิลด์ภาษาไทย เช่น ชื่อกิจกรรม, งบประมาณ"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
                       />
-                      บังคับกรอก (Required)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={addCustomField}
-                      className="px-3 py-1 rounded-lg bg-fuchsia-600 text-white font-bold cursor-pointer"
-                    >
-                      + เพิ่มฟิลด์
-                    </button>
-                  </div>
-                </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={newFieldKey}
+                          onChange={(e) => setNewFieldKey(e.target.value)}
+                          placeholder="field_key (อังกฤษ)"
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono"
+                        />
+                        <select
+                          value={newFieldType}
+                          onChange={(e) =>
+                            setNewFieldType(e.target.value as CustomFormFieldInput['type'])
+                          }
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5"
+                        >
+                          {FIELD_TYPES.map((ft) => (
+                            <option key={ft.value} value={ft.value}>
+                              {ft.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {newFieldType === 'select' && (
+                        <input
+                          type="text"
+                          value={newFieldOptions}
+                          onChange={(e) => setNewFieldOptions(e.target.value)}
+                          placeholder="ตัวเลือกคั่นด้วยลูกน้ำ เช่น ผ่าน, ปรับปรุง, ดีเยี่ยม"
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                        />
+                      )}
+                      <div className="flex items-center justify-between pt-1">
+                        <label className="flex items-center gap-1.5 font-semibold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newFieldReq}
+                            onChange={(e) => setNewFieldReq(e.target.checked)}
+                          />
+                          บังคับกรอก (Required)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={addCustomField}
+                          className="px-3 py-1 rounded-lg bg-fuchsia-600 text-white font-bold cursor-pointer"
+                        >
+                          + เพิ่มฟิลด์
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 

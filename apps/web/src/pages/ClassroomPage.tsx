@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { calculateThaiGrade } from '@obec/shared';
 import { BookOpenCheck, CheckSquare, MapPin, Save } from 'lucide-react';
 import { apiRequest } from '../lib/apiClient';
+import { HomeVisitGisMapDashboard } from '../components/classroom/HomeVisitGisMapDashboard';
 
 interface ClassroomOverviewDto {
   ok: boolean;
@@ -46,7 +47,10 @@ const ATT_OPTIONS: Array<{ val: 'PRESENT' | 'LATE' | 'SICK' | 'PERSONAL' | 'ABSE
   { val: 'ABSENT', label: 'ขาด', cls: 'bg-rose-100 text-rose-800 border-rose-300' },
 ];
 
-export const ClassroomPage: React.FC<{ initialRoute: string }> = ({ initialRoute }) => {
+export const ClassroomPage: React.FC<{ initialRoute: string; onNavigate?: (path: string) => void }> = ({
+  initialRoute,
+  onNavigate,
+}) => {
   const qc = useQueryClient();
   const [tab, setTab] = useState<'attendance' | 'gradebook' | 'home-visits'>(() =>
     initialRoute.includes('gradebook')
@@ -57,14 +61,6 @@ export const ClassroomPage: React.FC<{ initialRoute: string }> = ({ initialRoute
   );
   const [attMap, setAttMap] = useState<Record<string, 'PRESENT' | 'LATE' | 'SICK' | 'PERSONAL' | 'ABSENT'>>({});
   const [toast, setToast] = useState('');
-
-  // Home visit form state
-  const [hvStudentId, setHvStudentId] = useState('stu-1');
-  const [hvLat, setHvLat] = useState('18.8124');
-  const [hvLng, setHvLng] = useState('100.8152');
-  const [hvAddr, setHvAddr] = useState('บ้านหาดเค็ด หมู่ 1 ต.เมืองจัง อ.ภูเพียง จ.น่าน');
-  const [hvNote, setHvNote] = useState('');
-  const [hvRisk, setHvRisk] = useState<'NORMAL' | 'RISK' | 'PROBLEM'>('NORMAL');
 
   useEffect(() => {
     if (initialRoute.includes('gradebook')) setTab('gradebook');
@@ -129,28 +125,6 @@ export const ClassroomPage: React.FC<{ initialRoute: string }> = ({ initialRoute
     },
   });
 
-  const saveHomeVisitMutation = useMutation({
-    mutationFn: () =>
-      apiRequest('/classroom/home-visits', {
-        method: 'POST',
-        body: JSON.stringify({
-          studentId: hvStudentId,
-          visitDate: new Date().toISOString().slice(0, 10),
-          latitude: Number(hvLat) || null,
-          longitude: Number(hvLng) || null,
-          addressText: hvAddr,
-          summaryNote: hvNote || 'เยี่ยมบ้านนักเรียนตามปกติ',
-          sdqRiskLevel: hvRisk,
-        }),
-      }),
-    onSuccess: () => {
-      setHvNote('');
-      setToast('บันทึกข้อมูลเยี่ยมบ้าน & SDQ เรียบร้อยแล้ว');
-      setTimeout(() => setToast(''), 3000);
-      void qc.invalidateQueries({ queryKey: ['classroom-overview'] });
-    },
-  });
-
   if (isLoading || !data) {
     return <div className="h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800 animate-pulse" />;
   }
@@ -202,7 +176,7 @@ export const ClassroomPage: React.FC<{ initialRoute: string }> = ({ initialRoute
               tab === 'home-visits' ? 'bg-white dark:bg-slate-900 shadow-2xs text-indigo-600' : 'text-slate-500'
             }`}
           >
-            <MapPin className="w-3.5 h-3.5" /> เยี่ยมบ้าน GPS &amp; SDQ
+            <MapPin className="w-3.5 h-3.5" /> เยี่ยมบ้าน GIS แผนที่ &amp; SDQ
           </button>
         </div>
       </div>
@@ -326,87 +300,8 @@ export const ClassroomPage: React.FC<{ initialRoute: string }> = ({ initialRoute
         </div>
       )}
 
-      {/* TAB 3: Home Visits & SDQ */}
-      {tab === 'home-visits' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveHomeVisitMutation.mutate();
-            }}
-            className="lg:col-span-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 text-xs"
-          >
-            <h2 className="text-sm font-extrabold">บันทึกเยี่ยมบ้าน (GPS) &amp; คัดกรอง SDQ</h2>
-            <select
-              value={hvStudentId}
-              onChange={(e) => setHvStudentId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
-            >
-              {data.students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.prefix}{s.firstName} {s.lastName}
-                </option>
-              ))}
-            </select>
-            <div className="grid grid-cols-2 gap-2">
-              <input value={hvLat} onChange={(e) => setHvLat(e.target.value)} placeholder="Latitude" className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 font-mono" />
-              <input value={hvLng} onChange={(e) => setHvLng(e.target.value)} placeholder="Longitude" className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 font-mono" />
-            </div>
-            <input value={hvAddr} onChange={(e) => setHvAddr(e.target.value)} placeholder="ที่อยู่" className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2" />
-            <select
-              value={hvRisk}
-              onChange={(e) => setHvRisk(e.target.value as 'NORMAL' | 'RISK' | 'PROBLEM')}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 font-bold"
-            >
-              <option value="NORMAL">ผล SDQ: ปกติ (NORMAL)</option>
-              <option value="RISK">ผล SDQ: กลุ่มเสี่ยง (RISK)</option>
-              <option value="PROBLEM">ผล SDQ: มีปัญหาต้องช่วยเหลือ (PROBLEM)</option>
-            </select>
-            <textarea
-              rows={3}
-              value={hvNote}
-              onChange={(e) => setHvNote(e.target.value)}
-              placeholder="สรุปสภาพบ้านและการดูแลช่วยเหลือนักเรียน..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2"
-            />
-            <button
-              type="submit"
-              className="w-full py-2.5 rounded-xl bg-indigo-600 text-white font-bold cursor-pointer"
-            >
-              บันทึกเยี่ยมบ้าน
-            </button>
-          </form>
-
-          <div className="lg:col-span-7 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-            <h2 className="text-sm font-extrabold">ประวัติเยี่ยมบ้าน &amp; ผล SDQ ({data.homeVisits.length})</h2>
-            {data.homeVisits.map((hv) => {
-              const st = data.students.find((s) => s.id === hv.studentId);
-              return (
-                <div key={hv.id} className="rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 text-xs space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-extrabold">
-                      {st ? `${st.prefix}${st.firstName} ${st.lastName}` : hv.studentId}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
-                        hv.sdqRiskLevel === 'NORMAL'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-rose-100 text-rose-800'
-                      }`}
-                    >
-                      SDQ: {hv.sdqRiskLevel}
-                    </span>
-                  </div>
-                  <div className="text-slate-500">
-                    {hv.visitDate} · GPS: {hv.latitude}, {hv.longitude}
-                  </div>
-                  <div>{hv.summaryNote}</div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* TAB 3: Home Visits GIS 2D / 2.5D Map + SDQ */}
+      {tab === 'home-visits' && <HomeVisitGisMapDashboard onNavigate={onNavigate} />}
     </div>
   );
 };

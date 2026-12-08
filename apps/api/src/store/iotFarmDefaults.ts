@@ -185,14 +185,19 @@ export function buildDefaultWateringLogs(nowIso: string): IotWateringLogEntity[]
 
 export function ensureIotFarmDefaults(db: PlatformDatabase): void {
   const nowIso = new Date().toISOString();
-  if (!Array.isArray(db.iotFarmProjects) || db.iotFarmProjects.length === 0) {
-    db.iotFarmProjects = buildDefaultIotFarmProjects(nowIso);
-  }
-  if (!Array.isArray(db.iotTelemetryPoints) || db.iotTelemetryPoints.length === 0) {
-    db.iotTelemetryPoints = buildDefaultTelemetryPoints(nowIso);
-  }
-  if (!Array.isArray(db.iotWateringLogs) || db.iotWateringLogs.length === 0) {
-    db.iotWateringLogs = buildDefaultWateringLogs(nowIso);
+  if (!Array.isArray(db.iotFarmProjects)) db.iotFarmProjects = [];
+  if (!Array.isArray(db.iotTelemetryPoints)) db.iotTelemetryPoints = [];
+  if (!Array.isArray(db.iotWateringLogs)) db.iotWateringLogs = [];
+  if (!db.demoDataPurgedAt) {
+    if (db.iotFarmProjects.length === 0) {
+      db.iotFarmProjects = buildDefaultIotFarmProjects(nowIso);
+    }
+    if (db.iotTelemetryPoints.length === 0) {
+      db.iotTelemetryPoints = buildDefaultTelemetryPoints(nowIso);
+    }
+    if (db.iotWateringLogs.length === 0) {
+      db.iotWateringLogs = buildDefaultWateringLogs(nowIso);
+    }
   }
 
   // Ensure sidebar menu item exists under Innovation Pillar
