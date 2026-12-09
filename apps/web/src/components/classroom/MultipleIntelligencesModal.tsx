@@ -131,7 +131,7 @@ export interface StudentMiAnalysisDto {
 export function buildMiRadarSvgMarkup(axes: MiAxisScoreDto[], size = 290): string {
   const cx = size / 2;
   const cy = size / 2;
-  const maxR = size * 0.33;
+  const maxR = size * 0.29;
   const n = axes.length || 8;
 
   const pointAt = (idx: number, pct: number) => {
@@ -156,13 +156,14 @@ export function buildMiRadarSvgMarkup(axes: MiAxisScoreDto[], size = 290): strin
   const spokes = axes
     .map((ax, i) => {
       const end = pointAt(i, 100);
-      const lbl = pointAt(i, 126);
+      const lbl = pointAt(i, 134);
       const anchor =
         Math.abs(lbl.x - cx) < 12 ? 'middle' : lbl.x > cx ? 'start' : 'end';
+      const labelY = lbl.y < cy - maxR * 0.8 ? lbl.y - 6 : lbl.y > cy + maxR * 0.8 ? lbl.y + 4 : lbl.y - 2;
       return (
         `<line x1="${cx}" y1="${cy}" x2="${end.x.toFixed(1)}" y2="${end.y.toFixed(1)}" stroke="#cbd5e1" stroke-width="0.9" />` +
-        `<text x="${lbl.x.toFixed(1)}" y="${(lbl.y - 2).toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="700" fill="#1e293b">${ax.shortTh}</text>` +
-        `<text x="${lbl.x.toFixed(1)}" y="${(lbl.y + 10).toFixed(1)}" text-anchor="${anchor}" font-size="9.5" font-weight="700" fill="${ax.colorHex}">${ax.score}%</text>`
+        `<text x="${lbl.x.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="700" fill="#1e293b">${ax.shortTh}</text>` +
+        `<text x="${lbl.x.toFixed(1)}" y="${(labelY + 11).toFixed(1)}" text-anchor="${anchor}" font-size="9.5" font-weight="700" fill="${ax.colorHex}">${ax.score}%</text>`
       );
     })
     .join('');

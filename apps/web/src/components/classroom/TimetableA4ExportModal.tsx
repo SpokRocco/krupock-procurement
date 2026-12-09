@@ -599,25 +599,26 @@ export function buildTimetableInfographicHtml(params: {
     }
     .slot-bottom {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      margin-top: 8px;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
+      margin-top: 6px;
       font-size: 11px;
       font-weight: 700;
       opacity: 0.95;
     }
-    .loc-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .loc-txt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .time-pill {
       padding: 1px 7px;
       border-radius: 999px;
-      background: rgba(255,255,255,0.22);
+      background: rgba(0,0,0,0.2);
+      font-size: 10.5px;
       white-space: nowrap;
     }
-    td.lunch-td { vertical-align: stretch; }
+    td.lunch-td { vertical-align: middle; height: 1px; }
     .lunch-card {
       height: 100%;
-      min-height: 556px;
+      min-height: 540px;
       border-radius: 18px;
       background: linear-gradient(180deg, #fef9c3 0%, #ffedd5 100%);
       border: 1.5px solid #fcd34d;
@@ -627,7 +628,7 @@ export function buildTimetableInfographicHtml(params: {
       align-items: center;
       justify-content: center;
       gap: 12px;
-      padding: 10px 4px;
+      padding: 14px 4px;
     }
     .lunch-icon { font-size: 22px; }
     .lunch-vert {
