@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { calculateThaiGrade } from '@obec/shared';
-import { BookOpenCheck, CheckSquare, MapPin, Save } from 'lucide-react';
+import { BookOpenCheck, CheckSquare, MapPin } from 'lucide-react';
 import { apiRequest } from '../lib/apiClient';
 import { HomeVisitGisMapDashboard } from '../components/classroom/HomeVisitGisMapDashboard';
+import { AttendanceAndStatsHub } from '../components/classroom/AttendanceAndStatsHub';
 
 interface ClassroomOverviewDto {
   ok: boolean;
@@ -39,14 +40,6 @@ interface ClassroomOverviewDto {
   }>;
 }
 
-const ATT_OPTIONS: Array<{ val: 'PRESENT' | 'LATE' | 'SICK' | 'PERSONAL' | 'ABSENT'; label: string; cls: string }> = [
-  { val: 'PRESENT', label: 'มา', cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
-  { val: 'LATE', label: 'สาย', cls: 'bg-amber-100 text-amber-800 border-amber-300' },
-  { val: 'SICK', label: 'ป่วย', cls: 'bg-sky-100 text-sky-800 border-sky-300' },
-  { val: 'PERSONAL', label: 'ลา', cls: 'bg-violet-100 text-violet-800 border-violet-300' },
-  { val: 'ABSENT', label: 'ขาด', cls: 'bg-rose-100 text-rose-800 border-rose-300' },
-];
-
 export const ClassroomPage: React.FC<{ initialRoute: string; onNavigate?: (path: string) => void }> = ({
   initialRoute,
   onNavigate,
@@ -59,7 +52,6 @@ export const ClassroomPage: React.FC<{ initialRoute: string; onNavigate?: (path:
       ? 'home-visits'
       : 'attendance'
   );
-  const [attMap, setAttMap] = useState<Record<string, 'PRESENT' | 'LATE' | 'SICK' | 'PERSONAL' | 'ABSENT'>>({});
   const [toast, setToast] = useState('');
 
   useEffect(() => {
@@ -71,38 +63,7 @@ export const ClassroomPage: React.FC<{ initialRoute: string; onNavigate?: (path:
   const { data, isLoading } = useQuery({
     queryKey: ['classroom-overview'],
     queryFn: () => apiRequest<ClassroomOverviewDto>('/classroom/overview'),
-  });
-
-  useEffect(() => {
-    if (!data) return;
-    const next: Record<string, 'PRESENT' | 'LATE' | 'SICK' | 'PERSONAL' | 'ABSENT'> = {};
-    data.students.forEach((s) => {
-      const found = data.attendance.find((a) => a.studentId === s.id);
-      next[s.id] = found?.status || 'PRESENT';
-    });
-    setAttMap(next);
-  }, [data]);
-
-  const saveAttMutation = useMutation({
-    mutationFn: () =>
-      apiRequest('/classroom/attendance', {
-        method: 'POST',
-        body: JSON.stringify({
-          classroomId: data?.classrooms[0]?.id || 'cls-p6-1',
-          attendanceDate: data?.date || new Date().toISOString().slice(0, 10),
-          periodNumber: 1,
-          entries: (data?.students || []).map((s) => ({
-            studentId: s.id,
-            status: attMap[s.id] || 'PRESENT',
-          })),
-        }),
-      }),
-    onSuccess: () => {
-      setToast('บันทึกเช็กชื่อประจำวันเรียบร้อยแล้ว');
-      setTimeout(() => setToast(''), 3000);
-      void qc.invalidateQueries({ queryKey: ['classroom-overview'] });
-      void qc.invalidateQueries({ queryKey: ['dashboard-summary'] });
-    },
+    enabled: tab === 'gradebook',
   });
 
   const updateGradeMutation = useMutation({
@@ -125,11 +86,7 @@ export const ClassroomPage: React.FC<{ initialRoute: string; onNavigate?: (path:
     },
   });
 
-  if (isLoading || !data) {
-    return <div className="h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800 animate-pulse" />;
-  }
-
-  const course = data.courses[0];
+  const course = data?.courses[0];
 
   return (
     <div className="space-y-5">
@@ -140,13 +97,17 @@ export const ClassroomPage: React.FC<{ initialRoute: string; onNavigate?: (path:
       )}
 
       {/* Header & Tabs */}
-      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold">
             เสาหลักที่ 1 · งานธุรการชั้นเรียน &amp; วิชาการ (ปพ.5)
           </span>
           <h1 className="text-lg sm:text-xl font-extrabold mt-1">
-            ชั้น {data.classrooms[0]?.gradeLevel}/{data.classrooms[0]?.roomNumber} · {course?.subjectName}
+            {tab === 'attendance'
+              ? 'ระบบเช็คชื่อรายวิชา สถิติการมาเรียน & วิเคราะห์พหุปัญญา 8 ด้าน'
+              : tab === 'home-visits'
+              ? 'ระบบเยี่ยมบ้านนักเรียน แผนที่ GIS & แบบประเมิน SDQ'
+              : `วัดผล ปพ.5 · ${course?.subjectName || 'รายวิชา'}`}
           </h1>
         </div>
 
@@ -158,11 +119,14 @@ export const ClassroomPage: React.FC<{ initialRoute: string; onNavigate?: (path:
               tab === 'attendance' ? 'bg-white dark:bg-slate-900 shadow-2xs text-indigo-600' : 'text-slate-500'
             }`}
           >
-            <CheckSquare className="w-3.5 h-3.5" /> เช็กชื่อรายวัน
+            <CheckSquare className="w-3.5 h-3.5" /> เช็คชื่อรายวิชา &amp; สถิติการมาเรียน
           </button>
           <button
             type="button"
-            onClick={() => setTab('gradebook')}
+            onClick={() => {
+              if (onNavigate) onNavigate('/classroom/pp5-hub');
+              else setTab('gradebook');
+            }}
             className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer ${
               tab === 'gradebook' ? 'bg-white dark:bg-slate-900 shadow-2xs text-indigo-600' : 'text-slate-500'
             }`}
@@ -181,60 +145,14 @@ export const ClassroomPage: React.FC<{ initialRoute: string; onNavigate?: (path:
         </div>
       </div>
 
-      {/* TAB 1: Attendance */}
-      {tab === 'attendance' && (
-        <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-extrabold">เช็กชื่อวันที่ {data.date}</h2>
-            <button
-              type="button"
-              onClick={() => saveAttMutation.mutate()}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Save className="w-3.5 h-3.5" /> บันทึกเช็กชื่อ
-            </button>
-          </div>
-          <div className="space-y-2.5">
-            {data.students.map((st) => {
-              const curr = attMap[st.id] || 'PRESENT';
-              return (
-                <div
-                  key={st.id}
-                  className="rounded-xl border border-slate-200/80 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div>
-                    <span className="text-xs font-mono text-slate-400 mr-2">#{st.studentNumber}</span>
-                    <span className="text-sm font-bold">
-                      {st.prefix}
-                      {st.firstName} {st.lastName}
-                    </span>
-                    <span className="ml-2 text-[11px] font-mono text-slate-400">{st.studentCode}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ATT_OPTIONS.map((op) => (
-                      <button
-                        key={op.val}
-                        type="button"
-                        onClick={() => setAttMap((prev) => ({ ...prev, [st.id]: op.val }))}
-                        className={`px-3 py-1 rounded-full text-xs font-bold border transition cursor-pointer ${
-                          curr === op.val
-                            ? op.cls
-                            : 'bg-slate-50 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        {op.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* TAB 1: Upgraded Timetable-Driven Attendance Hub + Dashboard + Multiple Intelligences Alerts */}
+      {tab === 'attendance' && <AttendanceAndStatsHub onNavigate={onNavigate} />}
 
       {/* TAB 2: Gradebook ปพ.5 */}
-      {tab === 'gradebook' && course && (
+      {tab === 'gradebook' && (isLoading || !data) && (
+        <div className="h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800 animate-pulse" />
+      )}
+      {tab === 'gradebook' && data && course && (
         <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 overflow-x-auto">
           <h2 className="text-sm font-extrabold mb-3">
             ตารางวัดผล ปพ.5 ตามตัวชี้วัด ({course.subjectCode} {course.subjectName})

@@ -34,7 +34,7 @@ import type {
 
 export const timetableRosterRouter = Router();
 
-function buildPp5FromTimetableSlot(
+export function buildPp5FromTimetableSlot(
   db: PlatformDatabase,
   slot: TeacherTimetableSlotEntity,
   teacherFullName: string,

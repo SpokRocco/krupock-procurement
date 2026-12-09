@@ -19,6 +19,7 @@ interface DailyRetroactiveAttendanceModalProps {
   doc: AcademicDocumentDto | null;
   isSaving?: boolean;
   defaultDaysOfWeek?: number[];
+  initialDate?: string | null;
   onClose: () => void;
   onSaveDay: (date: string, hours: number, marks: Record<string, AttendancePenCode>) => void;
   onDeleteDay?: (date: string) => void;
@@ -100,6 +101,7 @@ export const DailyRetroactiveAttendanceModal: React.FC<DailyRetroactiveAttendanc
   doc,
   isSaving,
   defaultDaysOfWeek,
+  initialDate,
   onClose,
   onSaveDay,
   onDeleteDay,
@@ -123,6 +125,14 @@ export const DailyRetroactiveAttendanceModal: React.FC<DailyRetroactiveAttendanc
       setAutoDays(defaultDaysOfWeek);
     }
   }, [open, defaultDaysOfWeek]);
+
+  useEffect(() => {
+    if (open && initialDate) {
+      setSelectedDate(initialDate);
+    } else if (open && !initialDate) {
+      setSelectedDate(todayIso);
+    }
+  }, [open, initialDate, todayIso]);
 
   // Load saved marks whenever selectedDate or doc changes (supports retroactive editing!)
   useEffect(() => {

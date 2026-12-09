@@ -104,11 +104,10 @@ async function getEmbeddedThSarabunCss(): Promise<string> {
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const safeName = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = safeName;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -526,6 +525,183 @@ export async function generateA4PdfFromHtmlString(
   } finally {
     iframe.remove();
   }
+}
+
+/**
+ * Renders a vibrant full-color Infographic element (preserving background images, gradients & glass effects!)
+ * from inside a preview iframe to a crisp High-DPI HTMLCanvasElement.
+ */
+async function renderInfographicElementToCanvas(
+  el: HTMLElement,
+  doc: Document,
+  embeddedSarabunCss: string,
+  scale = 2
+): Promise<HTMLCanvasElement> {
+  const rect = el.getBoundingClientRect();
+  const captureW = Math.max(Math.round(el.scrollWidth || el.offsetWidth || rect.width || 1440), 1100);
+  const captureH = Math.max(Math.round(el.scrollHeight || el.offsetHeight || rect.height || 820), 620);
+
+  // Wait for any <img> tags inside to finish loading
+  const imgs = Array.from(el.querySelectorAll('img'));
+  if (imgs.length > 0) {
+    await Promise.allSettled(
+      imgs.map((img) => {
+        if (img.complete) return Promise.resolve();
+        return new Promise<void>((res) => {
+          const t = window.setTimeout(res, 1500);
+          img.addEventListener('load', () => { window.clearTimeout(t); res(); }, { once: true });
+          img.addEventListener('error', () => { window.clearTimeout(t); res(); }, { once: true });
+        });
+      })
+    );
+  }
+
+  try {
+    const rawStyles = Array.from(doc.querySelectorAll('style'))
+      .map((s) => s.textContent || '')
+      .join('\n')
+      .replace(/@import\s+url\([^)]*\)\s*;?/gi, '');
+
+    const cloned = el.cloneNode(true) as HTMLElement;
+    cloned.style.margin = '0';
+    cloned.style.transform = 'none';
+    cloned.style.width = `${captureW}px`;
+    cloned.style.minHeight = `${captureH}px`;
+    cloned.style.boxSizing = 'border-box';
+
+    await inlineAllImages(cloned);
+
+    const xhtmlWrapper = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+    xhtmlWrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+    xhtmlWrapper.style.margin = '0';
+    xhtmlWrapper.style.padding = '0';
+    xhtmlWrapper.style.width = `${captureW}px`;
+    xhtmlWrapper.style.height = `${captureH}px`;
+    xhtmlWrapper.style.overflow = 'hidden';
+
+    const styleEl = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
+    styleEl.textContent = `${embeddedSarabunCss}\n${rawStyles}\nhtml, body { margin: 0 !important; padding: 0 !important; }`;
+    xhtmlWrapper.appendChild(styleEl);
+    xhtmlWrapper.appendChild(cloned);
+
+    const serializedXhtml = new XMLSerializer().serializeToString(xhtmlWrapper);
+    const svgXml = `<svg xmlns="http://www.w3.org/2000/svg" width="${captureW}" height="${captureH}" viewBox="0 0 ${captureW} ${captureH}"><foreignObject x="0" y="0" width="100%" height="100%">${serializedXhtml}</foreignObject></svg>`;
+    const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgXml)}`;
+
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.decoding = 'sync';
+      const timer = window.setTimeout(() => reject(new Error('SVG infographic timeout')), 9000);
+      image.onload = () => {
+        window.clearTimeout(timer);
+        resolve(image);
+      };
+      image.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error('SVG infographic load failed'));
+      };
+      image.src = svgDataUrl;
+    });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(captureW * scale);
+    canvas.height = Math.round(captureH * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D unavailable');
+    ctx.scale(scale, scale);
+    ctx.drawImage(img, 0, 0, captureW, captureH);
+    canvas.toDataURL('image/png');
+    return canvas;
+  } catch {
+    return await html2canvas(el, {
+      scale,
+      useCORS: true,
+      allowTaint: false,
+      backgroundColor: null,
+      logging: false,
+      width: captureW,
+      height: captureH,
+      windowWidth: captureW + 40,
+      windowHeight: captureH + 40,
+      scrollX: 0,
+      scrollY: 0,
+    });
+  }
+}
+
+/**
+ * Exports a colorful full-width Infographic Poster inside an iframe directly to a crisp 2× PNG Blob.
+ */
+export async function exportInfographicPngFromIframe(
+  iframe: HTMLIFrameElement,
+  selector = '.infographic-poster',
+  scale = 2
+): Promise<{ blob: Blob; width: number; height: number }> {
+  const doc = iframe.contentDocument;
+  if (!doc || !doc.body) {
+    throw new Error('ยังไม่พร้อมส่งออกภาพอินโฟกราฟิก กรุณารอหน้าตัวอย่างโหลดสักครู่');
+  }
+  const embeddedSarabunCss = await getEmbeddedThSarabunCss();
+  await Promise.all([
+    ensureFontsInDocument(document, embeddedSarabunCss),
+    ensureFontsInDocument(doc, embeddedSarabunCss),
+  ]);
+  await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+
+  const target = doc.querySelector<HTMLElement>(selector) || doc.body;
+  const canvas = await renderInfographicElementToCanvas(target, doc, embeddedSarabunCss, scale);
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('ไม่สามารถแปลงเป็นไฟล์ภาพ PNG ได้'))),
+      'image/png',
+      1
+    );
+  });
+  return { blob, width: canvas.width, height: canvas.height };
+}
+
+/**
+ * Exports a colorful full-width Infographic Poster to a SINGLE-SHEET full-bleed PDF
+ * sized cleanly to the exact aspect ratio of the infographic (NEVER cuts or splits to A4!).
+ */
+export async function generateSingleSheetInfographicPdfFromIframe(
+  iframe: HTMLIFrameElement,
+  filename: string,
+  selector = '.infographic-poster'
+): Promise<GeneratedPdfResult> {
+  const doc = iframe.contentDocument;
+  if (!doc || !doc.body) {
+    throw new Error('ยังไม่พร้อมสร้างไฟล์ PDF อินโฟกราฟิก กรุณารอสักครู่');
+  }
+  const embeddedSarabunCss = await getEmbeddedThSarabunCss();
+  await Promise.all([
+    ensureFontsInDocument(document, embeddedSarabunCss),
+    ensureFontsInDocument(doc, embeddedSarabunCss),
+  ]);
+  await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+
+  const target = doc.querySelector<HTMLElement>(selector) || doc.body;
+  const canvas = await renderInfographicElementToCanvas(target, doc, embeddedSarabunCss, 2);
+
+  // Convert pixel dimensions to mm (at 96 DPI base, keeping wide poster 1-sheet ratio)
+  const widthMm = 360;
+  const heightMm = Math.max(160, Math.round((canvas.height / Math.max(1, canvas.width)) * widthMm));
+  const orientation = widthMm >= heightMm ? 'landscape' : 'portrait';
+
+  const pdf = new jsPDF({
+    orientation,
+    unit: 'mm',
+    format: [widthMm, heightMm],
+    compress: true,
+  });
+
+  const imgData = canvas.toDataURL('image/png');
+  pdf.addImage(imgData, 'PNG', 0, 0, widthMm, heightMm, undefined, 'FAST');
+
+  const safeName = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
+  const blob = pdf.output('blob');
+  const file = new File([blob], safeName, { type: 'application/pdf' });
+  return { blob, file, pageCount: 1 };
 }
 
 export function buildSocialShareUrls(shareUrl: string, title: string, summary: string) {

@@ -1061,7 +1061,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
               onClick={() => setTimetableExportOpen(true)}
               className="px-4 py-2 rounded-full bg-white text-indigo-800 hover:bg-amber-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
             >
-              <Printer className="w-4 h-4" /> พิมพ์ / ส่งออก A4 แนวนอน (PDF · Google Docs)
+              <Printer className="w-4 h-4" /> พิมพ์ตารางสอน (2 เวอร์ชัน · อินโฟกราฟิกสีสัน / A4)
             </button>
           </div>
         </div>
@@ -1294,7 +1294,7 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                 onClick={() => setTimetableExportOpen(true)}
                 className="px-3.5 py-2 rounded-full border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 font-black inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5" /> A4 แนวนอน (PDF / Google Docs)
+                <Printer className="w-3.5 h-3.5" /> พิมพ์ 2 เวอร์ชัน (อินโฟกราฟิกสีสัน / A4)
               </button>
               <button
                 type="button"
