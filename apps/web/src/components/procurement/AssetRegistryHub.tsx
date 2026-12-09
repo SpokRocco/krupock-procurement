@@ -2,17 +2,22 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calculator,
+  Camera,
   CheckCircle2,
   Database,
   Download,
   ExternalLink,
   FileText,
   History,
+  Image as ImageIcon,
+  LayoutGrid,
   Link2,
+  List,
   Package,
   Plus,
   Printer,
   QrCode,
+  ScanLine,
   Search,
   Sparkles,
   Trash2,
@@ -22,11 +27,16 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import { useAuth } from '../../context/AuthContext';
+import { resizeImageFileToDataUrl } from '../../lib/imageResizeHelper';
 import {
   AssetRegistryItemDto,
   AssetReportA4PortraitModal,
   DepreciationRowDto,
 } from './AssetReportA4PortraitModal';
+import {
+  AssetQrDetailPopupModal,
+  AssetQrScannerModal,
+} from './AssetQrDetailPopupModal';
 
 interface AssetRegistryAllResponse {
   ok: boolean;
@@ -99,9 +109,12 @@ export const AssetRegistryHub: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState('');
   const [locFilter, setLocFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [registryViewMode, setRegistryViewMode] = useState<'table' | 'gallery'>('gallery');
+  const [qrDetailAsset, setQrDetailAsset] = useState<AssetRegistryItemDto | null>(null);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [toast, setToast] = useState('');
 
-  // Add Asset Modal
+  // Add Asset Modal (supports multiple photos!)
   const [addOpen, setAddOpen] = useState(false);
   const [newAsset, setNewAsset] = useState({
     assetCode: 'หค.7440-0101-020/2569',
@@ -117,7 +130,7 @@ export const AssetRegistryHub: React.FC = () => {
     specifications: '',
     sellerName: '',
     acquisitionMethod: 'ตกลงราคา',
-    assetImageUrl: '',
+    images: [] as string[],
   });
 
   // Native DB Management state (100% KRUPOCK.COM)
@@ -138,7 +151,7 @@ export const AssetRegistryHub: React.FC = () => {
   // Official A4 Portrait Report Modal State
   const [reportModal, setReportModal] = useState<{
     open: boolean;
-    mode: 'SCHOOL_OVERVIEW_A4' | 'INDIVIDUAL_LEDGER_A4';
+    mode: 'SCHOOL_OVERVIEW_A4' | 'INDIVIDUAL_LEDGER_A4' | 'QR_STICKER_SHEET_A4';
     titleTh: string;
     reportCode: string;
     fiscalYear: string;
@@ -195,14 +208,29 @@ export const AssetRegistryHub: React.FC = () => {
           ...newAsset,
           assetPrice: Number(newAsset.assetPrice) || 0,
           usefulLife: Number(newAsset.usefulLife) || 3,
+          images: newAsset.images,
         }),
       }),
     onSuccess: async () => {
       setAddOpen(false);
+      setNewAsset((prev) => ({ ...prev, assetName: '', modelBrand: '', specifications: '', images: [] }));
       await qc.invalidateQueries({ queryKey: ['asset-registry-all'] });
-      showToast('บันทึกครุภัณฑ์ใหม่ลงฐานข้อมูลเรียบร้อย!');
+      showToast('บันทึกครุภัณฑ์ใหม่พร้อมรูปภาพและสร้าง QR Code อัตโนมัติเรียบร้อย!');
     },
     onError: (e) => showToast(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'),
+  });
+
+  const updateAssetPhotosMutation = useMutation({
+    mutationFn: (payload: { id: string; images: string[] }) =>
+      apiRequest<{ ok: boolean; item: AssetRegistryItemDto }>(`/assets-registry/items/${payload.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ images: payload.images }),
+      }),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ['asset-registry-all'] });
+      if (res?.item) setQrDetailAsset(res.item);
+      showToast('อัปเดตรูปภาพครุภัณฑ์ลงฐานข้อมูลเรียบร้อย!');
+    },
   });
 
   const deleteAssetMutation = useMutation({
@@ -352,6 +380,21 @@ export const AssetRegistryHub: React.FC = () => {
     });
   };
 
+  const openQrStickerSheetA4 = (itemsToPrint: AssetRegistryItemDto[]) => {
+    setReportModal({
+      open: true,
+      mode: 'QR_STICKER_SHEET_A4',
+      titleTh: `แผ่นสติกเกอร์ QR Code ครุภัณฑ์ทั้งหมด (${itemsToPrint.length} ชิ้น)`,
+      reportCode: 'QR-STICKER-2569',
+      fiscalYear: '2569',
+      filterSummary: `สติกเกอร์ QR ติดครุภัณฑ์ ${itemsToPrint.length} รายการ`,
+      items: itemsToPrint,
+      singleAsset: null,
+      depreciationRows: [],
+      canSaveToDb: false,
+    });
+  };
+
   const openIndividualLedgerA4 = async (asset: AssetRegistryItemDto) => {
     try {
       const res = await apiRequest<{
@@ -401,6 +444,20 @@ export const AssetRegistryHub: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => setQrScannerOpen(true)}
+              className="px-3.5 py-2 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <ScanLine className="w-4 h-4" /> สแกน QR ดูข้อมูลครุภัณฑ์
+            </button>
+            <button
+              type="button"
+              onClick={() => openQrStickerSheetA4(filteredItems.length > 0 ? filteredItems : d?.items || [])}
+              className="px-3.5 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-amber-300 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <QrCode className="w-4 h-4" /> พิมพ์สติกเกอร์ QR ทั้งหมด (A4)
+            </button>
+            <button
+              type="button"
               onClick={() =>
                 openOverviewA4Report(
                   filteredItems.length > 0 ? filteredItems : d?.items || [],
@@ -411,7 +468,7 @@ export const AssetRegistryHub: React.FC = () => {
               }
               className="px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
             >
-              <Printer className="w-4 h-4" /> ออกรายงานภาพรวม A4 แนวตั้ง (PDF · TH Sarabun)
+              <Printer className="w-4 h-4" /> รายงานครุภัณฑ์ทั้งหมด (A4 แนวตั้ง)
             </button>
             <button
               type="button"
@@ -529,8 +586,131 @@ export const AssetRegistryHub: React.FC = () => {
               <option value="ชำรุด">ชำรุด</option>
               <option value="อยู่ระหว่างซ่อม">อยู่ระหว่างซ่อม</option>
             </select>
+            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 font-black">
+              <button
+                type="button"
+                onClick={() => setRegistryViewMode('gallery')}
+                className={`px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer ${
+                  registryViewMode === 'gallery'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                    : 'text-slate-500'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" /> แกลเลอรีรูป + QR
+              </button>
+              <button
+                type="button"
+                onClick={() => setRegistryViewMode('table')}
+                className={`px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer ${
+                  registryViewMode === 'table'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                    : 'text-slate-500'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" /> ตารางรายละเอียด
+              </button>
+            </div>
           </div>
 
+          {registryViewMode === 'gallery' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+              {filteredItems.map((item) => {
+                const photo = item.images?.[0] || '';
+                const photoCount = (item.images || []).filter(Boolean).length;
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs hover:shadow-md transition flex flex-col"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setQrDetailAsset(item)}
+                      className="relative h-40 w-full bg-slate-100 dark:bg-slate-950 flex items-center justify-center overflow-hidden cursor-pointer group"
+                    >
+                      {photo ? (
+                        <img
+                          src={photo}
+                          alt={item.assetName}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="text-center text-slate-400 space-y-1">
+                          <ImageIcon className="w-8 h-8 mx-auto opacity-60" />
+                          <div className="text-[10.5px] font-bold">คลิกเพื่อเพิ่มรูป &amp; ดู QR</div>
+                        </div>
+                      )}
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-600/95 text-white text-[10px] font-black shadow-xs">
+                        {item.assetStatus}
+                      </span>
+                      <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-slate-900/80 text-amber-300 text-[10px] font-black inline-flex items-center gap-1">
+                        <QrCode className="w-3 h-3" /> QR
+                      </span>
+                      {photoCount > 1 && (
+                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/70 text-white text-[10px] font-bold">
+                          +{photoCount} รูป
+                        </span>
+                      )}
+                    </button>
+
+                    <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="font-mono text-[11px] font-black text-indigo-700 dark:text-indigo-300">
+                          {item.assetCode}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setQrDetailAsset(item)}
+                          className="text-left font-black text-sm text-slate-900 dark:text-white hover:text-indigo-600 line-clamp-2 cursor-pointer"
+                        >
+                          {item.assetName} {item.modelBrand ? `(${item.modelBrand})` : ''}
+                        </button>
+                        <div className="text-[11px] text-slate-500">
+                          {item.assetLocation || '-'} · {item.assetCustodian || '-'}
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10.5px] text-slate-400">{item.assetAcquisitionDate}</span>
+                          <span className="font-mono font-black text-emerald-700 dark:text-emerald-300 text-sm">
+                            {(Number(item.assetPrice) || 0).toLocaleString('th-TH')} ฿
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setQrDetailAsset(item)}
+                            className="flex-1 py-1.5 px-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <QrCode className="w-3.5 h-3.5" /> QR / รูปภาพ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void openIndividualLedgerA4(item)}
+                            className="py-1.5 px-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                            title="ออกทะเบียนคุมรายชิ้น A4"
+                          >
+                            <FileText className="w-3.5 h-3.5" /> A4
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`ลบครุภัณฑ์ "${item.assetCode}" หรือไม่?`)) {
+                                deleteAssetMutation.mutate(item.id);
+                              }
+                            }}
+                            className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto shadow-xs">
             <table className="w-full min-w-[920px] text-left border-collapse">
               <thead>
@@ -548,19 +728,29 @@ export const AssetRegistryHub: React.FC = () => {
                 {filteredItems.map((item) => (
                   <tr key={item.id} className="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40">
                     <td className="py-2 px-3">
-                      {item.images?.[0] ? (
-                        <a href={item.images[0]} target="_blank" rel="noreferrer">
+                      <button
+                        type="button"
+                        onClick={() => setQrDetailAsset(item)}
+                        className="relative block cursor-pointer group"
+                        title="คลิกดูรูปภาพทั้งหมดและ QR Code"
+                      >
+                        {item.images?.[0] ? (
                           <img
                             src={item.images[0]}
                             alt={item.assetName}
-                            className="w-10 h-10 rounded-lg object-cover border border-slate-200"
+                            className="w-11 h-11 rounded-lg object-cover border border-slate-200 group-hover:border-indigo-500"
                           />
-                        </a>
-                      ) : (
-                        <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
-                          <Package className="w-4 h-4" />
-                        </div>
-                      )}
+                        ) : (
+                          <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 group-hover:bg-indigo-50 group-hover:text-indigo-600">
+                            <Camera className="w-4 h-4" />
+                          </div>
+                        )}
+                        {(item.images?.length || 0) > 1 && (
+                          <span className="absolute -bottom-1 -right-1 px-1 rounded bg-indigo-600 text-white text-[9px] font-black">
+                            +{item.images.length}
+                          </span>
+                        )}
+                      </button>
                     </td>
                     <td className="py-2 px-2 font-mono font-black text-indigo-700 dark:text-indigo-300">
                       {item.assetCode}
@@ -595,6 +785,14 @@ export const AssetRegistryHub: React.FC = () => {
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => setQrDetailAsset(item)}
+                          className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 font-black inline-flex items-center gap-1 cursor-pointer"
+                          title="เปิดป๊อปอัปข้อมูล + รูปภาพ + สติกเกอร์ QR Code"
+                        >
+                          <QrCode className="w-3.5 h-3.5" /> QR
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => void openIndividualLedgerA4(item)}
                           className="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-black inline-flex items-center gap-1 cursor-pointer"
                           title="ออกทะเบียนคุมทรัพย์สิน A4 แนวตั้ง + ค่าเสื่อมราคา"
@@ -619,6 +817,7 @@ export const AssetRegistryHub: React.FC = () => {
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
@@ -662,7 +861,42 @@ export const AssetRegistryHub: React.FC = () => {
           </div>
 
           {depQuery.data && (
-            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <div className="space-y-3">
+              {/* Asset Photo + Quick QR Strip on Depreciation Tab */}
+              <div className="rounded-xl border border-indigo-200 dark:border-slate-700 bg-indigo-50/40 dark:bg-slate-950 p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {depQuery.data.asset.images?.[0] ? (
+                    <img
+                      src={depQuery.data.asset.images[0]}
+                      alt={depQuery.data.asset.assetName}
+                      className="w-16 h-16 rounded-xl object-cover border border-slate-200"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
+                      <Package className="w-6 h-6" />
+                    </div>
+                  )}
+                  <div>
+                    <div className="font-mono font-black text-indigo-700 dark:text-indigo-300">
+                      {depQuery.data.asset.assetCode}
+                    </div>
+                    <div className="font-black text-sm text-slate-900 dark:text-white">
+                      {depQuery.data.asset.assetName} ({depQuery.data.asset.modelBrand || '-'})
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {depQuery.data.asset.assetLocation} · ผู้รับผิดชอบ: {depQuery.data.asset.assetCustodian}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQrDetailAsset(depQuery.data!.asset)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 text-amber-300 font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <QrCode className="w-4 h-4" /> ดูรูปภาพ &amp; สติกเกอร์ QR
+                </button>
+              </div>
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-800 text-[11px] text-slate-600">
@@ -693,6 +927,7 @@ export const AssetRegistryHub: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </div>
@@ -1083,29 +1318,47 @@ export const AssetRegistryHub: React.FC = () => {
                 />
               </label>
               <label className="space-y-1 col-span-2">
-                <span className="font-bold">อัปโหลดรูปภาพครุภัณฑ์ (เก็บในฐานข้อมูล KRUPOCK.COM โดยตรง)</span>
+                <span className="font-bold">อัปโหลดรูปภาพครุภัณฑ์ (รองรับหลายรูป · เก็บในฐานข้อมูล KRUPOCK.COM)</span>
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      if (typeof reader.result === 'string') {
-                        setNewAsset((prev) => ({ ...prev, assetImageUrl: reader.result as string }));
-                      }
-                    };
-                    reader.readAsDataURL(f);
+                  multiple
+                  onChange={async (e) => {
+                    const files = Array.from(e.target.files || []);
+                    if (files.length === 0) return;
+                    const urls: string[] = [];
+                    for (const f of files.slice(0, 6)) {
+                      urls.push(await resizeImageFileToDataUrl(f, 960, 960, 0.84));
+                    }
+                    setNewAsset((prev) => ({ ...prev, images: [...prev.images, ...urls] }));
+                    e.target.value = '';
                   }}
                   className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-[11px]"
                 />
-                {newAsset.assetImageUrl && (
-                  <img
-                    src={newAsset.assetImageUrl}
-                    alt="preview"
-                    className="h-20 rounded-xl border border-slate-200 object-cover mt-1"
-                  />
+                {newAsset.images.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mt-1.5">
+                    {newAsset.images.map((img, i) => (
+                      <div key={i} className="relative">
+                        <img
+                          src={img}
+                          alt={`preview-${i}`}
+                          className="w-16 h-16 rounded-xl border border-slate-200 object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewAsset((prev) => ({
+                              ...prev,
+                              images: prev.images.filter((_, idx) => idx !== i),
+                            }))
+                          }
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </label>
             </div>
@@ -1150,6 +1403,44 @@ export const AssetRegistryHub: React.FC = () => {
         }
         isSavingDb={saveReportSnapshotMutation.isPending}
         onToast={showToast}
+      />
+
+      {/* ASSET QR CODE + MULTI-PHOTO DETAIL POP-UP MODAL */}
+      <AssetQrDetailPopupModal
+        open={Boolean(qrDetailAsset)}
+        asset={qrDetailAsset}
+        schoolName="โรงเรียนบ้านหาดเค็ด"
+        onClose={() => setQrDetailAsset(null)}
+        onOpenIndividualA4={(asset) => {
+          setQrDetailAsset(null);
+          void openIndividualLedgerA4(asset);
+        }}
+        onQuickInspect={(asset) => {
+          setQrDetailAsset(null);
+          setInspectCode(asset.assetCode);
+          setSubTab('repairs');
+          showToast(`กรอกรหัส ${asset.assetCode} ในฟอร์มตรวจนับประจำปีแล้ว`);
+        }}
+        onAddPhoto={async (asset, dataUrl) => {
+          await updateAssetPhotosMutation.mutateAsync({
+            id: asset.id,
+            images: [...(asset.images || []), dataUrl],
+          });
+        }}
+        onRemovePhoto={async (asset, idx) => {
+          await updateAssetPhotosMutation.mutateAsync({
+            id: asset.id,
+            images: (asset.images || []).filter((_, i) => i !== idx),
+          });
+        }}
+      />
+
+      {/* ASSET QR CODE SCANNER MODAL */}
+      <AssetQrScannerModal
+        open={qrScannerOpen}
+        assets={d?.items || []}
+        onClose={() => setQrScannerOpen(false)}
+        onAssetDetected={(asset) => setQrDetailAsset(asset)}
       />
     </div>
   );

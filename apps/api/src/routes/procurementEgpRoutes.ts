@@ -17,8 +17,15 @@ import {
   adaptWebTextToObecPo,
   analyzeBookCodes,
   analyzeDeliveryNote,
+  analyzeProcurementProjectImage,
   analyzeRedHighlights,
 } from '../services/geminiProcurementAiService.js';
+import {
+  exportProjectToEgpBiddingCsv,
+  exportProjectToOcdsBiddingJson,
+  fetchLiveEgpPublicFeed,
+  parseEgpBiddingFileContent,
+} from '../services/egpBiddingFileService.js';
 import {
   generateProcurementDocxBuffer,
   ProcurementDocMode,
@@ -718,5 +725,106 @@ procurementEgpRouter.post(
     }
     const result = await adaptWebTextToObecPo({ pastedWebText, baseTemplateBody, apiKey });
     res.json({ ok: true, ...result });
+  }
+);
+
+procurementEgpRouter.post(
+  '/ai/scan-project-image',
+  authenticateJwt,
+  requirePermission('PROCUREMENT', 'create'),
+  async (req, res) => {
+    const { imageBase64, mimeType, rawText, fiscalYear, apiKey } = req.body || {};
+    if (!imageBase64 && !String(rawText || '').trim()) {
+      res.status(400).json({ ok: false, error: 'กรุณาอัปโหลดรูปภาพเอกสารโครงการหรือวางข้อความก่อนวิเคราะห์' });
+      return;
+    }
+    const result = await analyzeProcurementProjectImage({
+      imageBase64,
+      mimeType,
+      rawText,
+      fiscalYear,
+      apiKey,
+    });
+    res.json({ ok: true, ...result });
+  }
+);
+
+// ---------------------------------------------------------------------------
+// 5. e-GP Bidding File Importer, Live RSS Lookup, & OCDS/CSV Bidding Export
+// ---------------------------------------------------------------------------
+procurementEgpRouter.post(
+  '/egp/parse-bidding-file',
+  authenticateJwt,
+  requirePermission('PROCUREMENT', 'create'),
+  (req, res) => {
+    const { content, fileName, fiscalYear } = req.body || {};
+    if (!String(content || '').trim()) {
+      res.status(400).json({ ok: false, error: 'กรุณาเลือกไฟล์ Bidding File (CSV/JSON/XML) หรือวางลิงก์/ข้อมูล e-GP' });
+      return;
+    }
+    const parsed = parseEgpBiddingFileContent({
+      content: String(content),
+      fileName: typeof fileName === 'string' ? fileName : undefined,
+      defaultFiscalYear: typeof fiscalYear === 'string' ? fiscalYear : '2570',
+    });
+    res.json({ ok: true, ...parsed });
+  }
+);
+
+procurementEgpRouter.post(
+  '/egp/fetch-live',
+  authenticateJwt,
+  requirePermission('PROCUREMENT', 'read'),
+  async (req, res) => {
+    const { deptId, deptsubId, methodId, anounceType, projectId, fiscalYear } = req.body || {};
+    const result = await fetchLiveEgpPublicFeed({
+      deptId: typeof deptId === 'string' ? deptId : undefined,
+      deptsubId: typeof deptsubId === 'string' ? deptsubId : undefined,
+      methodId: typeof methodId === 'string' ? methodId : undefined,
+      anounceType: typeof anounceType === 'string' ? anounceType : undefined,
+      projectId: typeof projectId === 'string' ? projectId : undefined,
+      fiscalYear: typeof fiscalYear === 'string' ? fiscalYear : '2570',
+    });
+    res.json(result);
+  }
+);
+
+procurementEgpRouter.get(
+  '/projects/:id/egp-bidding-file',
+  authenticateJwt,
+  requirePermission('PROCUREMENT', 'export'),
+  (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const project = db.procurements.find((p) => p.id === req.params.id);
+    if (!project) {
+      res.status(404).json({ ok: false, error: 'ไม่พบโครงการที่ระบุ' });
+      return;
+    }
+    const format = String(req.query.format || 'json').toLowerCase();
+    const schoolName = db.settings?.schoolName || 'โรงเรียนบ้านหาดเค็ด';
+    const schoolCode = db.settings?.schoolCode || '1055250417';
+    const safeId = (project.egpProjectNo || project.poNumber || project.id).replace(/[^A-Za-z0-9_-]/g, '_');
+
+    logAudit(
+      req.authUser!,
+      'EXPORT_REPORT',
+      'PROCUREMENT',
+      'EgpBiddingFile',
+      `ส่งออก e-GP Bidding File (${format.toUpperCase()}) โครงการ ${project.poNumber}`,
+      project.id
+    );
+
+    if (format === 'csv') {
+      const csv = exportProjectToEgpBiddingCsv(project, schoolName);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="eGP_Bidding_${safeId}.csv"`);
+      res.send(csv);
+      return;
+    }
+
+    const ocdsJson = exportProjectToOcdsBiddingJson(project, schoolName, schoolCode);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="eGP_Bidding_OCDS_${safeId}.json"`);
+    res.send(JSON.stringify(ocdsJson, null, 2));
   }
 );

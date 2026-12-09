@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Award, Download, FileSpreadsheet, Printer } from 'lucide-react';
+import { Award, BookOpen, Download, FileSpreadsheet, Printer } from 'lucide-react';
 import { apiRequest, buildReportDownloadUrl } from '../lib/apiClient';
+import { ExecutiveAnalyticsReportStudioModal } from '../components/ExecutiveAnalyticsReportStudioModal';
 
 const TEMPLATES = [
   { code: 'OBEC_MEMO', title: '1. บันทึกข้อความขออนุมัติ (OBEC_MEMO)', desc: 'ตราครุฑ 1.5 ซม. ตามระเบียบสารบรรณ' },
@@ -16,6 +17,7 @@ export const ReportsCenterPage: React.FC<{ initialTemplate?: string }> = ({
   const [templateCode, setTemplateCode] = useState(initialTemplate);
   const [numeralStyle, setNumeralStyle] = useState<'arabic' | 'thai'>('arabic');
   const [includeGaruda, setIncludeGaruda] = useState(true);
+  const [execStudioOpen, setExecStudioOpen] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ['report-preview', templateCode, numeralStyle, includeGaruda],
@@ -47,6 +49,13 @@ export const ReportsCenterPage: React.FC<{ initialTemplate?: string }> = ({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setExecStudioOpen(true)}
+              className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:brightness-105 text-white text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5" /> รายงานสถิติ Dashboard (แยก / ร่วมรายเดือน / เล่มรวม A4)
+            </button>
             <button
               type="button"
               onClick={() => setNumeralStyle((s) => (s === 'arabic' ? 'thai' : 'arabic'))}
@@ -112,6 +121,12 @@ export const ReportsCenterPage: React.FC<{ initialTemplate?: string }> = ({
           </div>
         )}
       </div>
+
+      <ExecutiveAnalyticsReportStudioModal
+        open={execStudioOpen}
+        onClose={() => setExecStudioOpen(false)}
+        initialMode="FULL_BOUND_BOOK"
+      />
     </div>
   );
 };

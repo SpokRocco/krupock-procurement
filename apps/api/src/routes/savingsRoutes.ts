@@ -21,6 +21,7 @@ import type {
   SavingsReportArchiveEntity,
   StudentSavingEntryEntity,
 } from '../types/storeTypes.js';
+import { analyzeSavingsNotebookImage } from '../services/geminiClassroomVisionService.js';
 
 export const savingsRouter = Router();
 
@@ -403,6 +404,135 @@ savingsRouter.post(
     );
 
     res.json({ ok: true, savedCount });
+  }
+);
+
+// ============================================================================
+// 3.5 AI IMAGE ANALYSIS FOR MONTHLY/DAILY SAVINGS NOTEBOOK + BATCH MONTH SAVE
+// ============================================================================
+savingsRouter.post(
+  '/ai-analyze-image',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  async (req: AuthenticatedRequest, res) => {
+    const body = req.body || {};
+    const monthKey = String(body.month_key || '2569-12').trim();
+    const gradeLevel = String(body.grade_level || 'ป.5').trim();
+    const roomNumber = String(body.room_number || '1').trim();
+    const defaultDay = Math.max(1, Math.min(31, Number(body.default_day) || 5));
+    const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64 : undefined;
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType : undefined;
+    const rawText = typeof body.rawText === 'string' ? body.rawText : undefined;
+    const apiKey = typeof body.apiKey === 'string' ? body.apiKey : undefined;
+
+    if (!imageBase64 && !rawText?.trim()) {
+      res.status(400).json({ ok: false, error: 'กรุณาอัปโหลดภาพถ่ายหน้าสมุดออมเงินหรือวางข้อความก่อนวิเคราะห์' });
+      return;
+    }
+
+    const db = getDb();
+    const students = (db.schoolMasterStudents || [])
+      .filter(
+        (s) =>
+          s.status === 'ACTIVE' && s.grade_level === gradeLevel && s.room_number === roomNumber
+      )
+      .sort((a, b) => a.student_number - b.student_number);
+
+    const { adYear, month } = parseMonthKey(monthKey);
+    const daysInMonth = new Date(adYear, month, 0).getDate();
+
+    const result = await analyzeSavingsNotebookImage({
+      imageBase64,
+      mimeType,
+      rawText,
+      monthKey,
+      gradeLevel,
+      daysInMonth,
+      defaultDay: Math.min(defaultDay, daysInMonth),
+      roster: students.map((s) => ({
+        student_id: s.id,
+        student_number: s.student_number,
+        student_code: s.student_code,
+        full_name: s.full_name,
+      })),
+      apiKey,
+    });
+
+    res.json({ ok: true, ...result });
+  }
+);
+
+savingsRouter.post(
+  '/batch-month',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  (req: AuthenticatedRequest, res) => {
+    const body = req.body || {};
+    const grade_level = String(body.grade_level || '').trim();
+    const room_number = String(body.room_number || '1').trim();
+    const month_key = String(body.month_key || '').trim();
+    const entries = Array.isArray(body.entries) ? body.entries : [];
+
+    if (!grade_level || !month_key) {
+      res.status(400).json({ ok: false, error: 'กรุณาระบุระดับชั้นและเดือนที่บันทึก' });
+      return;
+    }
+
+    const db = getDb();
+    const access = resolveTeacherAccessScope(req, db);
+    if (!access.isSuperAdmin && !access.allowedGradeSet.has(grade_level)) {
+      res.status(403).json({
+        ok: false,
+        error: `คุณไม่มีสิทธิ์บันทึกข้อมูลของชั้น ${grade_level}`,
+      });
+      return;
+    }
+
+    const { beYear, adYear, month } = parseMonthKey(month_key);
+    const normMonthKey = `${beYear}-${String(month).padStart(2, '0')}`;
+    const daysInMonth = new Date(adYear, month, 0).getDate();
+    const nowIso = new Date().toISOString();
+    const list = [...(db.studentSavingEntries || [])];
+    let savedCount = 0;
+
+    for (const raw of entries) {
+      const student_id = String(raw.student_id || '').trim();
+      const day = Math.max(1, Math.min(daysInMonth, Math.round(Number(raw.day) || 1)));
+      const amount = Number(raw.amount);
+      if (!student_id || !Number.isFinite(amount) || amount === 0) continue;
+
+      const date = `${adYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const idx = list.findIndex((e) => e.student_id === student_id && e.date === date);
+      const entity: StudentSavingEntryEntity = {
+        id: idx >= 0 ? list[idx].id : `sav-${date}-${student_id}`,
+        student_id,
+        grade_level,
+        room_number,
+        date,
+        month_key: normMonthKey,
+        amount: Number(amount.toFixed(2)),
+        tx_type: amount < 0 ? 'WITHDRAW' : 'DEPOSIT',
+        note: String(raw.note || 'บันทึกจากสแกนภาพสมุดออมเงิน AI (ตรวจยืนยันแล้ว)').trim(),
+        recorded_by: req.authUser!.id,
+        updated_at: nowIso,
+      };
+      if (idx >= 0) list[idx] = entity;
+      else list.push(entity);
+      savedCount += 1;
+    }
+
+    db.studentSavingEntries = list;
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'STUDENT_SAVINGS',
+      'StudentSavingEntry',
+      `ยืนยันบันทึกการออมเงินรายเดือนจาก AI สแกนสมุด ชั้น ${grade_level}/${room_number} (${normMonthKey}) จำนวน ${savedCount} รายการ`
+    );
+
+    res.json({ ok: true, savedCount, month_key: normMonthKey });
   }
 );
 

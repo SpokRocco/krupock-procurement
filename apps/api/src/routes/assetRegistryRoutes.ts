@@ -248,7 +248,11 @@ assetRegistryRouter.post(
       unit: String(b.unit || '').trim(),
       specifications: String(b.specifications || '').trim(),
       transferLogs: [`${nowIso.slice(0, 10)}: รับเข้าระบบโดย ${req.authUser!.fullName}`],
-      images: Array.isArray(b.images) ? b.images.filter(Boolean) : [],
+      images: Array.isArray(b.images)
+        ? b.images.filter(Boolean)
+        : typeof b.assetImageUrl === 'string' && b.assetImageUrl.trim()
+        ? [b.assetImageUrl.trim()]
+        : [],
       sellerName: String(b.sellerName || '').trim(),
       sellerAddress: String(b.sellerAddress || '').trim(),
       sellerPhone: String(b.sellerPhone || '').trim(),
@@ -329,7 +333,11 @@ assetRegistryRouter.put(
           ? String(b.acquisitionMethod).trim()
           : cur.acquisitionMethod,
       transferLogs: nextLogs,
-      images: Array.isArray(b.images) ? b.images.filter(Boolean) : cur.images,
+      images: Array.isArray(b.images)
+        ? b.images.filter(Boolean)
+        : typeof b.assetImageUrl === 'string' && b.assetImageUrl.trim()
+        ? [b.assetImageUrl.trim(), ...(cur.images || [])]
+        : cur.images,
       updatedAt: nowIso,
     };
 
@@ -597,4 +605,52 @@ assetRegistryRouter.post('/import-backup', authenticateJwt, (req: AuthenticatedR
     'native-db'
   );
   res.json({ ok: true, importedItems: payload.items.length });
+});
+
+// ============================================================================
+// 7. PUBLIC QR SCAN ASSET LOOKUP (สแกน QR สติกเกอร์ติดอุปกรณ์ → แสดงป๊อปอัปข้อมูลทันที)
+// ============================================================================
+assetRegistryRouter.get('/public/qr/:code', (req, res) => {
+  const rawCode = decodeURIComponent(String(req.params.code || '')).trim();
+  const norm = rawCode.toLowerCase();
+  const db = getDb();
+  const items = db.assetRegistryItems || [];
+  const asset = items.find(
+    (i) =>
+      i.id.toLowerCase() === norm ||
+      i.assetCode.toLowerCase() === norm ||
+      i.assetCode.replace(/\s+/g, '').toLowerCase() === norm.replace(/\s+/g, '')
+  );
+
+  if (!asset) {
+    res.status(404).json({ ok: false, error: `ไม่พบครุภัณฑ์รหัส "${rawCode}" ในฐานข้อมูลโรงเรียนบ้านหาดเค็ด` });
+    return;
+  }
+
+  const schedule = computeThaiDepreciationSchedule(asset);
+  const latestInspection = (db.assetInspectionLogs || [])
+    .filter((l) => l.assetCode === asset.assetCode)
+    .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+  const repairHistory = (db.assetRepairRequests || []).filter(
+    (r) => r.assetId === asset.assetCode || r.assetId === asset.id
+  );
+
+  res.json({
+    ok: true,
+    schoolName: db.settings?.schoolName || 'โรงเรียนบ้านหาดเค็ด',
+    schoolCodeObec: db.settings?.schoolCode || '1055250417',
+    affiliation: 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1',
+    asset,
+    depreciation: {
+      totalValue: schedule.totalValue,
+      usefulLife: schedule.usefulLife,
+      ratePercent: schedule.ratePercent,
+      annualDepreciation: schedule.annualDepreciation,
+      latestNetBookValue:
+        schedule.rows[schedule.rows.length - 1]?.netBookValue ?? schedule.totalValue,
+      rows: schedule.rows,
+    },
+    latestInspection,
+    repairHistory,
+  });
 });

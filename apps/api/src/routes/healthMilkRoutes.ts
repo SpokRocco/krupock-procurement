@@ -11,6 +11,7 @@ import {
   SCHOOL_LEVEL_GROUPS,
   type SchoolLevelGroupKey,
 } from '../store/healthMilkDefaults.js';
+import { analyzeGrowthNotebookImage } from '../services/geminiClassroomVisionService.js';
 import { SCHOOL_GRADE_LEVELS } from '../store/timetableRosterDefaults.js';
 import {
   gradeToDivisionKey,
@@ -617,5 +618,65 @@ healthMilkRouter.post(
     );
 
     res.json({ ok: true, savedCount });
+  }
+);
+
+// ============================================================================
+// 4. AI IMAGE ANALYSIS FOR MONTHLY WEIGHT & HEIGHT NOTEBOOK (Review Before Save)
+// ============================================================================
+healthMilkRouter.post(
+  '/growth/ai-analyze-image',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  async (req: AuthenticatedRequest, res) => {
+    const body = req.body || {};
+    const monthKey = String(body.month_key || '2569-12').trim();
+    const gradeLevel = String(body.grade_level || 'ป.5').trim();
+    const roomNumber = String(body.room_number || '1').trim();
+    const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64 : undefined;
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType : undefined;
+    const rawText = typeof body.rawText === 'string' ? body.rawText : undefined;
+    const apiKey = typeof body.apiKey === 'string' ? body.apiKey : undefined;
+
+    if (!imageBase64 && !rawText?.trim()) {
+      res.status(400).json({ ok: false, error: 'กรุณาอัปโหลดรูปภาพหน้าสมุดหรือวางข้อความก่อนวิเคราะห์' });
+      return;
+    }
+
+    const db = getDb();
+    const students = (db.schoolMasterStudents || [])
+      .filter(
+        (s) =>
+          s.status === 'ACTIVE' && s.grade_level === gradeLevel && s.room_number === roomNumber
+      )
+      .sort((a, b) => a.student_number - b.student_number);
+
+    const prevMap = new Map<string, MonthlyGrowthRecordEntity>();
+    for (const r of db.monthlyGrowthRecords || []) {
+      if (r.grade_level !== gradeLevel || r.room_number !== roomNumber) continue;
+      if (r.month_key <= monthKey) {
+        const cur = prevMap.get(r.student_id);
+        if (!cur || r.month_key > cur.month_key) prevMap.set(r.student_id, r);
+      }
+    }
+
+    const result = await analyzeGrowthNotebookImage({
+      imageBase64,
+      mimeType,
+      rawText,
+      monthKey,
+      gradeLevel,
+      roster: students.map((s) => ({
+        student_id: s.id,
+        student_number: s.student_number,
+        student_code: s.student_code,
+        full_name: s.full_name,
+        prev_weight_kg: prevMap.get(s.id)?.weight_kg ?? null,
+        prev_height_cm: prevMap.get(s.id)?.height_cm ?? null,
+      })),
+      apiKey,
+    });
+
+    res.json({ ok: true, ...result });
   }
 );

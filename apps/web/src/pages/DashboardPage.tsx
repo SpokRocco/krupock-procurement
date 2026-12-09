@@ -39,6 +39,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/apiClient';
 import { TeacherWelcomePopupModal } from '../components/TeacherPopupHub';
+import { ExecutiveAnalyticsReportStudioModal } from '../components/ExecutiveAnalyticsReportStudioModal';
 
 interface DashboardSummaryDto {
   ok: boolean;
@@ -123,6 +124,7 @@ export const DashboardPage: React.FC<{ onNavigate: (route: string) => void }> = 
   const [chartTab, setChartTab] = useState<'attendance' | 'budget' | 'assets'>('attendance');
   const [schoolBand, setSchoolBand] = useState<'ALL' | 'PRIMARY' | 'JUNIOR_HIGH'>('ALL');
   const [guideModalOpen, setGuideModalOpen] = useState(false);
+  const [execReportOpen, setExecReportOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -258,6 +260,14 @@ export const DashboardPage: React.FC<{ onNavigate: (route: string) => void }> = 
                   </button>
                 ))}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setExecReportOpen(true)}
+                className="px-3.5 py-2 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" /> ออกรายงานสถิติ Dashboard / เล่มรวม (A4)
+              </button>
 
               <button
                 type="button"
@@ -835,6 +845,16 @@ export const DashboardPage: React.FC<{ onNavigate: (route: string) => void }> = 
           )}
         </div>
       </section>
+
+      <ExecutiveAnalyticsReportStudioModal
+        open={execReportOpen}
+        onClose={() => setExecReportOpen(false)}
+        initialMode="FULL_BOUND_BOOK"
+        onToast={(msg) => {
+          setToastMsg(msg);
+          setTimeout(() => setToastMsg(''), 3500);
+        }}
+      />
     </div>
   );
 };

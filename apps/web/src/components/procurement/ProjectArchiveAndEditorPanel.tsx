@@ -8,13 +8,19 @@ import {
   hasPermission,
 } from '@obec/shared';
 import {
+  Camera,
   CheckCircle2,
   Database,
+  Download,
   Edit3,
+  FileCode2,
   FileText,
+  Globe,
   Highlighter,
+  Loader2,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
@@ -22,6 +28,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/apiClient';
+import { resizeImageFileToDataUrl } from '../../lib/imageResizeHelper';
+import {
+  EgpBiddingFileModal,
+  type ParsedEgpBiddingProjectDto,
+} from './EgpBiddingFileModal';
 import {
   getSavedGeminiKey,
   type ProcurementItemLineDto,
@@ -51,7 +62,7 @@ const EMPTY_FORM = {
   egpContractControlNo: '',
   egpInspectControlNo: '',
   title: '',
-  method: 'SPECIFIC' as const,
+  method: 'SPECIFIC' as 'SPECIFIC' | 'E_BIDDING' | 'SELECTION' | 'E_MARKET',
   budgetSource: 'เงินอุดหนุนรายหัว',
   vendorName: 'ห้างหุ้นส่วนจำกัด เทพฐานะกิจ กรุ๊ป',
   vendorTaxId: '3559900044380',
@@ -92,6 +103,11 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
   const [newVarSection, setNewVarSection] = useState('ใบสั่งซื้อ / บันทึกข้อความ');
   const [confirmCelebrationProject, setConfirmCelebrationProject] =
     useState<ProcurementProjectDto | null>(null);
+  const [biddingModalOpen, setBiddingModalOpen] = useState(false);
+  const [projectScanImg, setProjectScanImg] = useState('');
+  const [projectScanNote, setProjectScanNote] = useState('');
+  const [projectScanBanner, setProjectScanBanner] = useState('');
+  const [editorVerifiedCheck, setEditorVerifiedCheck] = useState(false);
 
   useEffect(() => {
     if (!showEditor && !confirmCelebrationProject) return;
@@ -173,22 +189,142 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
         },
       };
       if (form.id) {
-        return apiRequest(`/procurement/projects/${form.id}`, {
+        return apiRequest<{ ok: boolean; project: ProcurementProjectDto }>(`/procurement/projects/${form.id}`, {
           method: 'PUT',
           body: JSON.stringify(payload),
         });
       }
-      return apiRequest('/procurement/projects', {
+      return apiRequest<{ ok: boolean; project: ProcurementProjectDto }>('/procurement/projects', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
+      const savedProj = res?.project;
+      const wasConfirmed = Boolean(form.isConfirmedSaved || editorVerifiedCheck);
       setShowEditor(false);
       setForm(EMPTY_FORM);
+      setProjectScanImg('');
+      setProjectScanNote('');
+      setProjectScanBanner('');
+      setEditorVerifiedCheck(false);
       invalidateAll();
+      if (wasConfirmed && savedProj) {
+        setConfirmCelebrationProject(savedProj);
+      }
     },
   });
+
+  const scanProjectImageMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{
+        ok: boolean;
+        mode: string;
+        project: {
+          title: string;
+          fiscalYear: string;
+          poNumber: string;
+          memoSeries: string;
+          orderSeries: string;
+          bookVolume: string;
+          pageRange: string;
+          egpProjectNo: string;
+          egpContractControlNo: string;
+          egpInspectControlNo: string;
+          method: 'SPECIFIC' | 'E_BIDDING' | 'SELECTION' | 'E_MARKET';
+          budgetSource: string;
+          vendorName: string;
+          vendorTaxId: string;
+          vendorAddress: string;
+          vendorPhone: string;
+          deliveryDays: number;
+          docDateTh: string;
+          itemsJson: ProcurementItemLineDto[];
+          summaryNote: string;
+        };
+      }>('/procurement/ai/scan-project-image', {
+        method: 'POST',
+        body: JSON.stringify({
+          imageBase64: projectScanImg || undefined,
+          rawText: projectScanNote.trim() || undefined,
+          fiscalYear: form.fiscalYear || '2570',
+          apiKey: getSavedGeminiKey() || undefined,
+        }),
+      }),
+    onSuccess: (res) => {
+      const p = res.project;
+      setForm((prev) => ({
+        ...prev,
+        title: p.title || prev.title,
+        fiscalYear: p.fiscalYear || prev.fiscalYear,
+        poNumber: p.poNumber || prev.poNumber,
+        memoSeries: p.memoSeries || prev.memoSeries,
+        orderSeries: p.orderSeries || prev.orderSeries,
+        bookVolume: p.bookVolume || prev.bookVolume,
+        pageRange: p.pageRange || prev.pageRange,
+        egpProjectNo: p.egpProjectNo || prev.egpProjectNo,
+        egpContractControlNo: p.egpContractControlNo || prev.egpContractControlNo,
+        egpInspectControlNo: p.egpInspectControlNo || prev.egpInspectControlNo,
+        method: p.method || prev.method,
+        budgetSource: p.budgetSource || prev.budgetSource,
+        vendorName: p.vendorName || prev.vendorName,
+        vendorTaxId: p.vendorTaxId || prev.vendorTaxId,
+        vendorAddress: p.vendorAddress || prev.vendorAddress,
+        vendorPhone: p.vendorPhone || prev.vendorPhone,
+        deliveryDays: p.deliveryDays || prev.deliveryDays,
+        docDateTh: p.docDateTh || prev.docDateTh,
+        itemsJson: p.itemsJson && p.itemsJson.length > 0 ? p.itemsJson : prev.itemsJson,
+      }));
+      setProjectScanBanner(
+        `${p.summaryNote} (${res.mode === 'gemini-vision' ? 'Gemini Vision AI' : 'Smart Parser'}) — กรุณาตรวจสอบทุกช่องแล้วติ๊กยืนยันด้านล่างก่อนบันทึก`
+      );
+      setEditorVerifiedCheck(false);
+    },
+  });
+
+  const handleImportFromEgpBidding = (proj: ParsedEgpBiddingProjectDto) => {
+    const nextSeq = projects.reduce((m, r) => Math.max(m, r.sequenceNo || 0), 0) + 1;
+    setForm({
+      ...EMPTY_FORM,
+      sequenceNo: nextSeq,
+      fiscalYear: proj.fiscalYear || '2570',
+      poNumber: `${nextSeq}/${proj.fiscalYear || '2570'}`,
+      egpProjectNo: proj.egpProjectNo || '',
+      egpContractControlNo: proj.contractNo || '',
+      title: proj.title || '',
+      method: proj.method || 'SPECIFIC',
+      vendorName: proj.vendorName || EMPTY_FORM.vendorName,
+      vendorTaxId: proj.vendorTaxId || '',
+      docDateTh: proj.contractDateTh || proj.announceDateTh || EMPTY_FORM.docDateTh,
+      itemsJson:
+        proj.items && proj.items.length > 0
+          ? proj.items
+          : [{ itemName: proj.title, specification: '', brandModel: '', qty: 1, unit: 'โครงการ', unitPrice: proj.contractAmount || proj.budgetAmount || 0 }],
+    });
+    setProjectScanImg('');
+    setProjectScanBanner(
+      `นำเข้าข้อมูลจาก e-GP Bidding File (เลขที่โครงการ ${proj.egpProjectNo || '-'}) เรียบร้อย — กรุณาตรวจสอบความถูกต้องและติ๊กยืนยันก่อนบันทึกจัดเก็บลงฐานข้อมูล`
+    );
+    setEditorVerifiedCheck(false);
+    setShowEditor(true);
+  };
+
+  const handleDownloadBiddingFile = async (proj: ProcurementProjectDto, format: 'json' | 'csv') => {
+    const token = window.localStorage.getItem('obec_platform_token');
+    const res = await fetch(
+      `/api/procurement/projects/${encodeURIComponent(proj.id)}/egp-bidding-file?format=${format}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+    );
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeId = (proj.egpProjectNo || proj.poNumber || proj.id).replace(/[^A-Za-z0-9_-]/g, '_');
+    a.href = url;
+    a.download = format === 'csv' ? `eGP_Bidding_${safeId}.csv` : `eGP_Bidding_OCDS_${safeId}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const confirmProjectMutation = useMutation({
     mutationFn: (id: string) =>
@@ -345,6 +481,14 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
         <div className="flex flex-wrap gap-2 text-xs">
           <button
             type="button"
+            onClick={() => setBiddingModalOpen(true)}
+            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <Globe className="w-3.5 h-3.5" /> นำเข้า Bidding File (e-GP กลาง)
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowVariables((s) => !s)}
             className={`px-3 py-2 rounded-xl border font-bold flex items-center gap-1.5 cursor-pointer ${
               showVariables
@@ -364,6 +508,10 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
                   ...EMPTY_FORM,
                   sequenceNo: projects.reduce((m, r) => Math.max(m, r.sequenceNo || 0), 0) + 1,
                 });
+                setProjectScanImg('');
+                setProjectScanNote('');
+                setProjectScanBanner('');
+                setEditorVerifiedCheck(false);
                 setShowEditor(true);
               }}
               className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold flex items-center gap-1.5 cursor-pointer"
@@ -532,6 +680,90 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
             </div>
 
             <div className="p-5 space-y-4 text-xs max-h-[75vh] overflow-y-auto">
+              {/* AI Upload Project Image Auto-Fill Panel */}
+              <div className="rounded-2xl border-2 border-indigo-200 dark:border-indigo-800 bg-gradient-to-r from-indigo-50/80 via-sky-50/70 to-emerald-50/70 dark:from-indigo-950/30 dark:to-emerald-950/20 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                      <Camera className="w-4 h-4 text-indigo-600" />
+                      วิเคราะห์ข้อมูลโครงการอัตโนมัติจากรูปภาพเอกสาร (AI Gemini Vision)
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                      อัปโหลดภาพถ่ายบันทึกขอซื้อ / ใบเสนอราคา / หน้าจอ e-GP เพื่อให้ AI อ่านและกรอกลงแบบฟอร์มด้านล่างให้อัตโนมัติ (ตรวจสอบก่อนยืนยันบันทึก)
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <label className="px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-indigo-300 text-indigo-800 dark:text-indigo-200 font-black inline-flex items-center gap-1.5 cursor-pointer hover:bg-indigo-50">
+                      <Upload className="w-3.5 h-3.5" /> เลือกรูปเอกสารโครงการ
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          const compressed = await resizeImageFileToDataUrl(f, 1400, 1400, 0.85);
+                          setProjectScanImg(compressed);
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setBiddingModalOpen(true)}
+                      className="px-3 py-1.5 rounded-full bg-slate-900 text-white font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <FileCode2 className="w-3.5 h-3.5 text-amber-300" /> ดึงจาก e-GP Bidding File
+                    </button>
+                  </div>
+                </div>
+
+                {(projectScanImg || projectScanNote) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center pt-1">
+                    {projectScanImg && (
+                      <div className="sm:col-span-4">
+                        <img
+                          src={projectScanImg}
+                          alt="เอกสารโครงการที่อัปโหลด"
+                          className="max-h-32 w-full object-contain rounded-xl border border-indigo-200 bg-white"
+                        />
+                      </div>
+                    )}
+                    <div className={`${projectScanImg ? 'sm:col-span-8' : 'sm:col-span-12'} space-y-2`}>
+                      <textarea
+                        rows={2}
+                        value={projectScanNote}
+                        onChange={(e) => setProjectScanNote(e.target.value)}
+                        placeholder="ข้อความเสริมจากเอกสาร/e-GP (ไม่บังคับ)..."
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2 text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        disabled={scanProjectImageMutation.isPending}
+                        onClick={() => scanProjectImageMutation.mutate()}
+                        className="px-4 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-emerald-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
+                      >
+                        {scanProjectImageMutation.isPending ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        {scanProjectImageMutation.isPending
+                          ? 'AI กำลังอ่านภาพเอกสาร...'
+                          : 'วิเคราะห์รูปภาพ & เติมข้อมูลลงแบบฟอร์ม'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {projectScanBanner && (
+                  <div className="rounded-xl bg-emerald-100/80 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 px-3 py-2 text-[11px] font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{projectScanBanner}</span>
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <label className="space-y-1">
                   <span className="font-bold text-slate-700 dark:text-slate-300">ลำดับที่โครงการ</span>
@@ -647,22 +879,42 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
               </div>
             </div>
 
-            <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowEditor(false)}
-                className="px-4 py-2 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold cursor-pointer hover:bg-slate-100 transition"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="button"
-                disabled={!form.title.trim() || saveProjectMutation.isPending}
-                onClick={() => saveProjectMutation.mutate()}
-                className="px-6 py-2 rounded-full bg-gradient-to-r from-[#FF5200] to-amber-500 hover:brightness-105 text-white text-xs font-extrabold shadow-md shadow-orange-500/25 cursor-pointer disabled:opacity-50 transition"
-              >
-                {saveProjectMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกข้อมูลโครงการ'}
-              </button>
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs font-black text-slate-800 dark:text-slate-100 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editorVerifiedCheck || form.isConfirmedSaved}
+                  onChange={(e) => {
+                    setEditorVerifiedCheck(e.target.checked);
+                    setForm((prev) => ({ ...prev, isConfirmedSaved: e.target.checked }));
+                  }}
+                  className="w-4 h-4 rounded accent-emerald-600"
+                />
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>ตรวจสอบข้อมูลถูกต้องแล้ว — ยืนยันเอกสารและจัดเก็บลงฐานข้อมูลเพื่อดาวน์โหลดภายหลัง</span>
+              </label>
+
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEditor(false)}
+                  className="px-4 py-2 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold cursor-pointer hover:bg-slate-100 transition"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  disabled={!form.title.trim() || saveProjectMutation.isPending}
+                  onClick={() => saveProjectMutation.mutate()}
+                  className="px-6 py-2 rounded-full bg-gradient-to-r from-[#FF5200] to-amber-500 hover:brightness-105 text-white text-xs font-extrabold shadow-md shadow-orange-500/25 cursor-pointer disabled:opacity-50 transition"
+                >
+                  {saveProjectMutation.isPending
+                    ? 'กำลังบันทึก...'
+                    : editorVerifiedCheck || form.isConfirmedSaved
+                    ? 'ยืนยัน & บันทึกโครงการลงฐานข้อมูล'
+                    : 'บันทึกร่างโครงการ'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -837,6 +1089,22 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
                   >
                     <FileText className="w-3.5 h-3.5" /> แสดงผล Doc / PDF (TH Sarabun เลขไทย)
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadBiddingFile(p, 'json')}
+                    className="px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                    title="ดาวน์โหลด Bidding File มาตรฐาน OCDS JSON"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Bidding JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadBiddingFile(p, 'csv')}
+                    className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                    title="ดาวน์โหลด Bidding File e-GP CSV"
+                  >
+                    <Download className="w-3.5 h-3.5" /> e-GP CSV
+                  </button>
                   {onSelectForPart2 && (
                     <button
                       type="button"
@@ -896,6 +1164,12 @@ export const ProjectArchiveAndEditorPanel: React.FC<ProjectArchiveAndEditorPanel
           );
         })}
       </div>
+
+      <EgpBiddingFileModal
+        open={biddingModalOpen}
+        onClose={() => setBiddingModalOpen(false)}
+        onImportProjectToForm={handleImportFromEgpBidding}
+      />
     </div>
   );
 };

@@ -14,6 +14,7 @@ import {
   Activity,
   AlertTriangle,
   CalendarDays,
+  Camera,
   CheckCircle2,
   Droplets,
   HeartPulse,
@@ -32,6 +33,8 @@ import { useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import { HomeroomSetupBar, ThaiMonthYearPicker } from '../components/classroom/HomeroomSetupBar';
 import { HealthMilkInfographicModal } from '../components/classroom/HealthMilkInfographicModal';
+import { NotebookImageAnalyzerModal } from '../components/classroom/NotebookImageAnalyzerModal';
+import { ExecutiveAnalyticsReportStudioModal } from '../components/ExecutiveAnalyticsReportStudioModal';
 
 type MilkIntakeStatus = 'DRANK_FULL' | 'DRANK_PARTIAL' | 'NOT_DRANK' | 'ABSENT';
 type HealthScope = 'class' | 'level' | 'division' | 'school';
@@ -211,6 +214,8 @@ export const ClassroomHealthMilkPage: React.FC = () => {
   const [selectedDivision, setSelectedDivision] = useState<'EARLY_CHILDHOOD' | 'PRIMARY' | 'SECONDARY'>('PRIMARY');
   const [monthKey, setMonthKey] = useState('2569-12');
   const [infographicOpen, setInfographicOpen] = useState(false);
+  const [aiScanOpen, setAiScanOpen] = useState(false);
+  const [execReportOpen, setExecReportOpen] = useState(false);
 
   useEffect(() => {
     if (user?.homeroomGradeLevel) {
@@ -420,13 +425,32 @@ export const ClassroomHealthMilkPage: React.FC = () => {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handlePrintHealthReport}
-            className="px-4 py-2 rounded-full bg-white text-teal-800 hover:bg-amber-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
-          >
-            <Printer className="w-4 h-4" /> พิมพ์รายงานสุขภาพ (A4)
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('growth');
+                setAiScanOpen(true);
+              }}
+              className="px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <Camera className="w-4 h-4" /> สแกนภาพสมุด นน.–สส. (AI)
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintHealthReport}
+              className="px-4 py-2 rounded-full bg-white text-teal-800 hover:bg-amber-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <Printer className="w-4 h-4" /> พิมพ์รายงานสุขภาพ (A4)
+            </button>
+            <button
+              type="button"
+              onClick={() => setExecReportOpen(true)}
+              className="px-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-emerald-300 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <Layers className="w-4 h-4" /> รายงานสถิติ / เล่มรวมทั้งหมด
+            </button>
+          </div>
         </div>
 
         {/* 3 Main Tabs */}
@@ -1067,19 +1091,28 @@ export const ClassroomHealthMilkPage: React.FC = () => {
               </select>
             </div>
 
-            <button
-              type="button"
-              disabled={saveGrowthMutation.isPending}
-              onClick={() => saveGrowthMutation.mutate()}
-              className="px-5 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
-            >
-              <Save className="w-4 h-4" />
-              <span>
-                {saveGrowthMutation.isPending
-                  ? 'กำลังคำนวณ & บันทึก...'
-                  : 'บันทึกน้ำหนัก-ส่วนสูงทั้งห้อง (คำนวณ BMI สธ.)'}
-              </span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAiScanOpen(true)}
+                className="px-4 py-2 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+              >
+                <Camera className="w-4 h-4" /> ถ่าย/อัปโหลดภาพสมุดบันทึก (AI วิเคราะห์อัตโนมัติ)
+              </button>
+              <button
+                type="button"
+                disabled={saveGrowthMutation.isPending}
+                onClick={() => saveGrowthMutation.mutate()}
+                className="px-5 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>
+                  {saveGrowthMutation.isPending
+                    ? 'กำลังคำนวณ & บันทึก...'
+                    : 'บันทึกน้ำหนัก-ส่วนสูงทั้งห้อง (คำนวณ BMI สธ.)'}
+                </span>
+              </button>
+            </div>
           </div>
 
           <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs overflow-x-auto">
@@ -1222,6 +1255,30 @@ export const ClassroomHealthMilkPage: React.FC = () => {
         schoolName="โรงเรียนบ้านหาดเค็ด"
         affiliation="สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1"
         teacherName={user?.fullName || 'ครูประจำชั้น'}
+        onToast={showToast}
+      />
+
+      <NotebookImageAnalyzerModal
+        open={aiScanOpen}
+        onClose={() => setAiScanOpen(false)}
+        mode="growth"
+        monthKey={monthKey}
+        gradeLevel={gradeLevel}
+        roomNumber={roomNumber}
+        gradeLabel={formatGrade(gradeLevel, roomNumber)}
+        onSaved={(msg) => {
+          showToast(msg);
+          void qc.invalidateQueries({ queryKey: ['school-health-growth'] });
+          void qc.invalidateQueries({ queryKey: ['school-health-dashboard'] });
+        }}
+      />
+
+      <ExecutiveAnalyticsReportStudioModal
+        open={execReportOpen}
+        onClose={() => setExecReportOpen(false)}
+        initialMode="WITH_MONTHLY"
+        initialFocusSection="healthMilk"
+        initialMonthKey={monthKey}
         onToast={showToast}
       />
     </div>

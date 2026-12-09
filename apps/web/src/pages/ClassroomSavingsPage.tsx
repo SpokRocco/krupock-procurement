@@ -4,6 +4,7 @@ import {
   Award,
   BarChart3,
   CalendarDays,
+  Camera,
   CheckCircle2,
   Coins,
   Grid3X3,
@@ -30,6 +31,8 @@ import {
   type StudioTemplateKind,
 } from '../components/classroom/SavingsReportStudioModal';
 import { SavingsAnalyticsDashboard } from '../components/classroom/SavingsAnalyticsDashboard';
+import { NotebookImageAnalyzerModal } from '../components/classroom/NotebookImageAnalyzerModal';
+import { ExecutiveAnalyticsReportStudioModal } from '../components/ExecutiveAnalyticsReportStudioModal';
 
 interface SavingsMonthlyResponse {
   ok: boolean;
@@ -70,6 +73,8 @@ export const ClassroomSavingsPage: React.FC = () => {
   const [dayDraft, setDayDraft] = useState<Record<string, string>>({});
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [pdfInitialTemplate, setPdfInitialTemplate] = useState<StudioTemplateKind>('hadket_book');
+  const [aiScanOpen, setAiScanOpen] = useState(false);
+  const [execReportOpen, setExecReportOpen] = useState(false);
   const [toast, setToast] = useState('');
 
   const [gradeLevel, roomNumber] = selectedClassKey.split('__');
@@ -212,13 +217,29 @@ export const ClassroomSavingsPage: React.FC = () => {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setPdfModalOpen(true)}
-            className="px-4 py-2.5 rounded-full bg-white text-orange-700 hover:bg-amber-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
-          >
-            <Printer className="w-4 h-4" /> ส่งออกตารางออมเงิน 1 เดือน (PDF A4 แนวนอน)
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAiScanOpen(true)}
+              className="px-4 py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 text-amber-300 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <Camera className="w-4 h-4" /> สแกนภาพสมุดออมเงินรายเดือน (AI)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPdfModalOpen(true)}
+              className="px-4 py-2.5 rounded-full bg-white text-orange-700 hover:bg-amber-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <Printer className="w-4 h-4" /> ส่งออกตารางออมเงิน 1 เดือน (PDF A4 แนวนอน)
+            </button>
+            <button
+              type="button"
+              onClick={() => setExecReportOpen(true)}
+              className="px-4 py-2.5 rounded-full bg-indigo-900 hover:bg-indigo-800 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <BarChart3 className="w-4 h-4 text-amber-300" /> รายงานสถิติ / เล่มรวมทั้งหมด
+            </button>
+          </div>
         </div>
 
         {/* Mode Switcher */}
@@ -371,6 +392,13 @@ export const ClassroomSavingsPage: React.FC = () => {
                 เลือกวันที่ออมเงินประจำเดือน {formatThaiMonthKey(monthKey)} (สีเทา = เสาร์-อาทิตย์):
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAiScanOpen(true)}
+                  className="px-3.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Camera className="w-3.5 h-3.5" /> วิเคราะห์ภาพสมุดออมเงิน (AI)
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -621,6 +649,31 @@ export const ClassroomSavingsPage: React.FC = () => {
         classCarryForward={data?.summary.classCarryForward || 0}
         classMonthTotal={data?.summary.classMonthTotal || 0}
         classCumulativeTotal={data?.summary.classCumulativeTotal || 0}
+        onToast={showToast}
+      />
+
+      <NotebookImageAnalyzerModal
+        open={aiScanOpen}
+        onClose={() => setAiScanOpen(false)}
+        mode="savings"
+        monthKey={monthKey}
+        gradeLevel={gradeLevel}
+        roomNumber={roomNumber}
+        gradeLabel={formatGrade(gradeLevel, roomNumber)}
+        defaultDay={activeDay}
+        onSaved={(msg) => {
+          showToast(msg);
+          void qc.invalidateQueries({ queryKey: ['school-savings-monthly'] });
+          void qc.invalidateQueries({ queryKey: ['school-savings-dashboard'] });
+        }}
+      />
+
+      <ExecutiveAnalyticsReportStudioModal
+        open={execReportOpen}
+        onClose={() => setExecReportOpen(false)}
+        initialMode="WITH_MONTHLY"
+        initialFocusSection="savings"
+        initialMonthKey={monthKey}
         onToast={showToast}
       />
     </div>

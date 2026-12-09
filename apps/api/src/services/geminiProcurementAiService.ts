@@ -665,3 +665,275 @@ ${raw}
     },
   };
 }
+
+export interface ScannedProcurementProjectResult {
+  title: string;
+  fiscalYear: string;
+  poNumber: string;
+  memoSeries: string;
+  orderSeries: string;
+  bookVolume: string;
+  pageRange: string;
+  egpProjectNo: string;
+  egpContractControlNo: string;
+  egpInspectControlNo: string;
+  method: 'SPECIFIC' | 'E_BIDDING' | 'SELECTION' | 'E_MARKET';
+  budgetSource: string;
+  vendorName: string;
+  vendorTaxId: string;
+  vendorAddress: string;
+  vendorPhone: string;
+  deliveryDays: number;
+  docDateTh: string;
+  itemsJson: Array<{
+    itemName: string;
+    specification: string;
+    brandModel: string;
+    qty: number;
+    unit: string;
+    unitPrice: number;
+  }>;
+  detectedFieldsCount: number;
+  summaryNote: string;
+}
+
+/**
+ * ส่วนที่ 5: วิเคราะห์รูปภาพเอกสารโครงการจัดซื้อจัดจ้าง / หน้าจอ e-GP / ใบเสนอราคา / บันทึกขอซื้อ
+ * เพื่อเติมข้อมูลลงแบบฟอร์มโครงการอัตโนมัติ (ให้ครูตรวจทานและยืนยันก่อนบันทึกลงฐานข้อมูล)
+ */
+export async function analyzeProcurementProjectImage(params: {
+  imageBase64?: string;
+  mimeType?: string;
+  rawText?: string;
+  fiscalYear?: string;
+  apiKey?: string;
+}): Promise<{ mode: 'gemini-vision' | 'smart-parser'; project: ScannedProcurementProjectResult }> {
+  const fiscalYear = params.fiscalYear || '2570';
+  const ai = resolveGeminiClient(params.apiKey);
+
+  if (ai && (params.imageBase64 || params.rawText)) {
+    const inputParts: Array<
+      { type: 'text'; text: string } | { type: 'image'; data: string; mime_type: string }
+    > = [
+      {
+        type: 'text',
+        text: `คุณคือ AI ผู้เชี่ยวชาญงานพัสดุ สพฐ. และระบบ e-GP กรมบัญชีกลาง
+กรุณาวิเคราะห์รูปภาพหรือข้อความเอกสารโครงการจัดซื้อจัดจ้างต่อไปนี้ (เช่น หน้าจอระบบ e-GP, บันทึกข้อความขอซื้อขอจ้าง, ใบสั่งซื้อ, ใบเสนอราคา, หรือเอกสารโครงการครุภัณฑ์) แล้วสกัดข้อมูลลง JSON ให้ครบทุกฟิลด์เพื่อเติมแบบฟอร์มโครงการอัตโนมัติ (แปลงเลขไทย ๐-๙ เป็นเลขอารบิก, ปีงบประมาณ ${fiscalYear}):
+${params.rawText ? `\nข้อความเพิ่มเติมจากครู:\n${params.rawText}\n` : ''}
+ฟิลด์ที่ต้องสกัด:
+- title (ชื่อโครงการ/รายการจัดซื้อจัดจ้าง)
+- fiscalYear (ปีงบประมาณ 4 หลัก เช่น "${fiscalYear}")
+- poNumber (เลขที่ใบสั่งซื้อ เช่น "4/${fiscalYear}")
+- memoSeries (เลขบันทึกข้อความ), orderSeries (เลขคำสั่งแต่งตั้ง), bookVolume (เลขเล่ม), pageRange (เลขหน้า)
+- egpProjectNo (เลขที่โครงการ e-GP 11 หลัก), egpContractControlNo (เลขคุมสัญญา 12 หลัก), egpInspectControlNo (เลขคุมตรวจรับ)
+- method ("SPECIFIC" เฉพาะเจาะจง | "E_BIDDING" ประกวดราคาอิเล็กทรอนิกส์ | "E_MARKET" ตลาดอิเล็กทรอนิกส์ | "SELECTION" คัดเลือก)
+- budgetSource (แหล่งเงิน เช่น เงินอุดหนุนรายหัว, เงินงบประมาณ สพฐ., เงินเรียนฟรี 15 ปี)
+- vendorName, vendorTaxId (13 หลัก), vendorAddress, vendorPhone
+- deliveryDays (จำนวนวันส่งมอบ เช่น 5), docDateTh (วันที่ภาษาไทย)
+- itemsJson[] (รายการสินค้า/ครุภัณฑ์: itemName, specification, brandModel, qty, unit, unitPrice)
+- summaryNote (สรุปสั้นๆ ว่าพบข้อมูลใดบ้างและส่วนใดควรตรวจสอบ)`,
+      },
+    ];
+
+    if (params.imageBase64) {
+      const stripped = stripDataUrlPrefix(params.imageBase64);
+      inputParts.push({
+        type: 'image',
+        data: stripped.data,
+        mime_type: stripped.mimeType || params.mimeType || 'image/jpeg',
+      });
+    }
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: GEMINI_VISION_MODEL,
+        input: inputParts,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              fiscalYear: { type: 'string' },
+              poNumber: { type: 'string' },
+              memoSeries: { type: 'string' },
+              orderSeries: { type: 'string' },
+              bookVolume: { type: 'string' },
+              pageRange: { type: 'string' },
+              egpProjectNo: { type: 'string' },
+              egpContractControlNo: { type: 'string' },
+              egpInspectControlNo: { type: 'string' },
+              method: { type: 'string' },
+              budgetSource: { type: 'string' },
+              vendorName: { type: 'string' },
+              vendorTaxId: { type: 'string' },
+              vendorAddress: { type: 'string' },
+              vendorPhone: { type: 'string' },
+              deliveryDays: { type: 'number' },
+              docDateTh: { type: 'string' },
+              summaryNote: { type: 'string' },
+              itemsJson: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    itemName: { type: 'string' },
+                    specification: { type: 'string' },
+                    brandModel: { type: 'string' },
+                    qty: { type: 'number' },
+                    unit: { type: 'string' },
+                    unitPrice: { type: 'number' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const parsed = parseJsonSafe<Partial<ScannedProcurementProjectResult>>(interaction.output_text);
+      if (parsed) {
+        const items = Array.isArray(parsed.itemsJson) && parsed.itemsJson.length > 0
+          ? parsed.itemsJson.map((it) => ({
+              itemName: String(it.itemName || '').trim() || 'รายการพัสดุจากภาพ',
+              specification: String(it.specification || '').trim(),
+              brandModel: String(it.brandModel || '').trim(),
+              qty: Math.max(1, Number(it.qty) || 1),
+              unit: String(it.unit || 'ชุด').trim(),
+              unitPrice: Math.max(0, Number(it.unitPrice) || 0),
+            }))
+          : [];
+
+        const validMethods = ['SPECIFIC', 'E_BIDDING', 'SELECTION', 'E_MARKET'] as const;
+        const method = (validMethods as readonly string[]).includes(String(parsed.method || ''))
+          ? (parsed.method as ScannedProcurementProjectResult['method'])
+          : 'SPECIFIC';
+
+        const project: ScannedProcurementProjectResult = {
+          title: String(parsed.title || '').trim(),
+          fiscalYear: String(parsed.fiscalYear || fiscalYear).trim(),
+          poNumber: String(parsed.poNumber || '').trim(),
+          memoSeries: String(parsed.memoSeries || '').trim(),
+          orderSeries: String(parsed.orderSeries || '').trim(),
+          bookVolume: String(parsed.bookVolume || `01/${fiscalYear}`).trim(),
+          pageRange: String(parsed.pageRange || '').trim(),
+          egpProjectNo: String(parsed.egpProjectNo || '').trim(),
+          egpContractControlNo: String(parsed.egpContractControlNo || '').trim(),
+          egpInspectControlNo: String(parsed.egpInspectControlNo || '').trim(),
+          method,
+          budgetSource: String(parsed.budgetSource || 'เงินอุดหนุนรายหัว').trim(),
+          vendorName: String(parsed.vendorName || '').trim(),
+          vendorTaxId: String(parsed.vendorTaxId || '').trim(),
+          vendorAddress: String(parsed.vendorAddress || '').trim(),
+          vendorPhone: String(parsed.vendorPhone || '').trim(),
+          deliveryDays: Math.max(1, Number(parsed.deliveryDays) || 5),
+          docDateTh: String(parsed.docDateTh || '').trim(),
+          itemsJson: items,
+          detectedFieldsCount: [
+            parsed.title,
+            parsed.poNumber,
+            parsed.egpProjectNo,
+            parsed.vendorName,
+            parsed.vendorTaxId,
+            items.length > 0 ? 'items' : '',
+          ].filter(Boolean).length,
+          summaryNote:
+            parsed.summaryNote ||
+            'วิเคราะห์รูปภาพเอกสารโครงการด้วย Gemini Vision สำเร็จ — กรุณาตรวจสอบความถูกต้องก่อนยืนยันลงฐานข้อมูล',
+        };
+        return { mode: 'gemini-vision', project };
+      }
+    } catch (err) {
+      console.warn('Gemini analyzeProcurementProjectImage fallback triggered:', err);
+    }
+  }
+
+  // Fallback smart parser from rawText (and editable form pre-fill when photo uploaded without API key)
+  const raw = params.rawText || '';
+  const norm = normalizeThaiDigitsToArabic(raw);
+  const egpMatch = norm.match(/\b([M]?\d{11})\b/i);
+  const contractMatch = norm.match(/\b(6\d{11})\b/);
+  const taxMatch = norm.match(/\b(\d{13})\b/);
+  const poMatch = norm.match(/(?:ใบสั่งซื้อ|PO|เลขที่)\s*[:.]?\s*(\d+\/25\d{2})/i);
+  const phoneMatch = norm.match(/\b(0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{3,4})\b/);
+  const daysMatch = norm.match(/(?:ภายใน|ส่งมอบภายใน)\s*(\d+)\s*วัน/);
+  const vendorMatch = raw.match(
+    /((?:ห้างหุ้นส่วนจำกัด|หจก\.|บริษัท|ร้าน)\s*[^\n,]+?)(?=\s*(?:เลข|โทร|ที่อยู่|โครงการ|$|\n|,))/
+  );
+  const titleMatch = raw.match(/(?:โครงการ|ซื้อ|จ้าง)\s*([^\n]{6,140})/);
+  const amountMatch = norm.match(/(?:วงเงิน|รวมทั้งสิ้น|จำนวนเงิน|ราคา)\s*[:.]?\s*([\d,]+(?:\.\d{1,2})?)/);
+
+  const itemsJson: ScannedProcurementProjectResult['itemsJson'] = [];
+  for (const line of norm.split('\n')) {
+    const m = line
+      .trim()
+      .match(/^(.+?)\s+(\d+(?:\.\d+)?)\s+(ชุด|เครื่อง|อัน|ชิ้น|กล่อง|รีม|แพ็ค|ตัว|รายการ)\s+([\d,]+(?:\.\d+)?)/i);
+    if (m) {
+      itemsJson.push({
+        itemName: m[1].trim(),
+        specification: 'รายละเอียดตามเอกสารแนบ',
+        brandModel: '',
+        qty: Number(m[2]) || 1,
+        unit: m[3].trim(),
+        unitPrice: Number(m[4].replace(/,/g, '')) || 0,
+      });
+    }
+  }
+  if (itemsJson.length === 0 && amountMatch) {
+    itemsJson.push({
+      itemName: titleMatch ? titleMatch[0].trim() : 'รายการพัสดุ/ครุภัณฑ์ตามเอกสาร',
+      specification: 'กรุณาตรวจสอบรายละเอียดคุณลักษณะก่อนยืนยัน',
+      brandModel: '',
+      qty: 1,
+      unit: 'ชุด',
+      unitPrice: Number(amountMatch[1].replace(/,/g, '')) || 0,
+    });
+  }
+
+  const isEBidding = /e-?bidding|ประกวดราคาอิเล็กทรอนิกส์/i.test(raw);
+  const isEMarket = /e-?market|ตลาดอิเล็กทรอนิกส์/i.test(raw);
+  const method: ScannedProcurementProjectResult['method'] = isEBidding
+    ? 'E_BIDDING'
+    : isEMarket
+    ? 'E_MARKET'
+    : 'SPECIFIC';
+
+  const project: ScannedProcurementProjectResult = {
+    title: titleMatch ? titleMatch[0].trim() : raw.split('\n')[0]?.trim().slice(0, 120) || '',
+    fiscalYear,
+    poNumber: poMatch ? poMatch[1] : '',
+    memoSeries: '',
+    orderSeries: '',
+    bookVolume: `01/${fiscalYear}`,
+    pageRange: '',
+    egpProjectNo: egpMatch ? egpMatch[1] : '',
+    egpContractControlNo: contractMatch ? contractMatch[1] : '',
+    egpInspectControlNo: '',
+    method,
+    budgetSource: /เรียนฟรี/.test(raw)
+      ? 'เงินเรียนฟรี 15 ปี'
+      : /งบประมาณ/.test(raw)
+      ? 'เงินงบประมาณ สพฐ.'
+      : 'เงินอุดหนุนรายหัว',
+    vendorName: vendorMatch ? vendorMatch[1].trim() : '',
+    vendorTaxId: taxMatch ? taxMatch[1] : '',
+    vendorAddress: '',
+    vendorPhone: phoneMatch ? phoneMatch[1] : '',
+    deliveryDays: daysMatch ? Number(daysMatch[1]) : 5,
+    docDateTh: '',
+    itemsJson,
+    detectedFieldsCount: [
+      titleMatch,
+      egpMatch,
+      vendorMatch,
+      taxMatch,
+      itemsJson.length > 0 ? true : null,
+    ].filter(Boolean).length,
+    summaryNote: ai
+      ? 'ถอดข้อมูลโครงการจากข้อความเรียบร้อย กรุณาตรวจสอบทุกช่องก่อนกดยืนยันบันทึก'
+      : 'ถอดข้อมูลเบื้องต้นจากเอกสาร/ข้อความแล้ว (ใส่ GEMINI_API_KEY เพื่อให้ AI อ่านภาพถ่ายเอกสารโครงการอัตโนมัติทุกช่อง) กรุณาตรวจสอบก่อนยืนยันบันทึก',
+  };
+
+  return { mode: 'smart-parser', project };
+}

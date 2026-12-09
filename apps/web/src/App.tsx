@@ -21,6 +21,7 @@ import { PublicSharedSavingsInfographicPage } from './pages/PublicSharedSavingsI
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
 import { InnovationIotFarmPage } from './pages/InnovationIotFarmPage';
 import { PublicIotMobileAppPage } from './pages/PublicIotMobileAppPage';
+import { PublicAssetQrPage } from './pages/PublicAssetQrPage';
 import { LycheeStudioPage } from './pages/LycheeStudioPage';
 import { ProcurementAssetPage } from './pages/ProcurementAssetPage';
 import { GeneralSonyTfpPage } from './pages/GeneralSonyTfpPage';
@@ -74,6 +75,18 @@ function MainRouter() {
   if (routePathOnly.startsWith('/iot-remote/')) {
     const shareCode = routePathOnly.replace('/iot-remote/', '').replace(/\/$/, '');
     return <PublicIotMobileAppPage shareCode={shareCode} />;
+  }
+
+  // Public Asset QR Code Sticker Info Pop-up Page (/asset-qr/:code)
+  if (routePathOnly.startsWith('/asset-qr/')) {
+    const rawCode = routePathOnly.replace('/asset-qr/', '').replace(/\/$/, '');
+    let decoded = rawCode;
+    try {
+      decoded = decodeURIComponent(rawCode);
+    } catch {
+      /* keep raw */
+    }
+    return <PublicAssetQrPage assetCode={decoded} />;
   }
 
   if (publicShowcaseOpen && !user) {
