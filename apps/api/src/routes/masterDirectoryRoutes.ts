@@ -593,6 +593,10 @@ masterDirectoryRouter.post('/teachers', authenticateJwt, (req: AuthenticatedRequ
     line_id: String(b.line_id || '').trim(),
     employee_code: String(b.employee_code || '').trim(),
     note: String(b.note || '').trim(),
+    photo_url:
+      typeof b.photo_url === 'string' && b.photo_url.trim()
+        ? b.photo_url.slice(0, 450_000)
+        : '',
     status: 'ACTIVE',
     created_at: nowIso,
     updated_at: nowIso,
@@ -662,6 +666,12 @@ masterDirectoryRouter.put('/teachers/:id', authenticateJwt, (req: AuthenticatedR
     line_id: b.line_id !== undefined ? String(b.line_id).trim() : prev.line_id,
     employee_code: b.employee_code !== undefined ? String(b.employee_code).trim() : prev.employee_code,
     note: b.note !== undefined ? String(b.note).trim() : prev.note,
+    photo_url:
+      b.photo_url !== undefined
+        ? typeof b.photo_url === 'string'
+          ? b.photo_url.slice(0, 450_000)
+          : ''
+        : prev.photo_url || '',
     status: b.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     updated_at: new Date().toISOString(),
   };

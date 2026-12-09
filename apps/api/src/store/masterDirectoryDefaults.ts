@@ -205,6 +205,7 @@ export function syncHomeroomAssignmentsFromTeachers(db: PlatformDatabase): void 
             position: t.position || (idx === 0 ? 'ครูประจำชั้น' : 'ครูประจำชั้นร่วม'),
             isPrimary: idx === 0,
             userId: t.linked_user_id,
+            photo_url: t.photo_url || '',
           })),
           updated_at: nowIso,
         };

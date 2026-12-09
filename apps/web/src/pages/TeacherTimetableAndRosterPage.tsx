@@ -58,6 +58,10 @@ import {
   StudentIdQuickViewModal,
   type StudentQuickViewProfile,
 } from '../components/classroom/StudentIdQuickViewModal';
+import {
+  TermYearGatekeeperModal,
+  type TermOptionSummary,
+} from '../components/classroom/TermYearGatekeeperModal';
 
 interface TeacherTimetableAndRosterPageProps {
   onNavigate: (route: string) => void;
@@ -221,6 +225,10 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
   // Timetable modals & term archive selector
   const [selectedYear, setSelectedYear] = useState<string>('');
   const [selectedSemester, setSelectedSemester] = useState<string>('');
+  const [termGateOpen, setTermGateOpen] = useState<boolean>(() => initialTab === 'timetable');
+  const [hasPickedTermOnce, setHasPickedTermOnce] = useState<boolean>(
+    () => initialTab !== 'timetable'
+  );
   const [cloneTermModal, setCloneTermModal] = useState<{
     open: boolean;
     targetYear: string;
@@ -1173,6 +1181,13 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTermGateOpen(true)}
+                className="px-3.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[11px] inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5" /> เลือกปีการศึกษา / ภาคเรียน (ป๊อปอัป)
+              </button>
               <button
                 type="button"
                 disabled={saveTermSnapshotMutation.isPending}
@@ -3555,6 +3570,33 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
           setQuickViewStudent(null);
           onNavigate('/classroom/student-id-cards');
         }}
+      />
+
+      <TermYearGatekeeperModal
+        open={termGateOpen && activeTab === 'timetable'}
+        section="timetable"
+        currentYear={effectiveYear}
+        currentSemester={effectiveSemester}
+        terms={availableTerms.map(
+          (t): TermOptionSummary => ({
+            academic_year: t.academic_year,
+            semester: t.semester,
+            count: t.slot_count,
+            countUnit: 'คาบ',
+          })
+        )}
+        canDismiss={hasPickedTermOnce}
+        onSelectTerm={(yr, sem) => {
+          setSelectedYear(yr);
+          setSelectedSemester(sem);
+          setHasPickedTermOnce(true);
+          setTermGateOpen(false);
+        }}
+        onSwitchSection={() => {
+          setTermGateOpen(false);
+          onNavigate('/classroom/pp5-hub');
+        }}
+        onClose={() => setTermGateOpen(false)}
       />
     </div>
   );

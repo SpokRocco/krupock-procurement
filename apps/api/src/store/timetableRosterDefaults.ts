@@ -372,19 +372,18 @@ export function ensureTimetableRosterDefaults(db: PlatformDatabase): void {
     db.academicSchoolConfig = createDefaultAcademicSchoolConfig(dirName);
   }
 
-  // Ensure navigation menu item for "ตารางสอนสีสัน & ฐานข้อมูลนักเรียน" under CLASSROOM pillar
+  // Ensure navigation menu item for "ตารางสอนสีสัน (แยกปี/เทอม)" under CLASSROOM pillar
   const nowIso = new Date().toISOString();
-  if (
-    !db.navigationMenus.some(
-      (m) => m.id === 'menu-cls-timetable' || m.route_path === '/classroom/timetable'
-    )
-  ) {
+  const existingTtMenu = db.navigationMenus.find(
+    (m) => m.id === 'menu-cls-timetable' || m.route_path === '/classroom/timetable'
+  );
+  if (!existingTtMenu) {
     db.navigationMenus.push({
       id: 'menu-cls-timetable',
       parent_id: 'menu-cls-root',
       pillar_group: 'CLASSROOM',
-      title_th: 'ตารางสอนสีสัน & ฐานข้อมูลนักเรียน',
-      title_en: 'Teacher Timetable & Master Roster',
+      title_th: 'ตารางสอนครู (แยกปีการศึกษา/เทอม)',
+      title_en: 'Teacher Timetable by Term',
       slug: 'classroom-timetable',
       route_path: '/classroom/timetable',
       icon_name: 'CalendarDays',
@@ -395,10 +394,12 @@ export function ensureTimetableRosterDefaults(db: PlatformDatabase): void {
       menu_type: 'INTERNAL',
       menu_scope: 'ADMIN',
       config_json: {
-        subtitle: 'ตารางสอนครู, เช็คชื่อรายวัน/ย้อนหลัง, ฐานข้อมูลนักเรียนทั้งโรงเรียน & ตั้งค่าระบบครู',
+        subtitle: 'แยกตารางสอนรายปีการศึกษาและภาคเรียน เลือกเทอมก่อนเข้าใช้งาน พร้อมพิมพ์ 2 เวอร์ชัน',
         fields: [],
       },
       updatedAt: nowIso,
     });
+  } else if (existingTtMenu.title_th === 'ตารางสอนสีสัน & ฐานข้อมูลนักเรียน') {
+    existingTtMenu.title_th = 'ตารางสอนครู (แยกปีการศึกษา/เทอม)';
   }
 }

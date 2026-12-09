@@ -448,19 +448,18 @@ export function ensurePp5Defaults(db: PlatformDatabase): void {
     if (!Array.isArray(doc.share_logs)) doc.share_logs = [];
   }
 
-  // Ensure "ศูนย์เอกสาร ปพ. / อบ. & เช็คชื่อ" menu item exists under CLASSROOM pillar
+  // Ensure "ศูนย์เอกสาร ปพ. / อบ. (แยกปีการศึกษา/เทอม)" menu item exists under CLASSROOM pillar
   const nowIso = new Date().toISOString();
-  if (
-    !db.navigationMenus.some(
-      (m) => m.id === 'menu-cls-pp5-hub' || m.route_path === '/classroom/pp5-hub'
-    )
-  ) {
+  const existingPp5Menu = db.navigationMenus.find(
+    (m) => m.id === 'menu-cls-pp5-hub' || m.route_path === '/classroom/pp5-hub'
+  );
+  if (!existingPp5Menu) {
     db.navigationMenus.push({
       id: 'menu-cls-pp5-hub',
       parent_id: 'menu-cls-root',
       pillar_group: 'CLASSROOM',
-      title_th: 'ศูนย์เอกสาร ปพ. / อบ. & เช็คชื่อรายสัปดาห์',
-      title_en: 'OBEC Pp.5 / Ob. Hub & Weekly Pen',
+      title_th: 'ศูนย์เอกสาร ปพ. / อบ. (แยกปี/เทอม)',
+      title_en: 'OBEC Pp.5 / Ob. Hub by Term',
       slug: 'classroom-pp5-hub',
       route_path: '/classroom/pp5-hub',
       icon_name: 'FileSpreadsheet',
@@ -470,8 +469,10 @@ export function ensurePp5Defaults(db: PlatformDatabase): void {
       allowed_role_codes: ['SUPER_ADMIN', 'EXECUTIVE', 'MODULE_LEAD', 'TEACHER_STAFF'],
       menu_type: 'INTERNAL',
       menu_scope: 'ADMIN',
-      config_json: { subtitle: 'ปพ.4–8, อบ.1–3, ปากกาเช็คชื่อ, Word/Excel/A4 Print', fields: [] },
+      config_json: { subtitle: 'เลือกปีการศึกษาและภาคเรียนก่อนเข้าใช้งาน แยกเล่ม ปพ.5/อบ.1 ไม่ปนกัน', fields: [] },
       updatedAt: nowIso,
     });
+  } else if (existingPp5Menu.title_th === 'ศูนย์เอกสาร ปพ. / อบ. & เช็คชื่อรายสัปดาห์') {
+    existingPp5Menu.title_th = 'ศูนย์เอกสาร ปพ. / อบ. (แยกปี/เทอม)';
   }
 }

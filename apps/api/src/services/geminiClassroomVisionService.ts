@@ -16,6 +16,31 @@ function stripDataUrlPrefix(base64OrDataUrl: string): { data: string; mimeType?:
   return { data: base64OrDataUrl };
 }
 
+type MultimodalContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mime_type: string }
+  | { type: 'document'; data: string; mime_type: string };
+
+function buildMultimodalFilePart(
+  base64OrDataUrl: string,
+  fallbackMime?: string
+): MultimodalContentPart {
+  const stripped = stripDataUrlPrefix(base64OrDataUrl);
+  const resolvedMime = (stripped.mimeType || fallbackMime || 'image/jpeg').toLowerCase();
+  if (resolvedMime.startsWith('image/')) {
+    return {
+      type: 'image',
+      data: stripped.data,
+      mime_type: resolvedMime,
+    };
+  }
+  return {
+    type: 'document',
+    data: stripped.data,
+    mime_type: resolvedMime,
+  };
+}
+
 function normalizeThaiDigits(input: string): string {
   const map: Record<string, string> = {
     '๐': '0',
@@ -142,13 +167,11 @@ export async function analyzeGrowthNotebookImage(params: {
     .join('\n');
 
   if (ai && (imageBase64 || rawText)) {
-    const inputParts: Array<
-      { type: 'text'; text: string } | { type: 'image'; data: string; mime_type: string }
-    > = [
+    const inputParts: MultimodalContentPart[] = [
       {
         type: 'text',
-        text: `คุณคือ AI ผู้ช่วยครูประจำชั้นโรงเรียนบ้านหาดเค็ด เชี่ยวชาญการอ่านสมุดจดบันทึกน้ำหนักและส่วนสูงนักเรียนภาษาไทย (ลายมือและตารางพิมพ์)
-กรุณาวิเคราะห์ภาพถ่ายหน้าสมุดบันทึกน้ำหนัก–ส่วนสูงประจำเดือน ${monthKey} ชั้น ${gradeLevel} ต่อไปนี้ แล้วสกัดตัวเลขน้ำหนัก (กิโลกรัม เช่น 24.5) และส่วนสูง (เซนติเมตร เช่น 128.0) ของนักเรียนแต่ละคน โดยจับคู่กับรายชื่อในห้องด้านล่างอย่างแม่นยำ (แปลงเลขไทย ๐-๙ เป็นเลขอารบิกทั้งหมด):
+        text: `คุณคือ AI ผู้ช่วยครูประจำชั้นโรงเรียนบ้านหาดเค็ด เชี่ยวชาญการอ่านสมุดจดบันทึกน้ำหนักและส่วนสูงนักเรียนภาษาไทย (ลายมือ ตารางพิมพ์ และไฟล์สแกน PDF/CSV)
+กรุณาวิเคราะห์เอกสาร/ภาพถ่ายหน้าสมุดบันทึกน้ำหนัก–ส่วนสูงประจำเดือน ${monthKey} ชั้น ${gradeLevel} ต่อไปนี้ แล้วสกัดตัวเลขน้ำหนัก (กิโลกรัม เช่น 24.5) และส่วนสูง (เซนติเมตร เช่น 128.0) ของนักเรียนแต่ละคน โดยจับคู่กับรายชื่อในห้องด้านล่างอย่างแม่นยำ (แปลงเลขไทย ๐-๙ เป็นเลขอารบิกทั้งหมด):
 
 รายชื่อนักเรียนในห้อง ${gradeLevel}:
 ${rosterPromptText}
@@ -161,12 +184,7 @@ ${rawText ? `\nข้อความเพิ่มเติมที่คร�
     ];
 
     if (imageBase64) {
-      const stripped = stripDataUrlPrefix(imageBase64);
-      inputParts.push({
-        type: 'image',
-        data: stripped.data,
-        mime_type: stripped.mimeType || mimeType || 'image/jpeg',
-      });
+      inputParts.push(buildMultimodalFilePart(imageBase64, mimeType));
     }
 
     try {
@@ -383,19 +401,17 @@ export async function analyzeSavingsNotebookImage(params: {
     .join('\n');
 
   if (ai && (imageBase64 || rawText)) {
-    const inputParts: Array<
-      { type: 'text'; text: string } | { type: 'image'; data: string; mime_type: string }
-    > = [
+    const inputParts: MultimodalContentPart[] = [
       {
         type: 'text',
-        text: `คุณคือ AI ผู้ช่วยครูประจำชั้นโรงเรียนบ้านหาดเค็ด เชี่ยวชาญการอ่านสมุดจดบันทึกการออมเงินนักเรียน (ธนาคารโรงเรียน) ทั้งแบบตารางรายวัน (วันที่ 1–${daysInMonth}) และแบบยอดรวมรายเดือน
-กรุณาวิเคราะห์ภาพถ่ายสมุดบันทึกเงินออมประจำเดือน ${monthKey} ชั้น ${gradeLevel} แล้วสกัดยอดฝาก/ถอน (บาท) ของนักเรียนแต่ละคนโดยจับคู่กับรายชื่อในห้องด้านล่าง (แปลงเลขไทย ๐-๙ เป็นเลขอารบิก):
+        text: `คุณคือ AI ผู้ช่วยครูประจำชั้นโรงเรียนบ้านหาดเค็ด เชี่ยวชาญการอ่านสมุดจดบันทึกและเอกสารเปเปอร์การออมเงินนักเรียน (ธนาคารโรงเรียน) ทั้งแบบตารางรายวัน (วันที่ 1–${daysInMonth}) ไฟล์สแกน PDF/CSV และแบบยอดรวมรายเดือน
+กรุณาวิเคราะห์เอกสาร/ภาพถ่ายสมุดบันทึกเงินออมประจำเดือน ${monthKey} ชั้น ${gradeLevel} แล้วสกัดยอดฝาก/ถอน (บาท) รายวันของนักเรียนแต่ละคนโดยจับคู่กับรายชื่อในห้องด้านล่าง (แปลงเลขไทย ๐-๙ เป็นเลขอารบิก):
 
 รายชื่อนักเรียนในห้อง ${gradeLevel}:
 ${rosterPromptText}
 ${rawText ? `\nข้อความเพิ่มเติมจากครู:\n${rawText}\n` : ''}
 ข้อกำหนด:
-- หากในภาพเป็นตารางแยกวันที่ ให้ใส่ daily_entries[] = [{ day: 1..${daysInMonth}, amount: จำนวนเงินบาท }]
+- หากในเอกสารเป็นตารางแยกวันที่ (1–${daysInMonth}) ให้ใส่ทุกวันที่มียอดเงินใน daily_entries[] = [{ day: 1..${daysInMonth}, amount: จำนวนเงินบาท }]
 - หากในภาพมียอดรวมรายเดือนหรือยอดวันเดียวไม่ระบุวัน ให้ใส่ใน daily_entries = [{ day: ${defaultDay}, amount: ยอดเงิน }] และระบุ monthly_total
 - ยอดถอนให้ใส่เป็นจำนวนติดลบ (เช่น -50)
 - ส่งออกเป็น JSON ตาม Schema เท่านั้น`,
@@ -403,12 +419,7 @@ ${rawText ? `\nข้อความเพิ่มเติมจากคร�
     ];
 
     if (imageBase64) {
-      const stripped = stripDataUrlPrefix(imageBase64);
-      inputParts.push({
-        type: 'image',
-        data: stripped.data,
-        mime_type: stripped.mimeType || mimeType || 'image/jpeg',
-      });
+      inputParts.push(buildMultimodalFilePart(imageBase64, mimeType));
     }
 
     try {
@@ -559,32 +570,72 @@ ${rawText ? `\nข้อความเพิ่มเติมจากคร�
     .map((l) => l.trim())
     .filter(Boolean);
 
-  lines.forEach((line, idx) => {
+  // Detect optional CSV / TSV header containing day column numbers (e.g. "เลขที่,ชื่อ,2,3,4,9,16")
+  let csvDayCols: Array<{ colIdx: number; day: number }> = [];
+  let startLineIdx = 0;
+  if (lines.length >= 2 && /[,\t]/.test(lines[0])) {
+    const headerCells = lines[0].split(/[,\t]/).map((c) => c.trim());
+    const foundCols: Array<{ colIdx: number; day: number }> = [];
+    headerCells.forEach((cell, cIdx) => {
+      const dm = /^(?:วันที่|ว\.|d)?\s*(\d{1,2})$/i.exec(cell);
+      if (dm) {
+        const dNum = Number(dm[1]);
+        if (dNum >= 1 && dNum <= daysInMonth) foundCols.push({ colIdx: cIdx, day: dNum });
+      }
+    });
+    if (foundCols.length >= 2) {
+      csvDayCols = foundCols;
+      startLineIdx = 1;
+    }
+  }
+
+  lines.slice(startLineIdx).forEach((line, idx) => {
     const dayPairs: Array<{ day: number; amount: number }> = [];
-    const pairRe = /(?:วันที่|ว\.|d)?\s*(\d{1,2})\s*[:=]\s*(-?\d+(?:\.\d+)?)/gi;
-    let m: RegExpExecArray | null;
-    while ((m = pairRe.exec(line)) !== null) {
-      const d = Number(m[1]);
-      const amt = Number(m[2]);
-      if (d >= 1 && d <= daysInMonth && Number.isFinite(amt) && amt !== 0) {
-        dayPairs.push({ day: d, amount: Number(amt.toFixed(2)) });
-      }
-    }
-
-    const nums = (line.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
     let hintNo: number | null = null;
-    if (dayPairs.length === 0 && nums.length > 0) {
-      if (nums.length >= 2 && nums[0] > 0 && nums[0] <= roster.length + 2) {
-        hintNo = Math.round(nums[0]);
-        const amt = nums[nums.length - 1];
-        if (amt !== 0) dayPairs.push({ day: defaultDay, amount: Number(amt.toFixed(2)) });
-      } else {
-        const amt = nums[nums.length - 1];
-        if (amt !== 0) dayPairs.push({ day: defaultDay, amount: Number(amt.toFixed(2)) });
+    let textOnly = '';
+
+    if (csvDayCols.length > 0 && /[,\t]/.test(line)) {
+      const cells = line.split(/[,\t]/).map((c) => c.trim());
+      const firstNum = Number(cells[0]);
+      if (Number.isFinite(firstNum) && firstNum > 0 && firstNum <= roster.length + 5) {
+        hintNo = Math.round(firstNum);
       }
+      textOnly = cells[1] || cells[0] || '';
+      for (const col of csvDayCols) {
+        const rawCell = (cells[col.colIdx] || '').replace(/[^\d.-]/g, '');
+        const amt = Number(rawCell);
+        if (rawCell !== '' && Number.isFinite(amt) && amt !== 0) {
+          dayPairs.push({ day: col.day, amount: Number(amt.toFixed(2)) });
+        }
+      }
+    } else {
+      const pairRe = /(?:วันที่|ว\.|d)?\s*(\d{1,2})\s*[:=]\s*(-?\d+(?:\.\d+)?)/gi;
+      let m: RegExpExecArray | null;
+      while ((m = pairRe.exec(line)) !== null) {
+        const d = Number(m[1]);
+        const amt = Number(m[2]);
+        if (d >= 1 && d <= daysInMonth && Number.isFinite(amt) && amt !== 0) {
+          dayPairs.push({ day: d, amount: Number(amt.toFixed(2)) });
+        }
+      }
+
+      const nums = (line.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+      if (dayPairs.length === 0 && nums.length > 0) {
+        if (nums.length >= 2 && nums[0] > 0 && nums[0] <= roster.length + 2) {
+          hintNo = Math.round(nums[0]);
+          const amt = nums[nums.length - 1];
+          if (amt !== 0) dayPairs.push({ day: defaultDay, amount: Number(amt.toFixed(2)) });
+        } else {
+          const amt = nums[nums.length - 1];
+          if (amt !== 0) dayPairs.push({ day: defaultDay, amount: Number(amt.toFixed(2)) });
+        }
+      } else if (dayPairs.length > 0) {
+        const leadMatch = /^(\d{1,2})(?:\s|[.)]|$)/.exec(line);
+        if (leadMatch) hintNo = Number(leadMatch[1]);
+      }
+      textOnly = line.replace(/[-?\d.,:/=]+/g, ' ').trim();
     }
 
-    const textOnly = line.replace(/[-?\d.,:/=]+/g, ' ').trim();
     const matched =
       matchStudentFromRoster(roster, hintNo ?? idx + 1, undefined, textOnly) || roster[idx];
 
@@ -597,9 +648,9 @@ ${rawText ? `\nข้อความเพิ่มเติมจากคร�
         full_name: matched.full_name,
         daily_entries: dayPairs,
         monthly_total: Number(total.toFixed(2)),
-        confidence: 'MEDIUM',
+        confidence: csvDayCols.length > 0 ? 'HIGH' : 'MEDIUM',
         matched_from: line.slice(0, 60),
-        note: 'ถอดตัวเลขจากข้อความ/ภาพสมุด — กรุณาตรวจสอบก่อนบันทึก',
+        note: 'ถอดตัวเลขจากเอกสาร/ภาพสมุด — กรุณาตรวจสอบก่อนบันทึก',
         selected: true,
       });
     }
@@ -632,5 +683,349 @@ ${rawText ? `\nข้อความเพิ่มเติมจากคร�
     note: ai
       ? `ถอดยอดออมได้ ${parsedMap.size} คน รวม ${totalDetectedBaht.toLocaleString('th-TH')} บาท กรุณาตรวจสอบก่อนยืนยันบันทึก`
       : 'พร้อมเทียบภาพสมุดบันทึกเงินออมแบบเคียงข้างแล้ว (ใส่ GEMINI_API_KEY เพื่อให้ AI อ่านลายมือตัวเลขจากภาพอัตโนมัติ 100%)',
+  };
+}
+
+
+export interface AnalyzedMilkBrushingRow {
+  student_id: string;
+  student_number: number;
+  student_code: string;
+  full_name: string;
+  days: Record<
+    number,
+    {
+      milk: 'DRANK_FULL' | 'DRANK_PARTIAL' | 'NOT_DRANK' | 'ABSENT';
+      brushing: 'BRUSHED' | 'NOT_BRUSHED' | 'ABSENT';
+    }
+  >;
+  confidence: 'HIGH' | 'MEDIUM' | 'LOW';
+  matched_from: string;
+  note: string;
+  selected: boolean;
+}
+
+/**
+ * Analyze a scanned monthly paper sheet (photo / PDF / CSV / text) for School Milk & Brushing Teeth logs.
+ * Auto-fills day-by-day statuses for the selected month so teachers verify & confirm before DB save.
+ */
+export async function analyzeMilkBrushingMonthlyDocument(params: {
+  imageBase64?: string;
+  mimeType?: string;
+  rawText?: string;
+  monthKey: string;
+  gradeLevel: string;
+  daysInMonth: number;
+  defaultWeekdays: number[];
+  roster: RosterStudentRef[];
+  apiKey?: string;
+}): Promise<{
+  mode: 'gemini-vision' | 'smart-parser';
+  detectedMonthKey: string;
+  detectedDays: number[];
+  rows: AnalyzedMilkBrushingRow[];
+  matchedCount: number;
+  note: string;
+}> {
+  const {
+    imageBase64,
+    mimeType,
+    rawText,
+    monthKey,
+    gradeLevel,
+    daysInMonth,
+    defaultWeekdays,
+    roster,
+    apiKey,
+  } = params;
+  const ai = resolveGeminiClient(apiKey);
+  const rosterPromptText = roster
+    .map((r) => `เลขที่ ${r.student_number} | รหัส ${r.student_code} | ${r.full_name} (id=${r.student_id})`)
+    .join('\n');
+
+  const normMilk = (v: unknown): 'DRANK_FULL' | 'DRANK_PARTIAL' | 'NOT_DRANK' | 'ABSENT' => {
+    const s = String(v || '').toUpperCase().trim();
+    if (s === 'DRANK_PARTIAL' || /บางส่วน|ครึ่ง|½|0\.5/.test(s)) return 'DRANK_PARTIAL';
+    if (s === 'NOT_DRANK' || /ไม่ดื่ม|แพ้นม|✗|✘|X|0/.test(s)) return 'NOT_DRANK';
+    if (s === 'ABSENT' || /ขาด|ลา|ข/.test(s)) return 'ABSENT';
+    return 'DRANK_FULL';
+  };
+  const normBrush = (v: unknown): 'BRUSHED' | 'NOT_BRUSHED' | 'ABSENT' => {
+    const s = String(v || '').toUpperCase().trim();
+    if (s === 'NOT_BRUSHED' || /ไม่แปรง|✗|✘|X|0/.test(s)) return 'NOT_BRUSHED';
+    if (s === 'ABSENT' || /ขาด|ลา|ข/.test(s)) return 'ABSENT';
+    return 'BRUSHED';
+  };
+
+  if (ai && (imageBase64 || rawText)) {
+    const inputParts: MultimodalContentPart[] = [
+      {
+        type: 'text',
+        text: `คุณคือ AI ผู้ช่วยครูประจำชั้นโรงเรียนบ้านหาดเค็ด เชี่ยวชาญการอ่านแบบบันทึกการดื่มนมโรงเรียนและการแปรงฟันหลังอาหารกลางวันรายเดือน (เอกสารเปเปอร์ ภาพถ่าย PDF หรือ CSV)
+กรุณาวิเคราะห์เอกสารประจำเดือน ${monthKey} ชั้น ${gradeLevel} (มีวันที่ 1–${daysInMonth}) แล้วถอดสถานะรายวันของนักเรียนแต่ละคนโดยจับคู่กับรายชื่อในห้อง:
+
+รายชื่อนักเรียนชั้น ${gradeLevel}:
+${rosterPromptText}
+${rawText ? `\nข้อความ/ตารางที่ครูแนบ:\n${rawText}\n` : ''}
+ข้อกำหนด:
+- milk ใช้ค่า: "DRANK_FULL" (ดื่มหมด/✓), "DRANK_PARTIAL" (ดื่มบางส่วน), "NOT_DRANK" (ไม่ดื่ม/✗), "ABSENT" (ขาดเรียน/ข)
+- brushing ใช้ค่า: "BRUSHED" (แปรงฟัน/✓), "NOT_BRUSHED" (ไม่แปรง/✗), "ABSENT" (ขาดเรียน/ข) — หากเอกสารบันทึกเฉพาะดื่มนมและมาเรียน ให้ตั้ง brushing="BRUSHED" หรือ "ABSENT" ตามสถานะมาเรียนเพื่อให้ครูตรวจยืนยัน
+- ส่งออก JSON ตาม Schema เท่านั้น`,
+      },
+    ];
+    if (imageBase64) inputParts.push(buildMultimodalFilePart(imageBase64, mimeType));
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: GEMINI_VISION_MODEL,
+        input: inputParts,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              detectedMonthKey: { type: 'string' },
+              detectedDays: { type: 'array', items: { type: 'number' } },
+              summaryNote: { type: 'string' },
+              entries: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    student_id: { type: 'string' },
+                    student_number: { type: 'number' },
+                    student_name: { type: 'string' },
+                    daily_logs: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          day: { type: 'number' },
+                          milk: { type: 'string' },
+                          brushing: { type: 'string' },
+                        },
+                      },
+                    },
+                    confidence: { type: 'string' },
+                    note: { type: 'string' },
+                  },
+                },
+              },
+            },
+            required: ['entries'],
+          },
+        },
+      });
+
+      const parsed = parseJsonSafe<{
+        detectedMonthKey?: string;
+        detectedDays?: number[];
+        summaryNote?: string;
+        entries: Array<{
+          student_id?: string;
+          student_number?: number;
+          student_name?: string;
+          daily_logs?: Array<{ day: number; milk?: string; brushing?: string }>;
+          confidence?: string;
+          note?: string;
+        }>;
+      }>(interaction.output_text);
+
+      if (parsed?.entries && parsed.entries.length > 0) {
+        const daySet = new Set<number>();
+        const byId = new Map<string, AnalyzedMilkBrushingRow>();
+        for (const e of parsed.entries) {
+          const matched =
+            roster.find((r) => e.student_id && r.student_id === e.student_id) ||
+            matchStudentFromRoster(roster, e.student_number, undefined, e.student_name);
+          if (!matched) continue;
+          const daysObj: AnalyzedMilkBrushingRow['days'] = {};
+          for (const dl of e.daily_logs || []) {
+            const d = Math.round(Number(dl.day));
+            if (d >= 1 && d <= daysInMonth) {
+              daySet.add(d);
+              daysObj[d] = {
+                milk: normMilk(dl.milk),
+                brushing: normBrush(
+                  dl.brushing ?? (normMilk(dl.milk) === 'ABSENT' ? 'ABSENT' : 'BRUSHED')
+                ),
+              };
+            }
+          }
+          if (Object.keys(daysObj).length > 0) {
+            byId.set(matched.student_id, {
+              student_id: matched.student_id,
+              student_number: matched.student_number,
+              student_code: matched.student_code,
+              full_name: matched.full_name,
+              days: daysObj,
+              confidence: e.confidence === 'LOW' ? 'LOW' : 'HIGH',
+              matched_from: e.student_name || `เลขที่ ${matched.student_number}`,
+              note: e.note || 'ถอดข้อมูลจากเอกสารด้วย Gemini Vision',
+              selected: true,
+            });
+          }
+        }
+        const detectedDays = Array.from(daySet).sort((a, b) => a - b);
+        const finalDays = detectedDays.length > 0 ? detectedDays : defaultWeekdays.slice(0, 5);
+        const rows: AnalyzedMilkBrushingRow[] = roster.map((r) => {
+          const hit = byId.get(r.student_id);
+          if (hit) return hit;
+          const fill: AnalyzedMilkBrushingRow['days'] = {};
+          for (const d of finalDays) fill[d] = { milk: 'DRANK_FULL', brushing: 'BRUSHED' };
+          return {
+            student_id: r.student_id,
+            student_number: r.student_number,
+            student_code: r.student_code,
+            full_name: r.full_name,
+            days: fill,
+            confidence: 'MEDIUM',
+            matched_from: 'เติมค่าตั้งต้นเพื่อให้ครูตรวจทาน',
+            note: 'กรุณาตรวจสอบเทียบเอกสารจริงก่อนยืนยัน',
+            selected: true,
+          };
+        });
+        return {
+          mode: 'gemini-vision',
+          detectedMonthKey: parsed.detectedMonthKey || monthKey,
+          detectedDays: finalDays,
+          rows,
+          matchedCount: byId.size,
+          note:
+            parsed.summaryNote ||
+            `วิเคราะห์เอกสารดื่มนม–แปรงฟันด้วย Gemini Vision สำเร็จ (${byId.size} คน · ${finalDays.length} วัน) กรุณาตรวจสอบก่อนยืนยัน`,
+        };
+      }
+    } catch (err) {
+      console.warn('Gemini analyzeMilkBrushingMonthlyDocument fallback triggered:', err);
+    }
+  }
+
+  // Smart Parser Fallback for CSV / Text Paper Records
+  const lines = normalizeThaiDigits(rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const daySet = new Set<number>();
+  const parsedMap = new Map<string, AnalyzedMilkBrushingRow>();
+
+  let csvDayCols: Array<{ colIdx: number; day: number }> = [];
+  let startIdx = 0;
+  if (lines.length >= 2 && /[,\t]/.test(lines[0])) {
+    const headerCells = lines[0].split(/[,\t]/).map((c) => c.trim());
+    headerCells.forEach((cell, cIdx) => {
+      const dm = /^(?:วันที่|ว\.|d)?\s*(\d{1,2})$/i.exec(cell);
+      if (dm) {
+        const dNum = Number(dm[1]);
+        if (dNum >= 1 && dNum <= daysInMonth) {
+          csvDayCols.push({ colIdx: cIdx, day: dNum });
+          daySet.add(dNum);
+        }
+      }
+    });
+    if (csvDayCols.length >= 1) startIdx = 1;
+  }
+
+  lines.slice(startIdx).forEach((line, idx) => {
+    const daysObj: AnalyzedMilkBrushingRow['days'] = {};
+    let hintNo: number | null = null;
+    let textOnly = '';
+
+    if (csvDayCols.length > 0 && /[,\t]/.test(line)) {
+      const cells = line.split(/[,\t]/).map((c) => c.trim());
+      const fNum = Number(cells[0]);
+      if (Number.isFinite(fNum) && fNum > 0 && fNum <= roster.length + 5) hintNo = Math.round(fNum);
+      textOnly = cells[1] || cells[0] || '';
+      for (const col of csvDayCols) {
+        const val = (cells[col.colIdx] || '').trim();
+        if (!val) continue;
+        const [milkToken, brushToken] = val.includes('/') ? val.split('/') : [val, val];
+        const mStatus = normMilk(milkToken);
+        const bStatus = val.includes('/')
+          ? normBrush(brushToken)
+          : mStatus === 'ABSENT'
+          ? 'ABSENT'
+          : normBrush(brushToken);
+        daysObj[col.day] = { milk: mStatus, brushing: bStatus };
+      }
+    } else {
+      const lead = /^(\d{1,2})(?:\s|[.)]|$)/.exec(line);
+      if (lead) hintNo = Number(lead[1]);
+      textOnly = line.replace(/\d+/g, ' ').trim();
+
+      const tokenRe =
+        /(?:วันที่|ว\.|d)?\s*(\d{1,2})\s*[:=]?\s*(ดื่มหมด|บางส่วน|ไม่ดื่ม|ไม่แปรง|ขาด|✓|✔|✗|✘|ข|ป|½|1|0)/gi;
+      let m: RegExpExecArray | null;
+      while ((m = tokenRe.exec(line)) !== null) {
+        const d = Number(m[1]);
+        const sym = m[2];
+        if (d >= 1 && d <= daysInMonth) {
+          daySet.add(d);
+          const mStatus = /ไม่แปรง/.test(sym) ? 'DRANK_FULL' : normMilk(sym);
+          const bStatus = /ไม่แปรง/.test(sym)
+            ? 'NOT_BRUSHED'
+            : mStatus === 'ABSENT'
+            ? 'ABSENT'
+            : /ไม่ดื่ม/.test(sym)
+            ? 'BRUSHED'
+            : normBrush(sym);
+          daysObj[d] = { milk: mStatus, brushing: bStatus };
+        }
+      }
+    }
+
+    const matched =
+      matchStudentFromRoster(roster, hintNo ?? idx + 1, undefined, textOnly) || roster[idx];
+    if (matched && Object.keys(daysObj).length > 0) {
+      parsedMap.set(matched.student_id, {
+        student_id: matched.student_id,
+        student_number: matched.student_number,
+        student_code: matched.student_code,
+        full_name: matched.full_name,
+        days: daysObj,
+        confidence: csvDayCols.length > 0 ? 'HIGH' : 'MEDIUM',
+        matched_from: line.slice(0, 60),
+        note: 'ถอดข้อมูลจากเอกสารรายเดือน — กรุณาตรวจสอบก่อนยืนยัน',
+        selected: true,
+      });
+    }
+  });
+
+  const detectedDays =
+    daySet.size > 0
+      ? Array.from(daySet).sort((a, b) => a - b)
+      : defaultWeekdays.slice(0, Math.min(5, defaultWeekdays.length));
+
+  const rows: AnalyzedMilkBrushingRow[] = roster.map((r) => {
+    const hit = parsedMap.get(r.student_id);
+    const mergedDays: AnalyzedMilkBrushingRow['days'] = {};
+    for (const d of detectedDays) {
+      mergedDays[d] = hit?.days[d] || { milk: 'DRANK_FULL', brushing: 'BRUSHED' };
+    }
+    return {
+      student_id: r.student_id,
+      student_number: r.student_number,
+      student_code: r.student_code,
+      full_name: r.full_name,
+      days: mergedDays,
+      confidence: hit ? hit.confidence : 'MEDIUM',
+      matched_from: hit ? hit.matched_from : 'เติมค่าตั้งต้น (ดื่มหมด + แปรงฟัน) ให้ครูตรวจแก้ได้ทุกช่อง',
+      note: hit ? hit.note : 'คลิกเปลี่ยนสถานะรายวันก่อนยืนยัน',
+      selected: true,
+    };
+  });
+
+  return {
+    mode: 'smart-parser',
+    detectedMonthKey: monthKey,
+    detectedDays,
+    rows,
+    matchedCount: parsedMap.size > 0 ? parsedMap.size : rows.length,
+    note:
+      parsedMap.size > 0
+        ? `ถอดข้อมูลดื่มนม & แปรงฟันจากเอกสารได้ ${parsedMap.size} คน (${detectedDays.length} วัน) กรุณาตรวจสอบและปรับแก้ก่อนกดยืนยัน`
+        : `เตรียมตารางดื่มนม & แปรงฟันรายเดือน (${detectedDays.length} วันเรียน) คู่กับไฟล์เอกสารแล้ว — ครูสามารถคลิกปรับแก้ทุกช่องก่อนยืนยันบันทึก (ใส่ GEMINI_API_KEY เพื่ออ่านลายมือจากภาพ/PDF อัตโนมัติ 100%)`,
   };
 }

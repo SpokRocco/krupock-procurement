@@ -63,6 +63,10 @@ import {
   StudentIdQuickViewModal,
   type StudentQuickViewProfile,
 } from '../components/classroom/StudentIdQuickViewModal';
+import {
+  TermYearGatekeeperModal,
+  type TermOptionSummary,
+} from '../components/classroom/TermYearGatekeeperModal';
 
 interface ObecIndicatorBankItemDto {
   id: string;
@@ -97,10 +101,12 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   const [searchQ, setSearchQ] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [yearFilter, setYearFilter] = useState<string>('ALL');
-  const [semesterFilter, setSemesterFilter] = useState<string>('ALL');
+  const [yearFilter, setYearFilter] = useState<string>('2569');
+  const [semesterFilter, setSemesterFilter] = useState<string>('1');
   const [gradeFilter, setGradeFilter] = useState<string>('ALL');
   const [groupByAcademicYear, setGroupByAcademicYear] = useState<boolean>(true);
+  const [termGateOpen, setTermGateOpen] = useState<boolean>(() => !initialDocId);
+  const [hasPickedTermOnce, setHasPickedTermOnce] = useState<boolean>(() => Boolean(initialDocId));
 
   // Active editor state
   const [editingDoc, setEditingDoc] = useState<AcademicDocumentDto | null>(null);
@@ -666,6 +672,19 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
       allDocs.map((d) => String(d.academic_year || '').trim()).filter(Boolean)
     );
     return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [allDocs]);
+
+  const pp5TermOptions = useMemo<TermOptionSummary[]>(() => {
+    const map = new Map<string, TermOptionSummary>();
+    for (const d of allDocs) {
+      const y = String(d.academic_year || '2569').trim();
+      const s = String(d.semester || '1').trim();
+      const k = `${y}-${s}`;
+      const cur = map.get(k) || { academic_year: y, semester: s, count: 0, countUnit: 'เล่ม' };
+      cur.count += 1;
+      map.set(k, cur);
+    }
+    return Array.from(map.values());
   }, [allDocs]);
 
   const availableGrades = useMemo(() => {
@@ -3082,6 +3101,16 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTermGateOpen(true)}
+            className="px-4 py-2.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Layers className="w-4 h-4" />
+            {yearFilter === 'ALL'
+              ? 'เลือกปีการศึกษา / ภาคเรียน (แสดงรวมทุกปี)'
+              : `ภาคเรียนที่ ${semesterFilter === 'ALL' ? '1–2' : semesterFilter} / ปี ${yearFilter} (เปลี่ยนเทอม)`}
+          </button>
           {onNavigate && (
             <>
               <button
@@ -3853,6 +3882,39 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         initialMode={printModal.mode}
         initialOpenShare={printModal.openShare}
         onClose={() => setPrintModal({ ...printModal, open: false })}
+      />
+
+      <TermYearGatekeeperModal
+        open={termGateOpen && !editingDoc}
+        section="pp5"
+        currentYear={yearFilter}
+        currentSemester={semesterFilter}
+        terms={pp5TermOptions}
+        canDismiss={hasPickedTermOnce}
+        allowViewAll
+        totalAllCount={allDocs.length}
+        onSelectTerm={(yr, sem) => {
+          setYearFilter(yr);
+          setSemesterFilter(sem);
+          setWizardForm((p) => ({ ...p, academic_year: yr, semester: sem }));
+          setHasPickedTermOnce(true);
+          setTermGateOpen(false);
+        }}
+        onSelectAll={() => {
+          setYearFilter('ALL');
+          setSemesterFilter('ALL');
+          setHasPickedTermOnce(true);
+          setTermGateOpen(false);
+        }}
+        onSwitchSection={
+          onNavigate
+            ? () => {
+                setTermGateOpen(false);
+                onNavigate('/classroom/timetable');
+              }
+            : undefined
+        }
+        onClose={() => setTermGateOpen(false)}
       />
     </div>
   );

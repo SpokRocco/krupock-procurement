@@ -525,12 +525,21 @@ export const ClassroomSavingsPage: React.FC = () => {
       )}
 
       {/* =================================================================== */}
-      {/* MODE 2: FULL MONTHLY MATRIX VIEW (วันที่ 1–31)                       */}
+      {/* MODE 2: FULL MONTHLY MATRIX VIEW (วันที่ 1–31 · แก้ไขย้อนหลังทั้งเล่ม) */}
       {/* =================================================================== */}
       {viewMode === 'matrix' && (
-        <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs overflow-x-auto">
-          <div className="text-[11px] text-slate-500 mb-2">
-            คลิกที่ช่องวันที่ (จันทร์–ศุกร์) เพื่อกรอกหรือแก้ไขยอดออมของนักเรียนได้ทันที (ยอดติดลบ = ถอนเงิน)
+        <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs overflow-x-auto space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+              <b>โหมดแก้ไขย้อนหลังทั้งเล่ม ({formatThaiMonthKey(monthKey)}):</b> คลิกช่องวันที่ (จันทร์–ศุกร์) เพื่อกรอกหรือแก้ไขยอดออมของนักเรียนได้ทุกเดือนย้อนหลัง (ใส่ 0 เพื่อลบ · ยอดติดลบ = ถอนเงิน)
+            </div>
+            <button
+              type="button"
+              onClick={() => setAiScanOpen(true)}
+              className="px-4 py-1.5 rounded-full bg-gradient-to-r from-indigo-600 to-orange-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5" /> สแกนเอกสารเปเปอร์เดือน {formatThaiMonthKey(monthKey)} เติมอัตโนมัติ (AI)
+            </button>
           </div>
           <table className="w-full min-w-[1120px] border-collapse text-[11px]">
             <thead>
@@ -661,6 +670,7 @@ export const ClassroomSavingsPage: React.FC = () => {
         roomNumber={roomNumber}
         gradeLabel={formatGrade(gradeLevel, roomNumber)}
         defaultDay={activeDay}
+        onMonthChange={setMonthKey}
         onSaved={(msg) => {
           showToast(msg);
           void qc.invalidateQueries({ queryKey: ['school-savings-monthly'] });

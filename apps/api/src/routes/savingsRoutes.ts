@@ -420,7 +420,12 @@ savingsRouter.post(
     const gradeLevel = String(body.grade_level || 'ป.5').trim();
     const roomNumber = String(body.room_number || '1').trim();
     const defaultDay = Math.max(1, Math.min(31, Number(body.default_day) || 5));
-    const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64 : undefined;
+    const imageBase64 =
+      typeof body.imageBase64 === 'string'
+        ? body.imageBase64
+        : typeof body.fileBase64 === 'string'
+        ? body.fileBase64
+        : undefined;
     const mimeType = typeof body.mimeType === 'string' ? body.mimeType : undefined;
     const rawText = typeof body.rawText === 'string' ? body.rawText : undefined;
     const apiKey = typeof body.apiKey === 'string' ? body.apiKey : undefined;
@@ -499,10 +504,17 @@ savingsRouter.post(
       const student_id = String(raw.student_id || '').trim();
       const day = Math.max(1, Math.min(daysInMonth, Math.round(Number(raw.day) || 1)));
       const amount = Number(raw.amount);
-      if (!student_id || !Number.isFinite(amount) || amount === 0) continue;
+      if (!student_id || !Number.isFinite(amount)) continue;
 
       const date = `${adYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       const idx = list.findIndex((e) => e.student_id === student_id && e.date === date);
+      if (amount === 0) {
+        if (idx >= 0) {
+          list.splice(idx, 1);
+          savedCount += 1;
+        }
+        continue;
+      }
       const entity: StudentSavingEntryEntity = {
         id: idx >= 0 ? list[idx].id : `sav-${date}-${student_id}`,
         student_id,
@@ -512,7 +524,7 @@ savingsRouter.post(
         month_key: normMonthKey,
         amount: Number(amount.toFixed(2)),
         tx_type: amount < 0 ? 'WITHDRAW' : 'DEPOSIT',
-        note: String(raw.note || 'บันทึกจากสแกนภาพสมุดออมเงิน AI (ตรวจยืนยันแล้ว)').trim(),
+        note: String(raw.note || 'บันทึกจากสแกนเอกสารสมุดออมเงิน AI (ตรวจยืนยันแล้ว)').trim(),
         recorded_by: req.authUser!.id,
         updated_at: nowIso,
       };

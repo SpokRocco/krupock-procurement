@@ -513,6 +513,8 @@ export interface SchoolMasterTeacherEntity {
   line_id: string;
   employee_code: string;
   note: string;
+  /** Optional homeroom/teacher profile photo (compressed Base64 Data URL stored natively in DB) */
+  photo_url?: string;
   linked_user_id?: string;
   status: 'ACTIVE' | 'INACTIVE';
   created_at: string;
@@ -679,6 +681,7 @@ export interface SchoolStudentReportCardEntity {
 }
 
 export type MilkIntakeStatus = 'DRANK_FULL' | 'DRANK_PARTIAL' | 'NOT_DRANK' | 'ABSENT';
+export type BrushingStatus = 'BRUSHED' | 'NOT_BRUSHED' | 'ABSENT';
 
 export type MophWfhStatus = 'ผอม' | 'ค่อนข้างผอม' | 'สมส่วน' | 'ท้วม' | 'เริ่มอ้วน' | 'อ้วน';
 
@@ -691,6 +694,8 @@ export interface DailyMilkLogEntity {
   room_number: string;
   milk_type: 'UHT' | 'PASTEURIZED';
   records: Record<string, MilkIntakeStatus>; // key: student_id
+  /** Optional daily brushing-teeth checklist after lunch (แปรงฟันหลังอาหารกลางวัน) */
+  brushing_records?: Record<string, BrushingStatus>; // key: student_id
   note: string;
   recorded_by: string | null;
   updated_at: string;
@@ -1069,6 +1074,7 @@ export interface ClassHomeroomTeacherEntry {
   position: string;
   isPrimary: boolean;
   userId?: string;
+  photo_url?: string;
 }
 
 export interface ClassHomeroomAssignmentEntity {

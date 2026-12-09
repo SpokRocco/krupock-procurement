@@ -69,6 +69,7 @@ interface MasterTeacherDto {
   line_id: string;
   employee_code: string;
   note: string;
+  photo_url?: string;
   status: 'ACTIVE' | 'INACTIVE';
 }
 
@@ -188,6 +189,7 @@ export const MasterDirectoryPage: React.FC<MasterDirectoryPageProps> = ({ onNavi
     line_id: '',
     employee_code: '',
     note: '',
+    photo_url: '',
   });
 
   // Student Modal
@@ -390,6 +392,7 @@ export const MasterDirectoryPage: React.FC<MasterDirectoryPageProps> = ({ onNavi
       line_id: '',
       employee_code: '',
       note: '',
+      photo_url: '',
     });
     setTeacherModalOpen(true);
   };
@@ -407,6 +410,7 @@ export const MasterDirectoryPage: React.FC<MasterDirectoryPageProps> = ({ onNavi
       line_id: t.line_id,
       employee_code: t.employee_code,
       note: t.note,
+      photo_url: t.photo_url || '',
     });
     setTeacherModalOpen(true);
   };
@@ -932,8 +936,23 @@ export const MasterDirectoryPage: React.FC<MasterDirectoryPageProps> = ({ onNavi
                   {(d?.teachers || []).map((t) => (
                     <tr key={t.id} className="hover:bg-emerald-50/30 dark:hover:bg-slate-800/40">
                       <td className="border border-slate-200 dark:border-slate-800 px-3 py-2">
-                        <div className="font-black text-slate-900 dark:text-white">{t.full_name}</div>
-                        <div className="text-[10.5px] text-slate-500">{t.position || 'ครูประจำชั้น'}</div>
+                        <div className="flex items-center gap-2.5">
+                          {t.photo_url ? (
+                            <img
+                              src={t.photo_url}
+                              alt={t.full_name}
+                              className="w-10 h-10 rounded-xl object-cover border border-emerald-200 shadow-2xs shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 font-black flex items-center justify-center shrink-0 text-xs">
+                              {t.first_name?.slice(0, 1) || t.full_name.slice(0, 1) || 'ค'}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-black text-slate-900 dark:text-white truncate">{t.full_name}</div>
+                            <div className="text-[10.5px] text-slate-500">{t.position || 'ครูประจำชั้น'}</div>
+                          </div>
+                        </div>
                       </td>
                       <td className="border border-slate-200 dark:border-slate-800 px-3 py-2 text-center">
                         <div className="flex flex-wrap justify-center gap-1">
@@ -1022,11 +1041,22 @@ export const MasterDirectoryPage: React.FC<MasterDirectoryPageProps> = ({ onNavi
                         {stat?.total ?? 0} คน
                       </span>
                     </div>
-                    <div className="text-[10.5px] min-h-[28px] text-slate-600 dark:text-slate-300">
+                    <div className="text-[10.5px] min-h-[28px] text-slate-600 dark:text-slate-300 space-y-1">
                       {matched.length > 0 ? (
                         matched.map((m) => (
-                          <div key={m.id} className="font-bold text-emerald-800 dark:text-emerald-300 truncate">
-                            • {m.full_name}
+                          <div key={m.id} className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                            {m.photo_url ? (
+                              <img
+                                src={m.photo_url}
+                                alt={m.full_name}
+                                className="w-5 h-5 rounded-full object-cover border border-emerald-300 shrink-0"
+                              />
+                            ) : (
+                              <span className="w-5 h-5 rounded-full bg-emerald-200 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-200 text-[9px] font-black flex items-center justify-center shrink-0">
+                                {m.first_name?.slice(0, 1) || 'ค'}
+                              </span>
+                            )}
+                            <span className="truncate">{m.full_name}</span>
                           </div>
                         ))
                       ) : (
@@ -1349,8 +1379,56 @@ export const MasterDirectoryPage: React.FC<MasterDirectoryPageProps> = ({ onNavi
 
             <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5">
               <div className="text-[11px] font-black text-slate-500">
-                ส่วนที่ 2: ข้อมูลเพิ่มเติม — ไม่บังคับ (Optional · เว้นว่างได้)
+                ส่วนที่ 2: ข้อมูลเพิ่มเติม &amp; รูปภาพครูประจำชั้น — ไม่บังคับ (Optional · เว้นว่างได้)
               </div>
+
+              {/* Optional Teacher Profile Photo Upload */}
+              <div className="flex items-center gap-3 p-2.5 rounded-xl border border-dashed border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900">
+                {teacherForm.photo_url ? (
+                  <img
+                    src={teacherForm.photo_url}
+                    alt="รูปภาพครูประจำชั้น"
+                    className="w-16 h-20 rounded-xl object-cover border border-emerald-200 shadow-xs shrink-0"
+                  />
+                ) : (
+                  <div className="w-16 h-20 rounded-xl bg-emerald-50 dark:bg-slate-800 border border-emerald-200 dark:border-slate-700 flex items-center justify-center text-[10px] font-bold text-slate-400 text-center px-1 shrink-0">
+                    ยังไม่มีรูปครู
+                  </div>
+                )}
+                <div className="flex-1 space-y-1.5 min-w-0">
+                  <div className="font-bold text-slate-700 dark:text-slate-200">
+                    รูปภาพประจำตัวครูประจำชั้น (ไม่บังคับ)
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      try {
+                        const dataUrl = await resizeImageFileToDataUrl(f, 320, 400, 0.85);
+                        setTeacherForm((prev) => ({ ...prev, photo_url: dataUrl }));
+                      } catch {
+                        showToast('ไม่สามารถอ่านไฟล์รูปภาพครูได้');
+                      }
+                    }}
+                    className="w-full text-[11px]"
+                  />
+                  <div className="flex items-center justify-between text-[10px] text-slate-500">
+                    <span>ย่อขนาดอัตโนมัติ (320×400px) เก็บลงฐานข้อมูล — เว้นว่างได้</span>
+                    {teacherForm.photo_url && (
+                      <button
+                        type="button"
+                        onClick={() => setTeacherForm((prev) => ({ ...prev, photo_url: '' }))}
+                        className="text-rose-600 font-bold cursor-pointer hover:underline"
+                      >
+                        ลบรูป
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="space-y-1">
                   <span className="font-bold">ตำแหน่ง</span>

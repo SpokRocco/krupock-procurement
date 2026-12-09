@@ -68,11 +68,32 @@ export const ThaiMonthYearPicker: React.FC<ThaiMonthYearPickerProps> = ({
   const parts = /^(\d{4})-(\d{2})$/.exec(monthKey);
   const curYear = parts ? parts[1] : '2569';
   const curMonth = parts ? parts[2] : '12';
-  const years = ['2569', '2570', '2571', '2572', '2573', '2574', '2575'];
+  const years = ['2568', '2569', '2570', '2571', '2572', '2573', '2574', '2575'];
+
+  const stepMonth = (delta: number) => {
+    let y = Number(curYear) || 2569;
+    let m = (Number(curMonth) || 12) + delta;
+    if (m < 1) {
+      m = 12;
+      y = Math.max(2568, y - 1);
+    } else if (m > 12) {
+      m = 1;
+      y = Math.min(2575, y + 1);
+    }
+    onChange(`${y}-${String(m).padStart(2, '0')}`);
+  };
 
   return (
     <div className="inline-flex flex-wrap items-center gap-1.5">
       {label && <span className="font-bold text-slate-600 dark:text-slate-300">{label}</span>}
+      <button
+        type="button"
+        onClick={() => stepMonth(-1)}
+        title="ย้อนดู/แก้ไขเดือนก่อนหน้า"
+        className="w-7 h-7 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-indigo-50 dark:hover:bg-slate-800 font-black text-xs flex items-center justify-center cursor-pointer"
+      >
+        ◀
+      </button>
       <select
         aria-label="เลือกเดือน"
         value={curMonth}
@@ -97,6 +118,14 @@ export const ThaiMonthYearPicker: React.FC<ThaiMonthYearPickerProps> = ({
           </option>
         ))}
       </select>
+      <button
+        type="button"
+        onClick={() => stepMonth(1)}
+        title="ไปเดือนถัดไป"
+        className="w-7 h-7 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-indigo-50 dark:hover:bg-slate-800 font-black text-xs flex items-center justify-center cursor-pointer"
+      >
+        ▶
+      </button>
     </div>
   );
 };

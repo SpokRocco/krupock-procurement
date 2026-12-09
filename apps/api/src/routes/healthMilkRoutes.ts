@@ -11,7 +11,10 @@ import {
   SCHOOL_LEVEL_GROUPS,
   type SchoolLevelGroupKey,
 } from '../store/healthMilkDefaults.js';
-import { analyzeGrowthNotebookImage } from '../services/geminiClassroomVisionService.js';
+import {
+  analyzeGrowthNotebookImage,
+  analyzeMilkBrushingMonthlyDocument,
+} from '../services/geminiClassroomVisionService.js';
 import { SCHOOL_GRADE_LEVELS } from '../store/timetableRosterDefaults.js';
 import {
   gradeToDivisionKey,
@@ -20,6 +23,7 @@ import {
   type SchoolDivisionKey,
 } from '../utils/levelScopeHelper.js';
 import type {
+  BrushingStatus,
   DailyMilkLogEntity,
   MilkIntakeStatus,
   MonthlyGrowthRecordEntity,
@@ -129,12 +133,14 @@ healthMilkRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, 
     sumBmi += r.bmi;
   }
 
-  // Daily Milk Compliance across logs for scoped students
+  // Daily Milk & Brushing Compliance across logs for scoped students
   const milkLogs = db.dailyMilkLogs || [];
   let milkFull = 0;
   let milkPartial = 0;
   let milkNotDrank = 0;
   let milkTotalPresentEntries = 0;
+  let brushedDone = 0;
+  let brushingTotalEntries = 0;
   const milkDaysSet = new Set<string>();
 
   for (const log of milkLogs) {
@@ -148,8 +154,16 @@ healthMilkRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, 
       else if (status === 'DRANK_PARTIAL') milkPartial += 1;
       else if (status === 'NOT_DRANK') milkNotDrank += 1;
     }
+    for (const [stuId, bStatus] of Object.entries(log.brushing_records || {})) {
+      if (!scopedIds.has(stuId)) continue;
+      if (bStatus === 'ABSENT') continue;
+      brushingTotalEntries += 1;
+      if (bStatus === 'BRUSHED') brushedDone += 1;
+    }
     if (matchedInLog) milkDaysSet.add(log.date);
   }
+
+  const brushingCompliancePct = pct(brushedDone, brushingTotalEntries);
 
   const bmiNormalPct = pct(wfhCounts['สมส่วน'], measuredCount);
   const heightGoodPct = pct(
@@ -368,6 +382,8 @@ healthMilkRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, 
       milkDaysRecorded: milkDaysSet.size,
       milkFullEntries: milkFull,
       milkNotDrankEntries: milkNotDrank,
+      brushingCompliancePct,
+      brushingDoneEntries: brushedDone,
     },
     spiderWeb,
     wfhDistribution: WFH_LEVELS.map((label) => ({
@@ -411,10 +427,11 @@ healthMilkRouter.get('/milk', authenticateJwt, (req, res) => {
       date: l.date,
       milk_type: l.milk_type,
       drank_full: Object.values(l.records || {}).filter((v) => v === 'DRANK_FULL').length,
+      brushed_count: Object.values(l.brushing_records || {}).filter((v) => v === 'BRUSHED').length,
       total: Object.keys(l.records || {}).length,
     }))
     .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 14);
+    .slice(0, 24);
 
   res.json({
     ok: true,
@@ -424,14 +441,20 @@ healthMilkRouter.get('/milk', authenticateJwt, (req, res) => {
     milk_type: existingLog?.milk_type || 'PASTEURIZED',
     note: existingLog?.note || '',
     hasSavedLog: Boolean(existingLog),
-    students: students.map((s) => ({
-      id: s.id,
-      student_number: s.student_number,
-      student_code: s.student_code,
-      full_name: s.full_name,
-      gender: s.gender,
-      status: (existingLog?.records?.[s.id] || 'DRANK_FULL') as MilkIntakeStatus,
-    })),
+    students: students.map((s) => {
+      const mStatus = (existingLog?.records?.[s.id] || 'DRANK_FULL') as MilkIntakeStatus;
+      const bStatus = (existingLog?.brushing_records?.[s.id] ||
+        (mStatus === 'ABSENT' ? 'ABSENT' : 'BRUSHED')) as BrushingStatus;
+      return {
+        id: s.id,
+        student_number: s.student_number,
+        student_code: s.student_code,
+        full_name: s.full_name,
+        gender: s.gender,
+        status: mStatus,
+        brushing_status: bStatus,
+      };
+    }),
     recentDates,
   });
 });
@@ -448,6 +471,7 @@ healthMilkRouter.post(
     const milk_type = body.milk_type === 'UHT' ? 'UHT' : 'PASTEURIZED';
     const note = String(body.note || '').trim();
     const records = (body.records || {}) as Record<string, MilkIntakeStatus>;
+    const brushing_records = (body.brushing_records || {}) as Record<string, BrushingStatus>;
 
     if (!date || !grade_level) {
       res.status(400).json({ ok: false, error: 'กรุณาระบุวันที่และระดับชั้นให้ครบถ้วน' });
@@ -468,6 +492,12 @@ healthMilkRouter.post(
       room_number,
       milk_type,
       records,
+      brushing_records:
+        Object.keys(brushing_records).length > 0
+          ? brushing_records
+          : idx >= 0
+          ? list[idx].brushing_records
+          : undefined,
       note,
       recorded_by: req.authUser!.id,
       updated_at: nowIso,
@@ -484,11 +514,244 @@ healthMilkRouter.post(
       'UPDATE',
       'HEALTH_MILK',
       'DailyMilkLog',
-      `บันทึกการดื่มนมรายวัน ชั้น ${grade_level}/${room_number} วันที่ ${date} (${Object.keys(records).length} คน)`,
+      `บันทึกการดื่มนม & แปรงฟัน ชั้น ${grade_level}/${room_number} วันที่ ${date} (${Object.keys(records).length} คน)`,
       entity.id
     );
 
     res.json({ ok: true, item: entity });
+  }
+);
+
+function parseThaiMonthKey(monthKey: string): { beYear: number; adYear: number; month: number } {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthKey.trim());
+  const rawY = m ? Number(m[1]) : 2569;
+  const beYear = rawY > 2400 ? rawY : rawY + 543;
+  const adYear = beYear - 543;
+  const month = m ? Math.max(1, Math.min(12, Number(m[2]))) : 12;
+  return { beYear, adYear, month };
+}
+
+// FULL-MONTH MILK & BRUSHING MATRIX (แก้ไขย้อนหลังได้ทุกวันทุกเดือนทั้งเล่ม!)
+healthMilkRouter.get('/milk/monthly', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const monthKey = String(req.query.month_key || '2569-12').trim();
+  const gradeLevel = String(req.query.grade_level || 'ม.1').trim();
+  const roomNumber = String(req.query.room_number || '1').trim();
+  const { beYear, adYear, month } = parseThaiMonthKey(monthKey);
+  const daysInMonth = new Date(adYear, month, 0).getDate();
+  const monthPrefix = `${adYear}-${String(month).padStart(2, '0')}-`;
+
+  const students = (db.schoolMasterStudents || [])
+    .filter(
+      (s) =>
+        s.status === 'ACTIVE' && s.grade_level === gradeLevel && s.room_number === roomNumber
+    )
+    .sort((a, b) => a.student_number - b.student_number);
+
+  const calendarDays = Array.from({ length: daysInMonth }, (_, i) => {
+    const day = i + 1;
+    const isoDate = `${monthPrefix}${String(day).padStart(2, '0')}`;
+    const dow = new Date(`${isoDate}T00:00:00`).getDay();
+    return {
+      day,
+      isoDate,
+      dayOfWeek: dow,
+      isWeekend: dow === 0 || dow === 6,
+    };
+  });
+
+  const logsInMonth = (db.dailyMilkLogs || []).filter(
+    (l) =>
+      l.grade_level === gradeLevel &&
+      l.room_number === roomNumber &&
+      l.date.startsWith(monthPrefix)
+  );
+  const logByDay = new Map<number, DailyMilkLogEntity>();
+  for (const log of logsInMonth) {
+    const dNum = Number(log.date.slice(8, 10));
+    if (dNum >= 1 && dNum <= daysInMonth) logByDay.set(dNum, log);
+  }
+
+  const rows = students.map((s) => {
+    const dailyMilk: Record<number, MilkIntakeStatus | ''> = {};
+    const dailyBrushing: Record<number, BrushingStatus | ''> = {};
+    let milkFullDays = 0;
+    let brushedDays = 0;
+    let recordedDays = 0;
+    for (const cd of calendarDays) {
+      const log = logByDay.get(cd.day);
+      if (!log) continue;
+      const mVal = log.records?.[s.id] || '';
+      const bVal =
+        log.brushing_records?.[s.id] ||
+        (mVal === 'ABSENT' ? 'ABSENT' : mVal ? 'BRUSHED' : '');
+      if (mVal) {
+        dailyMilk[cd.day] = mVal;
+        recordedDays += 1;
+        if (mVal === 'DRANK_FULL') milkFullDays += 1;
+      }
+      if (bVal) {
+        dailyBrushing[cd.day] = bVal;
+        if (bVal === 'BRUSHED') brushedDays += 1;
+      }
+    }
+    return {
+      student_id: s.id,
+      student_number: s.student_number,
+      student_code: s.student_code,
+      full_name: s.full_name,
+      dailyMilk,
+      dailyBrushing,
+      milkFullDays,
+      brushedDays,
+      recordedDays,
+    };
+  });
+
+  res.json({
+    ok: true,
+    month_key: `${beYear}-${String(month).padStart(2, '0')}`,
+    beYear,
+    adYear,
+    month,
+    daysInMonth,
+    grade_level: gradeLevel,
+    room_number: roomNumber,
+    savedDaysCount: logByDay.size,
+    calendarDays,
+    rows,
+  });
+});
+
+// BATCH-SAVE FULL MONTH OF MILK & BRUSHING (Used by AI Paper Scanner & Retroactive Monthly Matrix!)
+healthMilkRouter.post(
+  '/milk/batch-month',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  (req: AuthenticatedRequest, res) => {
+    const body = req.body || {};
+    const monthKey = String(body.month_key || '').trim();
+    const grade_level = String(body.grade_level || '').trim();
+    const room_number = String(body.room_number || '1').trim();
+    const milk_type = body.milk_type === 'UHT' ? 'UHT' : 'PASTEURIZED';
+    const note = String(body.note || 'บันทึกจากตารางรายเดือน / สแกนเอกสาร AI (ยืนยันแล้ว)').trim();
+    const daysPayload = Array.isArray(body.days) ? body.days : [];
+
+    if (!monthKey || !grade_level) {
+      res.status(400).json({ ok: false, error: 'กรุณาระบุเดือนและระดับชั้น' });
+      return;
+    }
+
+    const { adYear, month } = parseThaiMonthKey(monthKey);
+    const daysInMonth = new Date(adYear, month, 0).getDate();
+    const db = getDb();
+    const nowIso = new Date().toISOString();
+    const list = [...(db.dailyMilkLogs || [])];
+    let savedDays = 0;
+
+    for (const dItem of daysPayload) {
+      const dayNum = Math.round(Number(dItem.day));
+      if (!Number.isFinite(dayNum) || dayNum < 1 || dayNum > daysInMonth) continue;
+      const date = `${adYear}-${String(month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+      const records = (dItem.records || {}) as Record<string, MilkIntakeStatus>;
+      const brushing_records = (dItem.brushing_records || {}) as Record<string, BrushingStatus>;
+      if (Object.keys(records).length === 0 && Object.keys(brushing_records).length === 0) continue;
+
+      const idx = list.findIndex(
+        (l) => l.date === date && l.grade_level === grade_level && l.room_number === room_number
+      );
+      const prev = idx >= 0 ? list[idx] : null;
+      const entity: DailyMilkLogEntity = {
+        id: prev ? prev.id : `milk-${date}-${grade_level}-${room_number}`,
+        date,
+        grade_level,
+        room_number,
+        milk_type: dItem.milk_type === 'UHT' ? 'UHT' : milk_type,
+        records: { ...(prev?.records || {}), ...records },
+        brushing_records: { ...(prev?.brushing_records || {}), ...brushing_records },
+        note: dItem.note || note,
+        recorded_by: req.authUser!.id,
+        updated_at: nowIso,
+      };
+      if (idx >= 0) list[idx] = entity;
+      else list.push(entity);
+      savedDays += 1;
+    }
+
+    db.dailyMilkLogs = list;
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'HEALTH_MILK',
+      'DailyMilkLogBatchMonth',
+      `บันทึกดื่มนม & แปรงฟันรายเดือน (${monthKey}) ชั้น ${grade_level}/${room_number} จำนวน ${savedDays} วัน`
+    );
+
+    res.json({ ok: true, savedDays });
+  }
+);
+
+// AI DOCUMENT / PHOTO SCANNER FOR MONTHLY MILK & BRUSHING PAPER LOGS
+healthMilkRouter.post(
+  '/milk/ai-analyze-document',
+  authenticateJwt,
+  requirePermission('CLASSROOM', 'create'),
+  async (req: AuthenticatedRequest, res) => {
+    const body = req.body || {};
+    const monthKey = String(body.month_key || '2569-12').trim();
+    const gradeLevel = String(body.grade_level || 'ป.5').trim();
+    const roomNumber = String(body.room_number || '1').trim();
+    const imageBase64 =
+      typeof body.imageBase64 === 'string'
+        ? body.imageBase64
+        : typeof body.fileBase64 === 'string'
+        ? body.fileBase64
+        : undefined;
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType : undefined;
+    const rawText = typeof body.rawText === 'string' ? body.rawText : undefined;
+    const apiKey = typeof body.apiKey === 'string' ? body.apiKey : undefined;
+
+    if (!imageBase64 && !rawText?.trim()) {
+      res.status(400).json({ ok: false, error: 'กรุณาอัปโหลดไฟล์เอกสาร/ภาพถ่ายหรือวางข้อมูลก่อนวิเคราะห์' });
+      return;
+    }
+
+    const db = getDb();
+    const students = (db.schoolMasterStudents || [])
+      .filter(
+        (s) =>
+          s.status === 'ACTIVE' && s.grade_level === gradeLevel && s.room_number === roomNumber
+      )
+      .sort((a, b) => a.student_number - b.student_number);
+
+    const { adYear, month } = parseThaiMonthKey(monthKey);
+    const daysInMonth = new Date(adYear, month, 0).getDate();
+    const defaultWeekdays: number[] = [];
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const dow = new Date(adYear, month - 1, d).getDay();
+      if (dow !== 0 && dow !== 6) defaultWeekdays.push(d);
+    }
+
+    const result = await analyzeMilkBrushingMonthlyDocument({
+      imageBase64,
+      mimeType,
+      rawText,
+      monthKey,
+      gradeLevel,
+      daysInMonth,
+      defaultWeekdays,
+      roster: students.map((s) => ({
+        student_id: s.id,
+        student_number: s.student_number,
+        student_code: s.student_code,
+        full_name: s.full_name,
+      })),
+      apiKey,
+    });
+
+    res.json({ ok: true, ...result });
   }
 );
 

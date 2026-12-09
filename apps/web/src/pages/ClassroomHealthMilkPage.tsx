@@ -17,6 +17,7 @@ import {
   Camera,
   CheckCircle2,
   Droplets,
+  Grid3X3,
   HeartPulse,
   Layers,
   Milk,
@@ -31,12 +32,20 @@ import {
 import { apiRequest } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
-import { HomeroomSetupBar, ThaiMonthYearPicker } from '../components/classroom/HomeroomSetupBar';
+import {
+  formatThaiMonthKey,
+  HomeroomSetupBar,
+  ThaiMonthYearPicker,
+} from '../components/classroom/HomeroomSetupBar';
 import { HealthMilkInfographicModal } from '../components/classroom/HealthMilkInfographicModal';
-import { NotebookImageAnalyzerModal } from '../components/classroom/NotebookImageAnalyzerModal';
+import {
+  NotebookImageAnalyzerModal,
+  type NotebookScanMode,
+} from '../components/classroom/NotebookImageAnalyzerModal';
 import { ExecutiveAnalyticsReportStudioModal } from '../components/ExecutiveAnalyticsReportStudioModal';
 
 type MilkIntakeStatus = 'DRANK_FULL' | 'DRANK_PARTIAL' | 'NOT_DRANK' | 'ABSENT';
+type BrushingStatus = 'BRUSHED' | 'NOT_BRUSHED' | 'ABSENT';
 type HealthScope = 'class' | 'level' | 'division' | 'school';
 
 interface DashboardResponse {
@@ -122,14 +131,71 @@ interface MilkLogResponse {
     full_name: string;
     gender: 'M' | 'F';
     status: MilkIntakeStatus;
+    brushing_status?: BrushingStatus;
   }>;
   recentDates: Array<{
     date: string;
     milk_type: 'UHT' | 'PASTEURIZED';
     drank_full: number;
+    brushed_count?: number;
     total: number;
   }>;
 }
+
+interface MilkMonthlyMatrixResponse {
+  ok: boolean;
+  month_key: string;
+  beYear: number;
+  adYear: number;
+  month: number;
+  daysInMonth: number;
+  grade_level: string;
+  room_number: string;
+  savedDaysCount: number;
+  calendarDays: Array<{ day: number; isoDate: string; dayOfWeek: number; isWeekend: boolean }>;
+  rows: Array<{
+    student_id: string;
+    student_number: number;
+    student_code: string;
+    full_name: string;
+    dailyMilk: Record<number, MilkIntakeStatus | ''>;
+    dailyBrushing: Record<number, BrushingStatus | ''>;
+    milkFullDays: number;
+    brushedDays: number;
+    recordedDays: number;
+  }>;
+}
+
+const BRUSHING_STATUS_META: Record<
+  BrushingStatus,
+  { label: string; short: string; activeCls: string; idleCls: string }
+> = {
+  BRUSHED: {
+    label: '🪥 แปรงฟัน',
+    short: '🪥',
+    activeCls: 'bg-sky-600 text-white border-sky-600 shadow-xs',
+    idleCls: 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100',
+  },
+  NOT_BRUSHED: {
+    label: 'ไม่แปรง',
+    short: '✗',
+    activeCls: 'bg-rose-600 text-white border-rose-600 shadow-xs',
+    idleCls: 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100',
+  },
+  ABSENT: {
+    label: 'ขาด',
+    short: 'ข',
+    activeCls: 'bg-slate-700 text-white border-slate-700 shadow-xs',
+    idleCls: 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200',
+  },
+};
+
+const MILK_CELL_SHORT: Record<MilkIntakeStatus, { sym: string; cls: string }> = {
+  DRANK_FULL: { sym: '✓', cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
+  DRANK_PARTIAL: { sym: '½', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
+  NOT_DRANK: { sym: '✗', cls: 'bg-rose-100 text-rose-800 border-rose-300' },
+  ABSENT: { sym: 'ข', cls: 'bg-slate-200 text-slate-700 border-slate-300' },
+};
 
 interface GrowthMonthResponse {
   ok: boolean;
@@ -215,6 +281,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
   const [monthKey, setMonthKey] = useState('2569-12');
   const [infographicOpen, setInfographicOpen] = useState(false);
   const [aiScanOpen, setAiScanOpen] = useState(false);
+  const [aiScanMode, setAiScanMode] = useState<NotebookScanMode>('growth');
   const [execReportOpen, setExecReportOpen] = useState(false);
 
   useEffect(() => {
@@ -226,11 +293,18 @@ export const ClassroomHealthMilkPage: React.FC = () => {
     }
   }, [user?.homeroomGradeLevel, user?.homeroomRoomNumber, user?.homeroomLevelGroup]);
 
-  // Daily Milk Log State
+  // Daily & Monthly Retroactive Milk + Brushing State
+  const [milkSubMode, setMilkSubMode] = useState<'daily' | 'monthly'>('daily');
+  const [matrixLayer, setMatrixLayer] = useState<'milk' | 'brushing'>('milk');
   const [milkDate, setMilkDate] = useState(new Date().toISOString().slice(0, 10));
   const [milkType, setMilkType] = useState<'UHT' | 'PASTEURIZED'>('PASTEURIZED');
   const [milkNote, setMilkNote] = useState('');
   const [milkDraft, setMilkDraft] = useState<Record<string, MilkIntakeStatus>>({});
+  const [brushingDraft, setBrushingDraft] = useState<Record<string, BrushingStatus>>({});
+  const [monthlyMatrixDraft, setMonthlyMatrixDraft] = useState<
+    Record<number, { milk: Record<string, MilkIntakeStatus>; brushing: Record<string, BrushingStatus> }>
+  >({});
+  const [dirtyMatrixDays, setDirtyMatrixDays] = useState<number[]>([]);
 
   // Monthly Growth Batch Draft State
   const [growthDraft, setGrowthDraft] = useState<
@@ -277,6 +351,19 @@ export const ClassroomHealthMilkPage: React.FC = () => {
       ),
   });
 
+  const milkMonthlyQuery = useQuery({
+    queryKey: ['school-health-milk-monthly', monthKey, gradeLevel, roomNumber],
+    enabled: activeTab === 'milk' && milkSubMode === 'monthly',
+    queryFn: () =>
+      apiRequest<MilkMonthlyMatrixResponse>(
+        `/school-health/milk/monthly?month_key=${encodeURIComponent(
+          monthKey
+        )}&grade_level=${encodeURIComponent(gradeLevel)}&room_number=${encodeURIComponent(
+          roomNumber
+        )}`
+      ),
+  });
+
   const growthQuery = useQuery({
     queryKey: ['school-health-growth', monthKey, gradeLevel, roomNumber],
     queryFn: () =>
@@ -292,14 +379,40 @@ export const ClassroomHealthMilkPage: React.FC = () => {
   useEffect(() => {
     if (milkQuery.data) {
       const next: Record<string, MilkIntakeStatus> = {};
+      const nextBrush: Record<string, BrushingStatus> = {};
       for (const s of milkQuery.data.students) {
         next[s.id] = s.status;
+        nextBrush[s.id] = s.brushing_status || (s.status === 'ABSENT' ? 'ABSENT' : 'BRUSHED');
       }
       setMilkDraft(next);
+      setBrushingDraft(nextBrush);
       setMilkType(milkQuery.data.milk_type);
       setMilkNote(milkQuery.data.note || '');
     }
   }, [milkQuery.data]);
+
+  useEffect(() => {
+    if (milkMonthlyQuery.data) {
+      const next: Record<
+        number,
+        { milk: Record<string, MilkIntakeStatus>; brushing: Record<string, BrushingStatus> }
+      > = {};
+      for (const cd of milkMonthlyQuery.data.calendarDays) {
+        const mRec: Record<string, MilkIntakeStatus> = {};
+        const bRec: Record<string, BrushingStatus> = {};
+        for (const r of milkMonthlyQuery.data.rows) {
+          if (r.dailyMilk[cd.day]) mRec[r.student_id] = r.dailyMilk[cd.day] as MilkIntakeStatus;
+          if (r.dailyBrushing[cd.day])
+            bRec[r.student_id] = r.dailyBrushing[cd.day] as BrushingStatus;
+        }
+        if (Object.keys(mRec).length > 0 || Object.keys(bRec).length > 0) {
+          next[cd.day] = { milk: mRec, brushing: bRec };
+        }
+      }
+      setMonthlyMatrixDraft(next);
+      setDirtyMatrixDays([]);
+    }
+  }, [milkMonthlyQuery.data]);
 
   useEffect(() => {
     if (growthQuery.data) {
@@ -329,14 +442,59 @@ export const ClassroomHealthMilkPage: React.FC = () => {
           milk_type: milkType,
           note: milkNote,
           records: milkDraft,
+          brushing_records: brushingDraft,
         }),
       }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['school-health-milk'] });
+      await qc.invalidateQueries({ queryKey: ['school-health-milk-monthly'] });
       await qc.invalidateQueries({ queryKey: ['school-health-dashboard'] });
-      showToast(`บันทึกการดื่มนมรายวัน ชั้น ${formatGrade(gradeLevel, roomNumber)} วันที่ ${milkDate} เรียบร้อย!`);
+      showToast(
+        `บันทึกดื่มนม & แปรงฟัน ชั้น ${formatGrade(gradeLevel, roomNumber)} วันที่ ${milkDate} เรียบร้อย!`
+      );
     },
-    onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกการดื่มนมไม่สำเร็จ'),
+    onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ'),
+  });
+
+  const saveMonthlyMatrixMutation = useMutation({
+    mutationFn: () => {
+      const targetDays =
+        dirtyMatrixDays.length > 0
+          ? dirtyMatrixDays
+          : Object.keys(monthlyMatrixDraft).map(Number);
+      const daysPayload = targetDays
+        .map((day) => {
+          const entry = monthlyMatrixDraft[day];
+          if (!entry) return null;
+          return {
+            day,
+            milk_type: milkType,
+            records: entry.milk,
+            brushing_records: entry.brushing,
+          };
+        })
+        .filter(Boolean);
+      return apiRequest<{ ok: boolean; savedDays: number }>('/school-health/milk/batch-month', {
+        method: 'POST',
+        body: JSON.stringify({
+          month_key: monthKey,
+          grade_level: gradeLevel,
+          room_number: roomNumber,
+          milk_type: milkType,
+          days: daysPayload,
+        }),
+      });
+    },
+    onSuccess: async (res) => {
+      setDirtyMatrixDays([]);
+      await qc.invalidateQueries({ queryKey: ['school-health-milk'] });
+      await qc.invalidateQueries({ queryKey: ['school-health-milk-monthly'] });
+      await qc.invalidateQueries({ queryKey: ['school-health-dashboard'] });
+      showToast(
+        `บันทึกแก้ไขย้อนหลังดื่มนม & แปรงฟัน ประจำเดือน ${formatThaiMonthKey(monthKey)} (${res.savedDays} วัน) เรียบร้อย!`
+      );
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกทั้งเดือนไม่สำเร็จ'),
   });
 
   const saveGrowthMutation = useMutation({
@@ -429,7 +587,19 @@ export const ClassroomHealthMilkPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                setActiveTab('milk');
+                setAiScanMode('milk_brushing');
+                setAiScanOpen(true);
+              }}
+              className="px-4 py-2 rounded-full bg-sky-400 hover:bg-sky-300 text-slate-950 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <Camera className="w-4 h-4" /> สแกนเอกสารดื่มนม &amp; แปรงฟัน (AI)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setActiveTab('growth');
+                setAiScanMode('growth');
                 setAiScanOpen(true);
               }}
               className="px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
@@ -464,7 +634,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
             {
               id: 'milk' as const,
               icon: Milk,
-              label: 'บันทึกการดื่มนมรายวัน (ทุกวัน)',
+              label: 'บันทึกดื่มนม & แปรงฟัน (รายวัน / ย้อนหลังทั้งเดือน)',
             },
             {
               id: 'growth' as const,
@@ -909,156 +1079,474 @@ export const ClassroomHealthMilkPage: React.FC = () => {
       )}
 
       {/* =================================================================== */}
-      {/* TAB 2: DAILY SCHOOL MILK INTAKE LOG (บันทึกทุกวัน)                   */}
+      {/* TAB 2: DAILY & FULL-MONTH RETROACTIVE MILK + BRUSHING TEETH LOG     */}
       {/* =================================================================== */}
       {activeTab === 'milk' && (
         <div className="space-y-4">
-          <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <label className="flex items-center gap-1.5">
-                <CalendarDays className="w-4 h-4 text-teal-600" />
-                <span className="font-bold">วันที่ดื่มนม:</span>
-                <input
-                  type="date"
-                  value={milkDate}
-                  onChange={(e) => setMilkDate(e.target.value)}
-                  className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-bold"
-                />
-              </label>
-
-              <select
-                value={selectedClassKey}
-                onChange={(e) => setSelectedClassKey(e.target.value)}
-                className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-slate-950 px-3 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
+          {/* Sub-mode Switcher: Daily vs Full-Month Retroactive Matrix + AI Paper Scanner */}
+          <div className="rounded-[24px] border border-teal-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-full">
+              <button
+                type="button"
+                onClick={() => setMilkSubMode('daily')}
+                className={`px-3.5 py-1.5 rounded-full font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  milkSubMode === 'daily'
+                    ? 'bg-teal-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
               >
-                {availableClasses.map((c) => (
-                  <option
-                    key={`${c.grade_level}__${c.room_number}`}
-                    value={`${c.grade_level}__${c.room_number}`}
-                  >
-                    ชั้น {formatGrade(c.grade_level, c.room_number)} ({c.student_count} คน)
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={milkType}
-                onChange={(e) => setMilkType(e.target.value as 'UHT' | 'PASTEURIZED')}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 font-bold"
+                <CalendarDays className="w-3.5 h-3.5" /> บันทึกทีละวัน (รายวัน / ย้อนหลัง)
+              </button>
+              <button
+                type="button"
+                onClick={() => setMilkSubMode('monthly')}
+                className={`px-3.5 py-1.5 rounded-full font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  milkSubMode === 'monthly'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
               >
-                <option value="PASTEURIZED">นมพาสเจอร์ไรส์ (ถุง)</option>
-                <option value="UHT">นม UHT (กล่อง)</option>
-              </select>
+                <Grid3X3 className="w-3.5 h-3.5" /> ตารางรายเดือนทั้งเล่ม (วันที่ 1–31 · แก้ไขย้อนหลัง)
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  const next: Record<string, MilkIntakeStatus> = {};
-                  for (const s of milkQuery.data?.students || []) {
-                    next[s.id] = 'DRANK_FULL';
-                  }
-                  setMilkDraft(next);
+                  setAiScanMode('milk_brushing');
+                  setAiScanOpen(true);
                 }}
-                className="px-3.5 py-2 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-black inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-full bg-gradient-to-r from-sky-600 to-indigo-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
-                <Droplets className="w-3.5 h-3.5" /> ทุกคนดื่มหมด ({milkSummary.total} คน)
-              </button>
-
-              <button
-                type="button"
-                disabled={saveMilkMutation.isPending}
-                onClick={() => saveMilkMutation.mutate()}
-                className="px-5 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
-              >
-                <Save className="w-4 h-4" />
-                <span>{saveMilkMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกการดื่มนมวันนี้'}</span>
+                <Camera className="w-4 h-4" /> สแกนเอกสารเปเปอร์ดื่มนม &amp; แปรงฟันรายเดือน (AI)
               </button>
             </div>
           </div>
 
-          {/* Summary Pills + Recent Recorded Dates */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <div className="flex flex-wrap gap-2 text-[11px] font-black">
-              <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
-                ดื่มหมด {milkSummary.full} คน
-              </span>
-              <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800">
-                ดื่มบางส่วน {milkSummary.partial} คน
-              </span>
-              <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-800">
-                ไม่ดื่ม/แพ้นม {milkSummary.notDrank} คน
-              </span>
-              <span className="px-3 py-1 rounded-full bg-slate-200 text-slate-700">
-                ขาดเรียน {milkSummary.absent} คน
-              </span>
-            </div>
+          {milkSubMode === 'daily' ? (
+            <>
+              <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="flex items-center gap-1.5">
+                    <CalendarDays className="w-4 h-4 text-teal-600" />
+                    <span className="font-bold">วันที่บันทึก (เลือกย้อนหลังได้):</span>
+                    <input
+                      type="date"
+                      value={milkDate}
+                      onChange={(e) => setMilkDate(e.target.value)}
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-bold"
+                    />
+                  </label>
 
-            {(milkQuery.data?.recentDates.length ?? 0) > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-bold text-slate-500">วันที่บันทึกแล้ว:</span>
-                {milkQuery.data!.recentDates.slice(0, 6).map((d) => (
-                  <button
-                    key={d.date}
-                    type="button"
-                    onClick={() => setMilkDate(d.date)}
-                    className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold cursor-pointer border ${
-                      d.date === milkDate
-                        ? 'bg-teal-600 text-white border-teal-600'
-                        : 'bg-white dark:bg-slate-900 text-slate-600 border-slate-200 hover:border-teal-400'
-                    }`}
+                  <select
+                    value={selectedClassKey}
+                    onChange={(e) => setSelectedClassKey(e.target.value)}
+                    className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-slate-950 px-3 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
                   >
-                    {d.date} ({d.drank_full}/{d.total})
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                    {availableClasses.map((c) => (
+                      <option
+                        key={`${c.grade_level}__${c.room_number}`}
+                        value={`${c.grade_level}__${c.room_number}`}
+                      >
+                        ชั้น {formatGrade(c.grade_level, c.room_number)} ({c.student_count} คน)
+                      </option>
+                    ))}
+                  </select>
 
-          {/* Daily Milk Student Rows */}
-          <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 shadow-xs overflow-hidden">
-            {(milkQuery.data?.students || []).map((stu) => {
-              const curStatus = milkDraft[stu.id] || 'DRANK_FULL';
-              return (
-                <div
-                  key={stu.id}
-                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="w-7 h-7 rounded-full bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-200 font-black flex items-center justify-center">
-                      {stu.student_number}
-                    </span>
-                    <div>
-                      <div className="font-black text-slate-900 dark:text-white">{stu.full_name}</div>
-                      <div className="text-[10.5px] text-slate-500">
-                        รหัส {stu.student_code || '-'} · ชั้น {formatGrade(gradeLevel, roomNumber)}
+                  <select
+                    value={milkType}
+                    onChange={(e) => setMilkType(e.target.value as 'UHT' | 'PASTEURIZED')}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 font-bold"
+                  >
+                    <option value="PASTEURIZED">นมพาสเจอร์ไรส์ (ถุง)</option>
+                    <option value="UHT">นม UHT (กล่อง)</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next: Record<string, MilkIntakeStatus> = {};
+                      for (const s of milkQuery.data?.students || []) {
+                        next[s.id] = 'DRANK_FULL';
+                      }
+                      setMilkDraft(next);
+                    }}
+                    className="px-3 py-2 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-black inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Droplets className="w-3.5 h-3.5" /> ทุกคนดื่มหมด
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next: Record<string, BrushingStatus> = {};
+                      for (const s of milkQuery.data?.students || []) {
+                        next[s.id] = 'BRUSHED';
+                      }
+                      setBrushingDraft(next);
+                    }}
+                    className="px-3 py-2 rounded-full bg-sky-100 hover:bg-sky-200 text-sky-900 font-black inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    🪥 ทุกคนแปรงฟันครบ
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={saveMilkMutation.isPending}
+                    onClick={() => saveMilkMutation.mutate()}
+                    className="px-5 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{saveMilkMutation.isPending ? 'กำลังบันทึก...' : 'บันทึกดื่มนม & แปรงฟัน'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Summary Pills + Recent Recorded Dates */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div className="flex flex-wrap gap-2 text-[11px] font-black">
+                  <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
+                    ดื่มหมด {milkSummary.full} คน
+                  </span>
+                  <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800">
+                    บางส่วน {milkSummary.partial} คน
+                  </span>
+                  <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-800">
+                    ไม่ดื่ม {milkSummary.notDrank} คน
+                  </span>
+                  <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-800">
+                    🪥 แปรงฟัน {Object.values(brushingDraft).filter((v) => v === 'BRUSHED').length} คน
+                  </span>
+                </div>
+
+                {(milkQuery.data?.recentDates.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-500">วันที่บันทึกแล้ว (คลิกแก้ย้อนหลัง):</span>
+                    {milkQuery.data!.recentDates.slice(0, 8).map((d) => (
+                      <button
+                        key={d.date}
+                        type="button"
+                        onClick={() => setMilkDate(d.date)}
+                        className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold cursor-pointer border ${
+                          d.date === milkDate
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 border-slate-200 hover:border-teal-400'
+                        }`}
+                      >
+                        {d.date} (นม {d.drank_full}/{d.total})
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Daily Milk & Brushing Student Rows */}
+              <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 shadow-xs overflow-hidden">
+                {(milkQuery.data?.students || []).map((stu) => {
+                  const curStatus = milkDraft[stu.id] || 'DRANK_FULL';
+                  const curBrush = brushingDraft[stu.id] || 'BRUSHED';
+                  return (
+                    <div
+                      key={stu.id}
+                      className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                    >
+                      <div className="flex items-center gap-3 min-w-[200px]">
+                        <span className="w-7 h-7 rounded-full bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-200 font-black flex items-center justify-center">
+                          {stu.student_number}
+                        </span>
+                        <div>
+                          <div className="font-black text-slate-900 dark:text-white">{stu.full_name}</div>
+                          <div className="text-[10.5px] text-slate-500">
+                            รหัส {stu.student_code || '-'} · ชั้น {formatGrade(gradeLevel, roomNumber)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        {/* Milk buttons */}
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="text-[10px] font-black text-slate-400 mr-0.5">🥛</span>
+                          {(['DRANK_FULL', 'DRANK_PARTIAL', 'NOT_DRANK', 'ABSENT'] as const).map((st) => {
+                            const meta = MILK_STATUS_META[st];
+                            const active = curStatus === st;
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => {
+                                  setMilkDraft((prev) => ({ ...prev, [stu.id]: st }));
+                                  if (st === 'ABSENT') {
+                                    setBrushingDraft((prev) => ({ ...prev, [stu.id]: 'ABSENT' }));
+                                  }
+                                }}
+                                className={`px-2.5 py-1 rounded-full border font-black text-[11px] cursor-pointer transition ${
+                                  active ? meta.activeCls : meta.idleCls
+                                }`}
+                              >
+                                {meta.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Brushing Teeth buttons */}
+                        <div className="flex flex-wrap items-center gap-1 pl-2 border-l border-slate-200 dark:border-slate-700">
+                          {(['BRUSHED', 'NOT_BRUSHED', 'ABSENT'] as const).map((bst) => {
+                            const bMeta = BRUSHING_STATUS_META[bst];
+                            const active = curBrush === bst;
+                            return (
+                              <button
+                                key={bst}
+                                type="button"
+                                onClick={() => setBrushingDraft((prev) => ({ ...prev, [stu.id]: bst }))}
+                                className={`px-2.5 py-1 rounded-full border font-black text-[11px] cursor-pointer transition ${
+                                  active ? bMeta.activeCls : bMeta.idleCls
+                                }`}
+                              >
+                                {bMeta.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {(['DRANK_FULL', 'DRANK_PARTIAL', 'NOT_DRANK', 'ABSENT'] as const).map((st) => {
-                      const meta = MILK_STATUS_META[st];
-                      const active = curStatus === st;
-                      return (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => setMilkDraft((prev) => ({ ...prev, [stu.id]: st }))}
-                          className={`px-3 py-1.5 rounded-full border font-black text-[11px] cursor-pointer transition ${
-                            active ? meta.activeCls : meta.idleCls
-                          }`}
-                        >
-                          {meta.label}
-                        </button>
-                      );
-                    })}
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            /* FULL-MONTH RETROACTIVE EDITABLE MATRIX (วันที่ 1–31 · ดื่มนม & แปรงฟัน) */
+            <div className="space-y-3">
+              <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <ThaiMonthYearPicker
+                    monthKey={monthKey}
+                    onChange={setMonthKey}
+                    label="เลือกเดือนแก้ไขย้อนหลัง:"
+                  />
+                  <select
+                    value={selectedClassKey}
+                    onChange={(e) => setSelectedClassKey(e.target.value)}
+                    className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-slate-950 px-3 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
+                  >
+                    {availableClasses.map((c) => (
+                      <option
+                        key={`${c.grade_level}__${c.room_number}`}
+                        value={`${c.grade_level}__${c.room_number}`}
+                      >
+                        ชั้น {formatGrade(c.grade_level, c.room_number)} ({c.student_count} คน)
+                      </option>
+                    ))}
+                  </select>
+                  <div className="inline-flex rounded-full bg-slate-100 dark:bg-slate-800 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setMatrixLayer('milk')}
+                      className={`px-3 py-1 rounded-full font-black cursor-pointer ${
+                        matrixLayer === 'milk' ? 'bg-emerald-600 text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      🥛 โหมดดื่มนม
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMatrixLayer('brushing')}
+                      className={`px-3 py-1 rounded-full font-black cursor-pointer ${
+                        matrixLayer === 'brushing' ? 'bg-sky-600 text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      🪥 โหมดแปรงฟัน
+                    </button>
                   </div>
                 </div>
-              );
-            })}
-          </div>
+
+                <button
+                  type="button"
+                  disabled={saveMonthlyMatrixMutation.isPending || dirtyMatrixDays.length === 0}
+                  onClick={() => saveMonthlyMatrixMutation.mutate()}
+                  className="px-5 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-emerald-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-45"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>
+                    {saveMonthlyMatrixMutation.isPending
+                      ? 'กำลังบันทึก...'
+                      : dirtyMatrixDays.length > 0
+                      ? `บันทึกการแก้ไขย้อนหลัง (${dirtyMatrixDays.length} วัน)`
+                      : 'คลิกช่องวันที่เพื่อแก้ไขย้อนหลัง'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs overflow-x-auto">
+                <div className="text-[11px] text-slate-500 mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    คลิกที่ช่องวันที่ (จันทร์–ศุกร์) เพื่อเปลี่ยนสถานะย้อนหลังได้ทุกวันในเดือน{' '}
+                    <b>{formatThaiMonthKey(monthKey)}</b> · คลิกเลขหัวคอลัมน์วันที่เพื่อติ๊กทั้งห้องครบในวันนั้น
+                  </span>
+                  <span className="font-bold text-indigo-700">
+                    บันทึกแล้ว {milkMonthlyQuery.data?.savedDaysCount ?? 0} วันในเดือนนี้
+                  </span>
+                </div>
+                <table className="w-full min-w-[1100px] border-collapse text-[11px]">
+                  <thead>
+                    <tr className="bg-slate-100 dark:bg-slate-800">
+                      <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1 w-8 text-center">
+                        ที่
+                      </th>
+                      <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-2 min-w-[165px] text-left">
+                        ชื่อ - สกุลนักเรียน
+                      </th>
+                      {(milkMonthlyQuery.data?.calendarDays || []).map((cd) => (
+                        <th
+                          key={cd.day}
+                          onClick={() => {
+                            if (cd.isWeekend || !milkMonthlyQuery.data) return;
+                            setMonthlyMatrixDraft((prev) => {
+                              const cur = prev[cd.day] || { milk: {}, brushing: {} };
+                              const nextM = { ...cur.milk };
+                              const nextB = { ...cur.brushing };
+                              for (const r of milkMonthlyQuery.data!.rows) {
+                                if (matrixLayer === 'milk') nextM[r.student_id] = 'DRANK_FULL';
+                                else nextB[r.student_id] = 'BRUSHED';
+                              }
+                              return { ...prev, [cd.day]: { milk: nextM, brushing: nextB } };
+                            });
+                            setDirtyMatrixDays((prev) =>
+                              prev.includes(cd.day) ? prev : [...prev, cd.day]
+                            );
+                          }}
+                          title={cd.isWeekend ? 'เสาร์-อาทิตย์' : `คลิกเพื่อเติมทั้งห้องครบวันที่ ${cd.day}`}
+                          className={`border border-slate-300 dark:border-slate-700 py-1 text-center w-8 ${
+                            cd.isWeekend
+                              ? 'bg-slate-200 dark:bg-slate-700 text-slate-400'
+                              : 'cursor-pointer hover:bg-indigo-100 text-indigo-900 dark:text-indigo-200'
+                          }`}
+                        >
+                          {cd.day}
+                        </th>
+                      ))}
+                      <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1.5 text-center w-16 bg-emerald-50 dark:bg-emerald-950/40">
+                        รวมครบ
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(milkMonthlyQuery.data?.rows || []).map((stu) => {
+                      const daysList = milkMonthlyQuery.data?.calendarDays || [];
+                      let doneCnt = 0;
+                      for (const cd of daysList) {
+                        const dObj = monthlyMatrixDraft[cd.day];
+                        if (matrixLayer === 'milk' && dObj?.milk[stu.student_id] === 'DRANK_FULL')
+                          doneCnt += 1;
+                        if (matrixLayer === 'brushing' && dObj?.brushing[stu.student_id] === 'BRUSHED')
+                          doneCnt += 1;
+                      }
+                      return (
+                        <tr key={stu.student_id} className="hover:bg-teal-50/30 dark:hover:bg-slate-800/40">
+                          <td className="border border-slate-200 dark:border-slate-800 text-center font-bold">
+                            {stu.student_number}
+                          </td>
+                          <td className="border border-slate-200 dark:border-slate-800 px-2 py-1 font-bold whitespace-nowrap">
+                            {stu.full_name}
+                          </td>
+                          {daysList.map((cd) => {
+                            if (cd.isWeekend) {
+                              return (
+                                <td
+                                  key={cd.day}
+                                  className="border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70"
+                                />
+                              );
+                            }
+                            const dObj = monthlyMatrixDraft[cd.day];
+                            const mVal = dObj?.milk[stu.student_id];
+                            const bVal = dObj?.brushing[stu.student_id];
+                            const badge =
+                              matrixLayer === 'milk'
+                                ? mVal
+                                  ? MILK_CELL_SHORT[mVal]
+                                  : null
+                                : bVal
+                                ? { sym: BRUSHING_STATUS_META[bVal].short, cls: BRUSHING_STATUS_META[bVal].idleCls }
+                                : null;
+                            return (
+                              <td
+                                key={cd.day}
+                                onClick={() => {
+                                  const milkSeq: MilkIntakeStatus[] = [
+                                    'DRANK_FULL',
+                                    'DRANK_PARTIAL',
+                                    'NOT_DRANK',
+                                    'ABSENT',
+                                  ];
+                                  const brushSeq: BrushingStatus[] = [
+                                    'BRUSHED',
+                                    'NOT_BRUSHED',
+                                    'ABSENT',
+                                  ];
+                                  setMonthlyMatrixDraft((prev) => {
+                                    const cur = prev[cd.day] || { milk: {}, brushing: {} };
+                                    if (matrixLayer === 'milk') {
+                                      const curM = cur.milk[stu.student_id];
+                                      const nextM = curM
+                                        ? milkSeq[(milkSeq.indexOf(curM) + 1) % milkSeq.length]
+                                        : 'DRANK_FULL';
+                                      return {
+                                        ...prev,
+                                        [cd.day]: {
+                                          milk: { ...cur.milk, [stu.student_id]: nextM },
+                                          brushing: {
+                                            ...cur.brushing,
+                                            [stu.student_id]:
+                                              nextM === 'ABSENT'
+                                                ? 'ABSENT'
+                                                : cur.brushing[stu.student_id] || 'BRUSHED',
+                                          },
+                                        },
+                                      };
+                                    }
+                                    const curB = cur.brushing[stu.student_id];
+                                    const nextB = curB
+                                      ? brushSeq[(brushSeq.indexOf(curB) + 1) % brushSeq.length]
+                                      : 'BRUSHED';
+                                    return {
+                                      ...prev,
+                                      [cd.day]: {
+                                        milk: {
+                                          ...cur.milk,
+                                          [stu.student_id]:
+                                            cur.milk[stu.student_id] ||
+                                            (nextB === 'ABSENT' ? 'ABSENT' : 'DRANK_FULL'),
+                                        },
+                                        brushing: { ...cur.brushing, [stu.student_id]: nextB },
+                                      },
+                                    };
+                                  });
+                                  setDirtyMatrixDays((prev) =>
+                                    prev.includes(cd.day) ? prev : [...prev, cd.day]
+                                  );
+                                }}
+                                className={`border border-slate-200 dark:border-slate-800 text-center font-black cursor-pointer hover:brightness-95 ${
+                                  badge ? badge.cls : 'text-slate-300'
+                                }`}
+                              >
+                                {badge ? badge.sym : '·'}
+                              </td>
+                            );
+                          })}
+                          <td className="border border-slate-200 dark:border-slate-800 text-center font-black text-emerald-700 bg-emerald-50/50">
+                            {doneCnt}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1094,7 +1582,10 @@ export const ClassroomHealthMilkPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setAiScanOpen(true)}
+                onClick={() => {
+                  setAiScanMode('growth');
+                  setAiScanOpen(true);
+                }}
                 className="px-4 py-2 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
               >
                 <Camera className="w-4 h-4" /> ถ่าย/อัปโหลดภาพสมุดบันทึก (AI วิเคราะห์อัตโนมัติ)
@@ -1261,14 +1752,17 @@ export const ClassroomHealthMilkPage: React.FC = () => {
       <NotebookImageAnalyzerModal
         open={aiScanOpen}
         onClose={() => setAiScanOpen(false)}
-        mode="growth"
+        mode={aiScanMode}
         monthKey={monthKey}
         gradeLevel={gradeLevel}
         roomNumber={roomNumber}
         gradeLabel={formatGrade(gradeLevel, roomNumber)}
+        onMonthChange={setMonthKey}
         onSaved={(msg) => {
           showToast(msg);
           void qc.invalidateQueries({ queryKey: ['school-health-growth'] });
+          void qc.invalidateQueries({ queryKey: ['school-health-milk'] });
+          void qc.invalidateQueries({ queryKey: ['school-health-milk-monthly'] });
           void qc.invalidateQueries({ queryKey: ['school-health-dashboard'] });
         }}
       />
