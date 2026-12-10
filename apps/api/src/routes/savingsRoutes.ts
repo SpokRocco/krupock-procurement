@@ -680,11 +680,12 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
     })
     .sort((a, b) => b.month_total - a.month_total || b.cumulative_total - a.cumulative_total);
 
-  const top3Savers = rankedStudents.slice(0, 3);
-  const highestSaver = rankedStudents[0] || null;
+  const activeRanked = rankedStudents.filter((s) => s.month_total > 0 || s.cumulative_total > 0);
+  const top3Savers = activeRanked.slice(0, 3);
+  const highestSaver = activeRanked[0] || null;
   const lowestSaver =
-    rankedStudents.length > 0 ? rankedStudents[rankedStudents.length - 1] : null;
-  const eligibleForDraw = rankedStudents.filter((s) => s.month_total > 0 || s.cumulative_total > 0);
+    activeRanked.length > 0 ? activeRanked[activeRanked.length - 1] : null;
+  const eligibleForDraw = activeRanked;
 
   // Division comparison (ปฐมวัย vs ประถมศึกษา ป.1–ป.6 vs มัธยมศึกษา ม.1–ม.3)
   const divisionComparison = SCHOOL_DIVISIONS.map((div) => {

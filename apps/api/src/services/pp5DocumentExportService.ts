@@ -290,33 +290,46 @@ export function buildPp5A4HtmlDocument(
     ? '@page { size: A4 landscape; margin: 12mm 12mm; } @page WordSection1 { size: 841.9pt 595.3pt; mso-page-orientation: landscape; margin: 1.4cm 1.2cm; }'
     : '@page { size: A4 portrait; margin: 12mm 13mm; } @page WordSection1 { size: 595.3pt 841.9pt; mso-page-orientation: portrait; margin: 1.2cm 1.3cm; }';
 
-  // Exact A4 dimensions so html2canvas -> jsPDF produces 1:1 zero-distortion A4 PDF pages
+  // Exact A4 dimensions matching savingsBookHtmlBuilders so Preview & PDF render 1:1 with zero distortion
   const sheetDims = isLandscape
     ? 'width: 297mm; min-height: 210mm;'
     : 'width: 210mm; min-height: 297mm;';
 
+  const embeddedWebFonts = options?.forWord
+    ? ''
+    : `
+      @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+      @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }
+      @font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+      @font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }`;
+
   const styles = `
     <style>
+      ${embeddedWebFonts}
       @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
       ${pageSizeCss}
       div.WordSection1 { page: WordSection1; }
       * { box-sizing: border-box; }
       body {
-        font-family: "${primaryFont}", "TH Sarabun New", "Sarabun", sans-serif;
+        font-family: "TH Sarabun New", "${primaryFont}", "Sarabun", sans-serif;
         font-size: ${baseFontPt}pt;
         font-weight: 400;
         line-height: 1.36;
         color: #111;
         margin: 0;
         padding: ${options?.forWord ? '0' : '14px'};
-        background: ${options?.forWord ? '#fff' : '#e2e8f0'};
+        background: ${options?.forWord ? '#fff' : '#cbd5e1'};
       }
       .a4-page {
         background: #fff;
+        font-family: "TH Sarabun New", "${primaryFont}", "Sarabun", sans-serif;
+        font-size: ${baseFontPt}pt;
+        line-height: 1.36;
+        color: #111;
         ${
           options?.forWord
             ? 'width: 100%;'
-            : `${sheetDims} margin: 0 auto 16px auto; padding: 10mm 11mm; box-shadow: 0 6px 22px rgba(15,23,42,0.16); border-radius: 2px;`
+            : `${sheetDims} margin: 0 auto 14px auto; padding: 10mm 11mm; box-shadow: 0 10px 30px rgba(15,23,42,0.22);`
         }
         page-break-after: always;
         break-after: page;
@@ -363,11 +376,19 @@ export function buildPp5A4HtmlDocument(
         color: #666;
       }
       .slip-card {
-        border: 1.2pt dashed #555;
-        padding: 7pt 11pt;
-        margin-bottom: 9pt;
+        border: 1.2pt dashed #334155;
+        border-radius: 6pt;
+        background: #ffffff;
+        padding: 8pt 12pt;
+        margin-bottom: 10pt;
+        font-size: ${Math.max(14.5, baseFontPt - 1)}pt;
+        line-height: 1.34;
         page-break-inside: avoid;
         break-inside: avoid;
+      }
+      .slip-card th, .slip-card td {
+        padding: 2.5pt 4pt;
+        line-height: 1.28;
       }
       .diff-up { color: #047857; font-weight: 400; }
       .diff-down { color: #b91c1c; font-weight: 400; }

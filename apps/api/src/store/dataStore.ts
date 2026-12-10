@@ -915,6 +915,7 @@ export function purgeDemoDataInPlace(
     db.masterStudents2569T2Synced = true;
     db.studentSavingEntries = [];
     db.savingsP4AuthenticSynced = true;
+    db.savingsSamplePurgedV2 = true;
     db.assetRegistryItems = [];
     db.assetRepairRequests = [];
     db.assetInspectionLogs = [];
@@ -934,16 +935,15 @@ export function purgeDemoDataInPlace(
       'โครงสร้างหลักสูตร สพฐ. ป.1–ม.3 (รวมวิทยาการคำนวณ & ออกแบบเทคโนโลยี)',
     ];
   } else {
-    // Keep authentic ป.4 Dec 2569 ledger entries only; purge any other demo savings rows
-    db.studentSavingEntries = (db.studentSavingEntries || []).filter(
-      (e) => e.grade_level === 'ป.4' && (e.month_key === '2569-12' || e.month_key === '2569-11')
-    );
+    // Purge ALL sample savings entries across every grade so teachers start clean with real entries only
+    db.studentSavingEntries = [];
     db.savingsP4AuthenticSynced = true;
+    db.savingsSamplePurgedV2 = true;
+    clearedTables.push('studentSavingEntries (ล้างข้อมูลตัวอย่างการออมเงินทุกชั้น)');
     keptAuthentic = [
       `รายชื่อนักเรียนจริงโรงเรียนบ้านหาดเค็ด (${(db.schoolMasterStudents || []).filter((s) => s.status === 'ACTIVE').length} คน · อ.3–ม.3)`,
       `ครุภัณฑ์จริงจากไฟล์ทะเบียนโรงเรียน (${(db.assetRegistryItems || []).length} รายการ)`,
       `โครงสร้างหลักสูตร สพฐ. ป.1–ม.3 รวมวิทยาการคำนวณ & การออกแบบเทคโนโลยี (${(db.schoolCurriculumSubjects || []).length} รายวิชา)`,
-      `บันทึกการออม ป.4 จริง ธ.ค. 2569 (${db.studentSavingEntries.length} รายการ)`,
       `พิกัด GIS เยี่ยมบ้านนักเรียน (${(db.studentHomeVisitGis || []).length} จุด)`,
     ];
   }

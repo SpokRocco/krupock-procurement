@@ -1758,6 +1758,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
         roomNumber={roomNumber}
         gradeLabel={formatGrade(gradeLevel, roomNumber)}
         onMonthChange={setMonthKey}
+        onGradeChange={(nextG, nextR) => setSelectedClassKey(`${nextG}__${nextR || '1'}`)}
         onSaved={(msg) => {
           showToast(msg);
           void qc.invalidateQueries({ queryKey: ['school-health-growth'] });

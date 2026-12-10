@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
+  ArrowLeft,
+  ArrowRight,
   Camera,
   CheckCircle2,
   Coins,
   Eye,
   FileSpreadsheet,
   FileText,
+  GraduationCap,
+  Layers,
   Loader2,
   Milk,
   Plus,
@@ -17,15 +21,61 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import { resizeImageFileToDataUrl } from '../../lib/imageResizeHelper';
-import { formatThaiMonthKey, ThaiMonthYearPicker } from './HomeroomSetupBar';
+import { useSiteSettings } from '../../context/SiteSettingsContext';
+import {
+  formatThaiMonthKey,
+  gradeToLevelGroup,
+  ThaiMonthYearPicker,
+} from './HomeroomSetupBar';
 
 export type NotebookScanMode = 'growth' | 'savings' | 'milk_brushing';
 type MilkIntakeStatus = 'DRANK_FULL' | 'DRANK_PARTIAL' | 'NOT_DRANK' | 'ABSENT';
 type BrushingStatus = 'BRUSHED' | 'NOT_BRUSHED' | 'ABSENT';
+type WizardStep = 'select_class' | 'upload' | 'review';
+
+interface LevelGroupCardDef {
+  key: 'EARLY_CHILDHOOD' | 'LOWER_PRIMARY' | 'UPPER_PRIMARY' | 'LOWER_SECONDARY';
+  shortTitle: string;
+  subtitle: string;
+  grades: string[];
+  accentCls: string;
+}
+
+const LEVEL_GROUPS: LevelGroupCardDef[] = [
+  {
+    key: 'EARLY_CHILDHOOD',
+    shortTitle: 'ปฐมวัย',
+    subtitle: 'อนุบาล 3 (อ.3)',
+    grades: ['อ.3'],
+    accentCls: 'from-pink-500 to-rose-500',
+  },
+  {
+    key: 'LOWER_PRIMARY',
+    shortTitle: 'ประถมศึกษาตอนต้น',
+    subtitle: 'ป.1 – ป.3',
+    grades: ['ป.1', 'ป.2', 'ป.3'],
+    accentCls: 'from-amber-500 to-orange-500',
+  },
+  {
+    key: 'UPPER_PRIMARY',
+    shortTitle: 'ประถมศึกษาตอนปลาย',
+    subtitle: 'ป.4 – ป.6',
+    grades: ['ป.4', 'ป.5', 'ป.6'],
+    accentCls: 'from-emerald-500 to-teal-600',
+  },
+  {
+    key: 'LOWER_SECONDARY',
+    shortTitle: 'มัธยมศึกษาตอนต้น',
+    subtitle: 'ม.1 – ม.3',
+    grades: ['ม.1', 'ม.2', 'ม.3'],
+    accentCls: 'from-indigo-500 to-violet-600',
+  },
+];
 
 interface AnalyzedGrowthRow {
   student_id: string;
@@ -74,7 +124,10 @@ interface NotebookImageAnalyzerModalProps {
   roomNumber: string;
   gradeLabel: string;
   defaultDay?: number;
+  /** Optional list of allowed classes (for homeroom teachers with scoped grades) */
+  availableClasses?: Array<{ grade_level: string; room_number: string; student_count: number }>;
   onMonthChange?: (nextMonthKey: string) => void;
+  onGradeChange?: (nextGrade: string, nextRoom: string) => void;
   onSaved: (message: string) => void;
 }
 
@@ -119,12 +172,24 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
   monthKey,
   gradeLevel,
   roomNumber,
-  gradeLabel,
   defaultDay = 5,
+  availableClasses,
   onMonthChange,
+  onGradeChange,
   onSaved,
 }) => {
+  const { formatGrade } = useSiteSettings();
+
+  // 3-Step Guided Wizard: Step 1 (Select Level Group & Grade) -> Step 2 (Upload Photo & AI Analyze) -> Step 3 (Editable Preview & Confirm)
+  const [wizardStep, setWizardStep] = useState<WizardStep>('select_class');
+  const [selectedLevelGroup, setSelectedLevelGroup] = useState<LevelGroupCardDef['key']>(
+    (gradeToLevelGroup(gradeLevel) as LevelGroupCardDef['key']) || 'UPPER_PRIMARY'
+  );
+  const [selectedGrade, setSelectedGrade] = useState<string>(gradeLevel || 'ป.4');
+  const [selectedRoom, setSelectedRoom] = useState<string>(roomNumber || '1');
   const [activeMonthKey, setActiveMonthKey] = useState(monthKey);
+
+  // Upload & AI params
   const [fileDataUrl, setFileDataUrl] = useState<string>('');
   const [fileMime, setFileMime] = useState<string>('image/jpeg');
   const [fileName, setFileName] = useState<string>('');
@@ -134,7 +199,6 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
   const [milkReviewLayer, setMilkReviewLayer] = useState<'milk' | 'brushing'>('milk');
 
   // Review state
-  const [hasAnalyzed, setHasAnalyzed] = useState(false);
   const [analysisMode, setAnalysisMode] = useState<'gemini-vision' | 'smart-parser'>('smart-parser');
   const [analysisNote, setAnalysisNote] = useState('');
   const [growthRows, setGrowthRows] = useState<AnalyzedGrowthRow[]>([]);
@@ -145,13 +209,132 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
   const [teacherVerified, setTeacherVerified] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  // Fetch master student roster so teacher sees real student counts & names for the chosen grade BEFORE scanning
+  const masterRosterQuery = useQuery({
+    queryKey: ['master-directory-overview-for-ai-scan'],
+    enabled: open,
+    staleTime: 60_000,
+    queryFn: () =>
+      apiRequest<{
+        ok: boolean;
+        grades: string[];
+        students: Array<{
+          id: string;
+          student_code: string;
+          full_name: string;
+          grade_level: string;
+          room_number: string;
+          student_number: number;
+          status: string;
+        }>;
+      }>('/master-directory/overview'),
+  });
+
   useEffect(() => {
     if (open) {
+      const initGrade = gradeLevel || 'ป.4';
+      setWizardStep('select_class');
+      setSelectedLevelGroup(
+        (gradeToLevelGroup(initGrade) as LevelGroupCardDef['key']) || 'UPPER_PRIMARY'
+      );
+      setSelectedGrade(initGrade);
+      setSelectedRoom(roomNumber || '1');
       setActiveMonthKey(monthKey);
       setTargetDay(defaultDay);
+      setTeacherVerified(false);
       setErrorMsg('');
     }
-  }, [open, monthKey, defaultDay]);
+  }, [open, gradeLevel, roomNumber, monthKey, defaultDay]);
+
+  const allowedGradeSet = useMemo(() => {
+    if (availableClasses && availableClasses.length > 0) {
+      return new Set(availableClasses.map((c) => c.grade_level));
+    }
+    return null;
+  }, [availableClasses]);
+
+  const studentsByGrade = useMemo(() => {
+    const map = new Map<
+      string,
+      Array<{
+        id: string;
+        student_code: string;
+        full_name: string;
+        grade_level: string;
+        room_number: string;
+        student_number: number;
+      }>
+    >();
+    for (const s of masterRosterQuery.data?.students || []) {
+      if (s.status !== 'ACTIVE') continue;
+      const list = map.get(s.grade_level) || [];
+      list.push(s);
+      map.set(s.grade_level, list);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.student_number - b.student_number);
+    }
+    return map;
+  }, [masterRosterQuery.data?.students]);
+
+  const visibleLevelGroups = useMemo(() => {
+    if (!allowedGradeSet) return LEVEL_GROUPS;
+    const filtered = LEVEL_GROUPS.filter((lg) => lg.grades.some((g) => allowedGradeSet.has(g)));
+    return filtered.length > 0 ? filtered : LEVEL_GROUPS;
+  }, [allowedGradeSet]);
+
+  const activeGroupDef = useMemo(
+    () =>
+      visibleLevelGroups.find((g) => g.key === selectedLevelGroup) ||
+      visibleLevelGroups[0] ||
+      LEVEL_GROUPS[2],
+    [visibleLevelGroups, selectedLevelGroup]
+  );
+
+  const gradesInActiveGroup = useMemo(() => {
+    if (!allowedGradeSet) return activeGroupDef.grades;
+    const f = activeGroupDef.grades.filter((g) => allowedGradeSet.has(g));
+    return f.length > 0 ? f : activeGroupDef.grades;
+  }, [activeGroupDef, allowedGradeSet]);
+
+  const selectedGradeStudents = useMemo(
+    () => studentsByGrade.get(selectedGrade) || [],
+    [studentsByGrade, selectedGrade]
+  );
+
+  const activeGradeLabel = formatGrade(selectedGrade, selectedRoom);
+
+  const handleSelectLevelGroup = (lgKey: LevelGroupCardDef['key']) => {
+    setSelectedLevelGroup(lgKey);
+    const def = LEVEL_GROUPS.find((x) => x.key === lgKey);
+    if (!def) return;
+    const candidates = allowedGradeSet
+      ? def.grades.filter((g) => allowedGradeSet.has(g))
+      : def.grades;
+    const pool = candidates.length > 0 ? candidates : def.grades;
+    if (!pool.includes(selectedGrade)) {
+      const nextGrade = pool[0];
+      const matchedClass = availableClasses?.find((c) => c.grade_level === nextGrade);
+      setSelectedGrade(nextGrade);
+      setSelectedRoom(matchedClass?.room_number || '1');
+    }
+  };
+
+  const handleSelectGrade = (grade: string) => {
+    setSelectedGrade(grade);
+    const matchedClass = availableClasses?.find((c) => c.grade_level === grade);
+    const room = matchedClass?.room_number || '1';
+    setSelectedRoom(room);
+    setSelectedLevelGroup(
+      (gradeToLevelGroup(grade) as LevelGroupCardDef['key']) || selectedLevelGroup
+    );
+  };
+
+  const handleConfirmClassAndProceed = () => {
+    setErrorMsg('');
+    onGradeChange?.(selectedGrade, selectedRoom);
+    setWizardStep('upload');
+  };
 
   const handleMonthSwitch = (nextMk: string) => {
     setActiveMonthKey(nextMk);
@@ -168,13 +351,17 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
         const resized = await resizeImageFileToDataUrl(file, 1600, 1600, 0.88);
         setFileDataUrl(resized);
         setFileMime(file.type || 'image/jpeg');
-      } else if (lower.endsWith('.csv') || lower.endsWith('.txt') || file.type === 'text/csv' || file.type === 'text/plain') {
+      } else if (
+        lower.endsWith('.csv') ||
+        lower.endsWith('.txt') ||
+        file.type === 'text/csv' ||
+        file.type === 'text/plain'
+      ) {
         const txt = await readFileAsText(file);
         setRawText(txt);
         setFileDataUrl('');
         setFileMime('text/csv');
       } else {
-        // PDF / XLSX / DOCX scanned document
         const dataUrl = await readFileAsDataUrl(file);
         setFileDataUrl(dataUrl);
         setFileMime(
@@ -186,7 +373,6 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
               : 'application/octet-stream')
         );
       }
-      setHasAnalyzed(false);
       setTeacherVerified(false);
     } catch {
       setErrorMsg('ไม่สามารถอ่านไฟล์ที่เลือกได้ กรุณาลองใหม่อีกครั้ง');
@@ -208,8 +394,8 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
           method: 'POST',
           body: JSON.stringify({
             month_key: activeMonthKey,
-            grade_level: gradeLevel,
-            room_number: roomNumber,
+            grade_level: selectedGrade,
+            room_number: selectedRoom,
             imageBase64: fileDataUrl || undefined,
             mimeType: fileMime,
             rawText: rawText.trim() || undefined,
@@ -229,8 +415,8 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
           method: 'POST',
           body: JSON.stringify({
             month_key: activeMonthKey,
-            grade_level: gradeLevel,
-            room_number: roomNumber,
+            grade_level: selectedGrade,
+            room_number: selectedRoom,
             imageBase64: fileDataUrl || undefined,
             mimeType: fileMime,
             rawText: rawText.trim() || undefined,
@@ -249,8 +435,8 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
         method: 'POST',
         body: JSON.stringify({
           month_key: activeMonthKey,
-          grade_level: gradeLevel,
-          room_number: roomNumber,
+          grade_level: selectedGrade,
+          room_number: selectedRoom,
           default_day: targetDay,
           imageBase64: fileDataUrl || undefined,
           mimeType: fileMime,
@@ -270,7 +456,7 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
         setSavingsRows(res.rows as AnalyzedSavingsRow[]);
       }
       setTeacherVerified(false);
-      setHasAnalyzed(true);
+      setWizardStep('review');
     },
     onError: (e: unknown) => {
       setErrorMsg(e instanceof Error ? e.message : 'วิเคราะห์เอกสารไม่สำเร็จ');
@@ -298,8 +484,8 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
           method: 'POST',
           body: JSON.stringify({
             month_key: activeMonthKey,
-            grade_level: gradeLevel,
-            room_number: roomNumber,
+            grade_level: selectedGrade,
+            room_number: selectedRoom,
             entries,
           }),
         });
@@ -324,15 +510,15 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
           method: 'POST',
           body: JSON.stringify({
             month_key: activeMonthKey,
-            grade_level: gradeLevel,
-            room_number: roomNumber,
+            grade_level: selectedGrade,
+            room_number: selectedRoom,
             milk_type: milkType,
             note: `บันทึกดื่มนม & แปรงฟันจากการสแกนเอกสารรายเดือน ${formatThaiMonthKey(activeMonthKey)} (ยืนยันแล้ว)`,
             days: daysPayload,
           }),
         });
       }
-      // Savings mode: saves EVERY student's day-by-day entries into the chosen month!
+      // Savings mode: saves EVERY student's day-by-day entries into the chosen grade & month!
       const flatEntries: Array<{ student_id: string; day: number; amount: number; note: string }> = [];
       for (const r of savingsRows.filter((x) => x.selected)) {
         if (r.daily_entries && r.daily_entries.length > 0) {
@@ -342,7 +528,9 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                 student_id: r.student_id,
                 day: d.day,
                 amount: Number(d.amount),
-                note: r.note || `บันทึกจากการสแกนเอกสารสมุดออมเงิน ${formatThaiMonthKey(activeMonthKey)} (ยืนยันแล้ว)`,
+                note:
+                  r.note ||
+                  `บันทึกจากการสแกนเอกสารสมุดออมเงิน ${formatThaiMonthKey(activeMonthKey)} (ยืนยันแล้ว)`,
               });
             }
           }
@@ -351,7 +539,9 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
             student_id: r.student_id,
             day: targetDay,
             amount: Number(r.monthly_total),
-            note: r.note || `บันทึกจากการสแกนเอกสารสมุดออมเงิน ${formatThaiMonthKey(activeMonthKey)} (ยืนยันแล้ว)`,
+            note:
+              r.note ||
+              `บันทึกจากการสแกนเอกสารสมุดออมเงิน ${formatThaiMonthKey(activeMonthKey)} (ยืนยันแล้ว)`,
           });
         }
       }
@@ -360,30 +550,31 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
         method: 'POST',
         body: JSON.stringify({
           month_key: activeMonthKey,
-          grade_level: gradeLevel,
-          room_number: roomNumber,
+          grade_level: selectedGrade,
+          room_number: selectedRoom,
           entries: flatEntries,
         }),
       });
     },
     onSuccess: (res) => {
+      onGradeChange?.(selectedGrade, selectedRoom);
       if (mode === 'growth') {
         const cnt = 'savedCount' in res ? res.savedCount : 0;
         onSaved(
-          `ยืนยันและบันทึกน้ำหนัก–ส่วนสูงประจำเดือน ${formatThaiMonthKey(activeMonthKey)} (${cnt} คน) ลงฐานข้อมูลเรียบร้อย!`
+          `ยืนยันและบันทึกน้ำหนัก–ส่วนสูง ชั้น ${activeGradeLabel} เดือน ${formatThaiMonthKey(activeMonthKey)} (${cnt} คน) ลงฐานข้อมูลเรียบร้อย!`
         );
       } else if (mode === 'milk_brushing') {
         const days = 'savedDays' in res ? res.savedDays : milkDays.length;
         onSaved(
-          `ยืนยันและเติมข้อมูลดื่มนม & แปรงฟันประจำเดือน ${formatThaiMonthKey(activeMonthKey)} (${days} วัน) ลงฐานข้อมูลเรียบร้อย!`
+          `ยืนยันและเติมข้อมูลดื่มนม & แปรงฟัน ชั้น ${activeGradeLabel} เดือน ${formatThaiMonthKey(activeMonthKey)} (${days} วัน) ลงฐานข้อมูลเรียบร้อย!`
         );
       } else {
         const cnt = 'savedCount' in res ? res.savedCount : 0;
         onSaved(
-          `ยืนยันและเติมยอดออมเงินรายวันประจำเดือน ${formatThaiMonthKey(activeMonthKey)} (${cnt} รายการ) ลงฐานข้อมูลเรียบร้อย!`
+          `ยืนยันและเติมยอดออมเงินรายวัน ชั้น ${activeGradeLabel} เดือน ${formatThaiMonthKey(activeMonthKey)} (${cnt} รายการ) ลงฐานข้อมูลเรียบร้อย!`
         );
       }
-      setHasAnalyzed(false);
+      setWizardStep('select_class');
       setTeacherVerified(false);
       onClose();
     },
@@ -429,10 +620,10 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
     : 'from-amber-600 via-orange-600 to-rose-600';
 
   const headerTitle = isGrowth
-    ? `สแกนเอกสาร / ภาพสมุดน้ำหนัก–ส่วนสูง ชั้น ${gradeLabel} (${formatThaiMonthKey(activeMonthKey)})`
+    ? `สแกนเอกสาร / ภาพสมุดน้ำหนัก–ส่วนสูง ชั้น ${activeGradeLabel} (${formatThaiMonthKey(activeMonthKey)})`
     : isMilk
-    ? `สแกนเอกสารใบเช็คชื่อดื่มนม & แปรงฟันรายเดือน ชั้น ${gradeLabel} (${formatThaiMonthKey(activeMonthKey)})`
-    : `สแกนเอกสาร / ภาพสมุดออมเงินรายเดือน ชั้น ${gradeLabel} (${formatThaiMonthKey(activeMonthKey)})`;
+    ? `สแกนเอกสารใบเช็คชื่อดื่มนม & แปรงฟัน ชั้น ${activeGradeLabel} (${formatThaiMonthKey(activeMonthKey)})`
+    : `สแกนเอกสาร / ภาพสมุดออมเงินด้วย AI — ชั้น ${activeGradeLabel} (${formatThaiMonthKey(activeMonthKey)})`;
 
   const updateSavingsDailyEntry = (
     studentId: string,
@@ -456,14 +647,14 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
     );
   };
 
-  const addSavingsDayEntry = (studentId: string) => {
+  const addSavingsDayEntry = (studentId: string, presetAmount = 10) => {
     setSavingsRows((prev) =>
       prev.map((row) => {
         if (row.student_id !== studentId) return row;
         const usedDays = new Set(row.daily_entries.map((d) => d.day));
         let nextDay = targetDay;
         while (usedDays.has(nextDay) && nextDay < 28) nextDay += 1;
-        const nextDaily = [...row.daily_entries, { day: nextDay, amount: 10 }];
+        const nextDaily = [...row.daily_entries, { day: nextDay, amount: presetAmount }];
         const sum = nextDaily.reduce((s, x) => s + (Number(x.amount) || 0), 0);
         return {
           ...row,
@@ -504,7 +695,12 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
               ...row.days,
               [day]: {
                 milk: nextMilk,
-                brushing: nextMilk === 'ABSENT' ? 'ABSENT' : cur.brushing === 'ABSENT' ? 'BRUSHED' : cur.brushing,
+                brushing:
+                  nextMilk === 'ABSENT'
+                    ? 'ABSENT'
+                    : cur.brushing === 'ABSENT'
+                    ? 'BRUSHED'
+                    : cur.brushing,
               },
             },
           };
@@ -531,6 +727,8 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
     setNewMilkDayInput('');
   };
 
+  const stepIndex = wizardStep === 'select_class' ? 1 : wizardStep === 'upload' ? 2 : 3;
+
   return (
     <div
       className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
@@ -547,7 +745,7 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
           <div>
             <div className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wide text-amber-200">
               <Sparkles className="w-3.5 h-3.5" />
-              AI สแกนไฟล์เอกสาร &amp; ภาพถ่ายเปเปอร์รายเดือน (เติมข้อมูลรายวันอัตโนมัติ · ตรวจสอบก่อนยืนยัน)
+              สแกน AI อัจฉริยะ 3 ขั้นตอน: เลือกช่วงชั้น &amp; ระดับชั้น → เพิ่มภาพให้ AI วิเคราะห์ → แก้ไขตารางตัวอย่างก่อนบันทึก
             </div>
             <h3 className="text-base sm:text-lg font-black mt-0.5 flex items-center gap-2">
               {isGrowth ? (
@@ -569,6 +767,44 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
           </button>
         </div>
 
+        {/* 3-Step Visual Stepper Bar */}
+        <div className="shrink-0 px-5 py-2.5 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { no: 1, key: 'select_class' as const, label: '1. เลือกช่วงชั้น & ระดับชั้น' },
+              { no: 2, key: 'upload' as const, label: '2. เพิ่มรูปภาพ / สแกนให้ AI วิเคราะห์' },
+              { no: 3, key: 'review' as const, label: '3. ตรวจสอบ & แก้ไขตารางตัวอย่างก่อนยืนยัน' },
+            ].map((st, idx) => {
+              const isCurrent = stepIndex === st.no;
+              const isDone = stepIndex > st.no;
+              const canJump = st.no < stepIndex;
+              return (
+                <React.Fragment key={st.key}>
+                  <button
+                    type="button"
+                    disabled={!canJump}
+                    onClick={() => canJump && setWizardStep(st.key)}
+                    className={`px-3 py-1 rounded-full font-black text-[11px] inline-flex items-center gap-1.5 transition ${
+                      isCurrent
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : isDone
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 cursor-pointer hover:bg-emerald-200'
+                        : 'bg-slate-200/80 dark:bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    {isDone && <CheckCircle2 className="w-3.5 h-3.5" />}
+                    <span>{st.label}</span>
+                  </button>
+                  {idx < 2 && <ArrowRight className="w-3.5 h-3.5 text-slate-400" />}
+                </React.Fragment>
+              );
+            })}
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 font-black text-[11px]">
+            {activeGroupDef.shortTitle} · ชั้น {activeGradeLabel} ({selectedGradeStudents.length} คน)
+          </span>
+        </div>
+
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
           {errorMsg && (
@@ -577,200 +813,393 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
             </div>
           )}
 
-          {!hasAnalyzed ? (
-            /* STEP 1: Select Target Month + Upload Paper Photo/PDF/CSV + Analyze */
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-6 space-y-3">
-                <div className="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 p-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-black text-indigo-950 dark:text-indigo-200">
-                    เลือกเดือนของเอกสารเปเปอร์ (บันทึกย้อนหลังได้ทุกเดือน):
+          {/* =============================================================== */}
+          {/* STEP 1: CHOOSE LEVEL GROUP (ช่วงชั้น) & GRADE LEVEL (ระดับชั้น)   */}
+          {/* =============================================================== */}
+          {wizardStep === 'select_class' && (
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-gradient-to-r from-indigo-50 via-amber-50/70 to-emerald-50 dark:from-indigo-950/40 dark:via-slate-900 dark:to-emerald-950/30 border border-indigo-200 dark:border-indigo-900 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="font-black text-sm text-indigo-950 dark:text-white flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-indigo-600" />
+                    ขั้นตอนที่ 1: เลือกช่วงชั้น และเลือกระดับชั้นก่อนคลิกเพิ่มรูปภาพสแกน AI
                   </div>
+                  <p className="text-[11.5px] text-slate-600 dark:text-slate-300">
+                    ระบบจะดึงรายชื่อนักเรียนจริงของระดับชั้นที่เลือก เพื่อให้ AI จับคู่ชื่อเด็กแต่ละคนและเติมจำนวนเงินจากภาพถ่ายได้อย่างแม่นยำ 100%
+                  </p>
+                </div>
+                <ThaiMonthYearPicker
+                  monthKey={activeMonthKey}
+                  onChange={handleMonthSwitch}
+                  label="ประจำเดือน:"
+                />
+              </div>
+
+              {/* 1A. Level Group Cards (ช่วงชั้น) */}
+              <div className="space-y-2">
+                <div className="font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                  <GraduationCap className="w-4 h-4 text-orange-500" />
+                  1) เลือกช่วงชั้น
+                </div>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {visibleLevelGroups.map((lg) => {
+                    const isSelected = activeGroupDef.key === lg.key;
+                    const groupStuCount = lg.grades.reduce(
+                      (sum, g) => sum + (studentsByGrade.get(g)?.length || 0),
+                      0
+                    );
+                    return (
+                      <button
+                        key={lg.key}
+                        type="button"
+                        onClick={() => handleSelectLevelGroup(lg.key)}
+                        className={`rounded-2xl border-2 p-3.5 text-left transition cursor-pointer ${
+                          isSelected
+                            ? 'border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/50 shadow-md ring-2 ring-indigo-500/20'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black text-white bg-gradient-to-r ${lg.accentCls}`}
+                          >
+                            {lg.subtitle}
+                          </span>
+                          {isSelected && <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />}
+                        </div>
+                        <div className="font-black text-sm text-slate-900 dark:text-white mt-2">
+                          {lg.shortTitle}
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-500 mt-0.5">
+                          นักเรียนในฐานข้อมูล {groupStuCount} คน
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 1B. Grade Level Buttons (ระดับชั้น) */}
+              <div className="space-y-2">
+                <div className="font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-emerald-600" />
+                  2) เลือกระดับชั้นใน{activeGroupDef.shortTitle}
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  {gradesInActiveGroup.map((g) => {
+                    const count = studentsByGrade.get(g)?.length || 0;
+                    const isSelected = selectedGrade === g;
+                    return (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => handleSelectGrade(g)}
+                        className={`px-5 py-3 rounded-2xl border-2 font-black text-sm inline-flex items-center gap-2 transition cursor-pointer ${
+                          isSelected
+                            ? 'border-orange-500 bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md scale-[1.02]'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-orange-300 hover:bg-orange-50/50'
+                        }`}
+                      >
+                        <span>ชั้น {g}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
+                            isSelected
+                              ? 'bg-white/25 text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {count} คน
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 1C. Live Student Roster Preview for Selected Grade */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-black text-slate-800 dark:text-slate-100">
+                    รายชื่อนักเรียนชั้น {activeGradeLabel} ที่ AI จะใช้จับคู่จากภาพถ่าย ({selectedGradeStudents.length} คน)
+                  </div>
+                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                    ดึงสดจากฐานข้อมูลนักเรียนโรงเรียนบ้านหาดเค็ด
+                  </span>
+                </div>
+                {masterRosterQuery.isLoading ? (
+                  <div className="py-4 text-center text-slate-500 font-bold inline-flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" /> กำลังโหลดรายชื่อนักเรียน...
+                  </div>
+                ) : selectedGradeStudents.length === 0 ? (
+                  <div className="py-3 text-amber-700 font-bold">
+                    ยังไม่มีรายชื่อนักเรียนในชั้น {activeGradeLabel}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                    {selectedGradeStudents.map((stu) => (
+                      <span
+                        key={stu.id}
+                        className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11.5px] font-bold text-slate-700 dark:text-slate-200"
+                      >
+                        <b className="text-indigo-600 dark:text-indigo-400">{stu.student_number}.</b>{' '}
+                        {stu.full_name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Step 1 Footer CTA */}
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2.5 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedGradeStudents.length === 0}
+                  onClick={handleConfirmClassAndProceed}
+                  className="px-6 py-2.5 rounded-full bg-gradient-to-r from-indigo-600 via-violet-600 to-orange-500 hover:brightness-105 text-white font-black inline-flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-45"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>
+                    ยืนยันชั้น {activeGradeLabel} &amp; คลิกเพิ่มรูปภาพสแกน AI
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* =============================================================== */}
+          {/* STEP 2: UPLOAD PHOTO / DOCUMENT & TRIGGER AI ANALYSIS            */}
+          {/* =============================================================== */}
+          {wizardStep === 'upload' && (
+            <div className="space-y-4">
+              {/* Locked-in Class & Month Strip */}
+              <div className="rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-3 py-1 rounded-full bg-indigo-600 text-white font-black">
+                    {activeGroupDef.shortTitle} · ชั้น {activeGradeLabel} ({selectedGradeStudents.length} คน)
+                  </span>
                   <ThaiMonthYearPicker
                     monthKey={activeMonthKey}
                     onChange={handleMonthSwitch}
-                    label=""
+                    label="เดือน:"
                   />
                 </div>
-
-                <div className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Camera className="w-4 h-4 text-indigo-600" />
-                  ขั้นตอนที่ 1: อัปโหลดไฟล์เอกสารหรือภาพถ่ายเปเปอร์ประจำเดือน {formatThaiMonthKey(activeMonthKey)}
-                </div>
-
-                <label className="block rounded-2xl border-2 border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-slate-950/60 p-5 text-center cursor-pointer hover:bg-indigo-50 transition">
-                  {isImagePreview ? (
-                    <div className="space-y-2">
-                      <img
-                        src={fileDataUrl}
-                        alt="เอกสารเปเปอร์"
-                        className="max-h-56 mx-auto rounded-xl object-contain border border-slate-200 shadow-sm"
-                      />
-                      <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
-                        ไฟล์ภาพที่เลือก: {fileName} (คลิกเพื่อเปลี่ยนไฟล์)
-                      </div>
-                    </div>
-                  ) : fileName ? (
-                    <div className="py-5 space-y-2">
-                      <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                        {fileName.toLowerCase().endsWith('.csv') ? (
-                          <FileSpreadsheet className="w-6 h-6" />
-                        ) : (
-                          <FileText className="w-6 h-6" />
-                        )}
-                      </div>
-                      <div className="font-black text-sm text-emerald-800 dark:text-emerald-300">
-                        แนบไฟล์เอกสารแล้ว: {fileName}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        คลิกเพื่อเปลี่ยนไฟล์ (รองรับ .JPG, .PNG, .PDF, .CSV, .XLSX, .TXT)
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="py-7 space-y-2">
-                      <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 flex items-center justify-center">
-                        <Upload className="w-7 h-7" />
-                      </div>
-                      <div className="font-black text-sm text-slate-800 dark:text-slate-100">
-                        คลิกเพื่อถ่ายภาพ หรือเลือกไฟล์สแกนเอกสาร (.JPG / .PNG / .PDF / .CSV / .XLSX)
-                      </div>
-                      <p className="text-[11px] text-slate-500">
-                        รองรับทั้งใบเช็คชื่อเปเปอร์ที่ถ่ายรูป, ไฟล์สแกน PDF และตาราง CSV — ระบบจะเติมข้อมูลรายวันในเดือน{' '}
-                        <b>{formatThaiMonthKey(activeMonthKey)}</b> ให้โดยอัตโนมัติ
-                      </p>
-                    </div>
-                  )}
-                  <input
-                    type="file"
-                    accept="image/*,.pdf,.csv,.txt,.xlsx,.xls,.docx"
-                    onChange={(e) => void handleFilePick(e.target.files?.[0])}
-                    className="hidden"
-                  />
-                </label>
+                <button
+                  type="button"
+                  onClick={() => setWizardStep('select_class')}
+                  className="px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-200 font-black inline-flex items-center gap-1 cursor-pointer hover:bg-indigo-50"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> เปลี่ยนช่วงชั้น / ระดับชั้น
+                </button>
               </div>
 
-              <div className="lg:col-span-6 space-y-3 flex flex-col justify-between">
-                <div className="space-y-3">
-                  <div className="font-black text-sm text-slate-900 dark:text-white">
-                    ตัวเลือกเสริม &amp; ตัวอย่างการวางข้อมูลจากเปเปอร์ประจำเดือน
-                  </div>
-                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3.5 space-y-1.5 text-[11.5px] text-slate-600 dark:text-slate-300">
-                    <div>
-                      • <b>กรณีมีเอกสารเปเปอร์อยู่แล้ว</b> (เช่น เดือนธันวาคม): แนบภาพถ่ายหรือไฟล์สแกน PDF/CSV แล้วกดวิเคราะห์
-                    </div>
-                    <div>
-                      • ระบบจะ<b>เติมข้อมูลลงช่องรายวันของเดือนนั้นให้อัตโนมัติ</b> และเปิดหน้าจอให้ครูตรวจสอบแก้ไขทุกช่องก่อนกดยืนยัน
-                    </div>
-                    <div>
-                      • หลังบันทึกแล้ว สามารถกลับมาแก้ไขย้อนหลังได้ทุกวันทุกเดือนทั้งเล่ม
-                    </div>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-6 space-y-3">
+                  <div className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Camera className="w-4 h-4 text-indigo-600" />
+                    ขั้นตอนที่ 2: อัปโหลดภาพถ่ายสมุดหรือไฟล์เอกสาร ชั้น {activeGradeLabel} ประจำเดือน{' '}
+                    {formatThaiMonthKey(activeMonthKey)}
                   </div>
 
-                  {mode === 'savings' && (
-                    <label className="block space-y-1">
-                      <span className="font-bold text-slate-700 dark:text-slate-200">
-                        วันที่ตั้งต้น (กรณีในเอกสารเป็นยอดรวมไม่ระบุวัน)
-                      </span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={31}
-                        value={targetDay}
-                        onChange={(e) => setTargetDay(Math.max(1, Math.min(31, Number(e.target.value) || 5)))}
-                        className="w-32 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 font-mono font-black text-center"
-                      />
-                    </label>
-                  )}
-
-                  {isMilk && (
-                    <label className="block space-y-1">
-                      <span className="font-bold text-slate-700 dark:text-slate-200">
-                        ชนิดนมโรงเรียนประจำเดือนนี้
-                      </span>
-                      <select
-                        value={milkType}
-                        onChange={(e) => setMilkType(e.target.value as 'PASTEURIZED' | 'UHT')}
-                        className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 font-bold"
-                      >
-                        <option value="PASTEURIZED">นมพาสเจอร์ไรส์ (ถุง)</option>
-                        <option value="UHT">นม UHT (กล่อง)</option>
-                      </select>
-                    </label>
-                  )}
-
-                  <label className="block space-y-1">
-                    <span className="font-bold text-slate-700 dark:text-slate-200">
-                      ข้อความ/ตาราง CSV จากเปเปอร์ (ไม่บังคับ — อัปโหลดไฟล์ .CSV จะดึงเข้าช่องนี้ให้อัตโนมัติ)
-                    </span>
-                    <textarea
-                      rows={5}
-                      value={rawText}
-                      onChange={(e) => setRawText(e.target.value)}
-                      placeholder={
-                        isGrowth
-                          ? 'ตัวอย่าง:\n1 32.5 138\n2 29.0 134.5\n3 35.2 141'
-                          : isMilk
-                          ? 'ตัวอย่างแบบตาราง CSV หรือรายวัน:\nเลขที่,ชื่อ,2,3,4,9\n1,ด.ช.สมชาย,✓/✓,✓/✓,ข/ข,✓/✓\n2,ด.ญ.สมหญิง,✓/✓,½/✓,✓/✗,✓/✓'
-                          : 'ตัวอย่างการออมรายวันในเดือนนี้:\n1 วันที่ 2: 20, วันที่ 9: 30, วันที่ 16: 50\n2 วันที่ 2: 10, วันที่ 16: 40\nหรือแบบ CSV: เลขที่,ชื่อ,2,9,16'
-                      }
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5 font-mono text-[11.5px]"
+                  <label className="block rounded-2xl border-2 border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-slate-950/60 p-5 text-center cursor-pointer hover:bg-indigo-50 transition">
+                    {isImagePreview ? (
+                      <div className="space-y-2">
+                        <img
+                          src={fileDataUrl}
+                          alt="เอกสารเปเปอร์"
+                          className="max-h-60 mx-auto rounded-xl object-contain border border-slate-200 shadow-sm"
+                        />
+                        <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                          ไฟล์ภาพที่เลือก: {fileName} (คลิกเพื่อเปลี่ยนไฟล์)
+                        </div>
+                      </div>
+                    ) : fileName ? (
+                      <div className="py-5 space-y-2">
+                        <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                          {fileName.toLowerCase().endsWith('.csv') ? (
+                            <FileSpreadsheet className="w-6 h-6" />
+                          ) : (
+                            <FileText className="w-6 h-6" />
+                          )}
+                        </div>
+                        <div className="font-black text-sm text-emerald-800 dark:text-emerald-300">
+                          แนบไฟล์เอกสารแล้ว: {fileName}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          คลิกเพื่อเปลี่ยนไฟล์ (รองรับ .JPG, .PNG, .PDF, .CSV, .XLSX, .TXT)
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="py-7 space-y-2">
+                        <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 flex items-center justify-center">
+                          <Upload className="w-7 h-7" />
+                        </div>
+                        <div className="font-black text-sm text-slate-800 dark:text-slate-100">
+                          คลิกเพื่อถ่ายภาพ หรือเลือกไฟล์สแกนสมุดชั้น {activeGradeLabel} (.JPG / .PNG / .PDF / .CSV)
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          AI จะอ่านชื่อเด็กและตัวเลขจำนวนเงินจากภาพ แล้วจับคู่เข้ากับนักเรียนทั้ง{' '}
+                          <b>{selectedGradeStudents.length} คน</b> ของชั้น <b>{activeGradeLabel}</b>{' '}
+                          ให้ตรวจสอบแก้ไขก่อนบันทึก
+                        </p>
+                      </div>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*,.pdf,.csv,.txt,.xlsx,.xls,.docx"
+                      onChange={(e) => void handleFilePick(e.target.files?.[0])}
+                      className="hidden"
                     />
                   </label>
                 </div>
 
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="px-4 py-2.5 rounded-full bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
-                  >
-                    ยกเลิก
-                  </button>
-                  <button
-                    type="button"
-                    disabled={(!fileDataUrl && !rawText.trim()) || analyzeMutation.isPending}
-                    onClick={() => analyzeMutation.mutate()}
-                    className="px-6 py-2.5 rounded-full bg-gradient-to-r from-indigo-600 to-emerald-600 hover:brightness-105 text-white font-black inline-flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
-                  >
-                    {analyzeMutation.isPending ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-4 h-4" />
+                <div className="lg:col-span-6 space-y-3 flex flex-col justify-between">
+                  <div className="space-y-3">
+                    <div className="font-black text-sm text-slate-900 dark:text-white">
+                      ตั้งค่าการวิเคราะห์ &amp; ช่องวางข้อมูลเสริมจากเปเปอร์
+                    </div>
+                    <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 p-3.5 space-y-1.5 text-[11.5px] text-slate-600 dark:text-slate-300">
+                      <div>
+                        • AI จะอ้างอิงรายชื่อจริงของ<b>ชั้น {activeGradeLabel}</b> เพื่อจับคู่ชื่อ-สกุลและเลขที่เด็กแต่ละคนให้ตรงกับจำนวนเงินในภาพ
+                      </div>
+                      <div>
+                        • หลัง AI วิเคราะห์เสร็จ จะแสดง<b>ตารางตัวอย่างแบบแก้ไขได้ทุกช่อง</b> เทียบกับรูปภาพด้านซ้าย ก่อนที่ครูจะกดยืนยันบันทึกลงฐานข้อมูล
+                      </div>
+                    </div>
+
+                    {mode === 'savings' && (
+                      <label className="block space-y-1">
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
+                          วันที่ตั้งต้น (กรณีในภาพเป็นยอดเงินวันเดียวไม่ระบุคอลัมน์วันที่)
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={targetDay}
+                          onChange={(e) =>
+                            setTargetDay(Math.max(1, Math.min(31, Number(e.target.value) || 5)))
+                          }
+                          className="w-32 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 font-mono font-black text-center"
+                        />
+                      </label>
                     )}
-                    <span>
-                      {analyzeMutation.isPending
-                        ? 'AI กำลังวิเคราะห์เอกสารและเติมข้อมูลรายวัน...'
-                        : 'วิเคราะห์เอกสาร & เติมข้อมูลอัตโนมัติ (AI)'}
-                    </span>
-                  </button>
+
+                    {isMilk && (
+                      <label className="block space-y-1">
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
+                          ชนิดนมโรงเรียนประจำเดือนนี้
+                        </span>
+                        <select
+                          value={milkType}
+                          onChange={(e) => setMilkType(e.target.value as 'PASTEURIZED' | 'UHT')}
+                          className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 font-bold"
+                        >
+                          <option value="PASTEURIZED">นมพาสเจอร์ไรส์ (ถุง)</option>
+                          <option value="UHT">นม UHT (กล่อง)</option>
+                        </select>
+                      </label>
+                    )}
+
+                    <label className="block space-y-1">
+                      <span className="font-bold text-slate-700 dark:text-slate-200">
+                        ข้อความ / ตาราง CSV จากสมุดบันทึก (ไม่บังคับ — อัปโหลดไฟล์ .CSV จะดึงเข้าช่องนี้ให้อัตโนมัติ)
+                      </span>
+                      <textarea
+                        rows={5}
+                        value={rawText}
+                        onChange={(e) => setRawText(e.target.value)}
+                        placeholder={
+                          isGrowth
+                            ? 'ตัวอย่าง:\n1 32.5 138\n2 29.0 134.5\n3 35.2 141'
+                            : isMilk
+                            ? 'ตัวอย่างแบบตาราง CSV:\nเลขที่,ชื่อ,2,3,4,9\n1,ด.ช.สมชาย,✓/✓,✓/✓,ข/ข,✓/✓'
+                            : 'ตัวอย่างยอดออมรายวันหรือยอดรวม (จับคู่ชื่อเด็กอัตโนมัติ):\n1 วันที่ 2: 10, วันที่ 5: 20\n2 ทิพรดา วันที่ 2: 15\nหรือ CSV: เลขที่,ชื่อ,2,5,9'
+                        }
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 p-2.5 font-mono text-[11.5px]"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setWizardStep('select_class')}
+                      className="px-4 py-2.5 rounded-full bg-slate-100 dark:bg-slate-800 font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" /> ย้อนกลับ
+                    </button>
+                    <button
+                      type="button"
+                      disabled={(!fileDataUrl && !rawText.trim()) || analyzeMutation.isPending}
+                      onClick={() => analyzeMutation.mutate()}
+                      className="px-6 py-2.5 rounded-full bg-gradient-to-r from-indigo-600 to-emerald-600 hover:brightness-105 text-white font-black inline-flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
+                    >
+                      {analyzeMutation.isPending ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-4 h-4" />
+                      )}
+                      <span>
+                        {analyzeMutation.isPending
+                          ? 'AI กำลังวิเคราะห์ภาพและจับคู่ชื่อนักเรียน...'
+                          : `ให้ AI วิเคราะห์ภาพ & จับคู่ชั้น ${activeGradeLabel}`}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-          ) : (
-            /* STEP 2: Side-by-Side Verification & Daily Editable Table Before Confirmation */
+          )}
+
+          {/* =============================================================== */}
+          {/* STEP 3: EDITABLE PREVIEW TABLE BEFORE CONFIRMATION               */}
+          {/* =============================================================== */}
+          {wizardStep === 'review' && (
             <div className="space-y-3">
               <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Eye className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
                   <div>
                     <div className="font-black text-emerald-900 dark:text-emerald-200">
-                      ขั้นตอนที่ 2: ตรวจสอบและปรับแก้ข้อมูลประจำเดือน {formatThaiMonthKey(activeMonthKey)} ก่อนกดยืนยัน (
-                      {analysisMode === 'gemini-vision' ? 'Gemini AI Vision' : 'Smart Document Parser'})
+                      ขั้นตอนที่ 3: ตารางตัวอย่างผลวิเคราะห์ ชั้น {activeGradeLabel} ·{' '}
+                      {formatThaiMonthKey(activeMonthKey)} (แก้ไขทุกช่องได้ก่อนกดยืนยันบันทึก ·{' '}
+                      {analysisMode === 'gemini-vision' ? 'Gemini AI Vision' : 'Smart Parser'})
                     </div>
                     <div className="text-[11px] text-emerald-800/90 dark:text-emerald-300">
                       {analysisNote}
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHasAnalyzed(false);
-                    setTeacherVerified(false);
-                  }}
-                  className="px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-emerald-300 text-emerald-800 dark:text-emerald-200 font-bold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" /> อัปโหลดไฟล์ใหม่
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWizardStep('select_class');
+                      setTeacherVerified(false);
+                    }}
+                    className="px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-indigo-300 text-indigo-800 dark:text-indigo-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Layers className="w-3.5 h-3.5" /> เปลี่ยนชั้น
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWizardStep('upload');
+                      setTeacherVerified(false);
+                    }}
+                    className="px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-emerald-300 text-emerald-800 dark:text-emerald-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> อัปโหลดภาพใหม่
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -779,7 +1208,7 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                   <div className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 space-y-2 sticky top-0">
                     <div className="font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
                       <Camera className="w-4 h-4 text-indigo-600" />
-                      เอกสารต้นฉบับสำหรับเทียบตรวจสอบ
+                      ภาพถ่ายต้นฉบับสำหรับเทียบตรวจสอบ
                     </div>
                     {isImagePreview ? (
                       <img
@@ -797,7 +1226,7 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                       </div>
                     )}
                     <div className="text-[10.5px] text-slate-500 text-center">
-                      ตรวจแก้ทุกช่องทางขวาได้ทันทีก่อนติ๊กยืนยันบันทึก
+                      แก้ไขวันและจำนวนเงินในตารางทางขวาได้ทันทีทุกแถวก่อนยืนยัน
                     </div>
                   </div>
                 )}
@@ -856,7 +1285,7 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                     </div>
                   )}
 
-                  <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+                  <div className="overflow-x-auto max-h-[430px] overflow-y-auto">
                     {isGrowth ? (
                       <table className="w-full text-left border-collapse">
                         <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800 z-10 text-[11px]">
@@ -884,7 +1313,9 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                                     onChange={(e) =>
                                       setGrowthRows((prev) =>
                                         prev.map((x) =>
-                                          x.student_id === row.student_id ? { ...x, selected: e.target.checked } : x
+                                          x.student_id === row.student_id
+                                            ? { ...x, selected: e.target.checked }
+                                            : x
                                         )
                                       )
                                     }
@@ -1010,20 +1441,25 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                         </tbody>
                       </table>
                     ) : (
-                      /* SAVINGS DAY-BY-DAY MONTHLY AUTO-FILL VERIFICATION TABLE */
+                      /* SAVINGS DAY-BY-DAY EDITABLE PREVIEW TABLE */
                       <table className="w-full text-left border-collapse">
                         <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800 z-10 text-[11px]">
                           <tr>
                             <th className="py-2 px-2 w-8 text-center">เลือก</th>
                             <th className="py-2 px-2 w-9 text-center">ที่</th>
-                            <th className="py-2 px-2 min-w-[150px]">ชื่อ-สกุลนักเรียน</th>
-                            <th className="py-2 px-2">รายการฝาก-ถอนรายวันในเดือน {formatThaiMonthKey(activeMonthKey)} (แก้ไขวันและยอดได้ทุกช่อง)</th>
+                            <th className="py-2 px-2 min-w-[165px]">ชื่อ-สกุลนักเรียน (ชั้น {activeGradeLabel})</th>
+                            <th className="py-2 px-2">
+                              ยอดเงินออมรายวัน (แก้ไขวัน / จำนวนเงิน / เพิ่มวันได้ทุกช่องก่อนบันทึก)
+                            </th>
                             <th className="py-2 px-2 text-right w-20">รวม (฿)</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                           {savingsRows.map((row) => (
-                            <tr key={row.student_id} className={row.selected ? 'bg-white dark:bg-slate-900' : 'opacity-60'}>
+                            <tr
+                              key={row.student_id}
+                              className={row.selected ? 'bg-white dark:bg-slate-900' : 'opacity-65'}
+                            >
                               <td className="py-2 px-2 text-center">
                                 <input
                                   type="checkbox"
@@ -1031,7 +1467,9 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                                   onChange={(e) =>
                                     setSavingsRows((prev) =>
                                       prev.map((x) =>
-                                        x.student_id === row.student_id ? { ...x, selected: e.target.checked } : x
+                                        x.student_id === row.student_id
+                                          ? { ...x, selected: e.target.checked }
+                                          : x
                                       )
                                     )
                                   }
@@ -1040,8 +1478,27 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                               </td>
                               <td className="py-2 px-2 text-center font-black">{row.student_number}</td>
                               <td className="py-2 px-2">
-                                <div className="font-bold text-slate-900 dark:text-white">{row.full_name}</div>
-                                <div className="text-[10px] text-slate-400 truncate max-w-[160px]">{row.matched_from}</div>
+                                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                  <span>{row.full_name}</span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-black ${
+                                      row.confidence === 'HIGH'
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : row.confidence === 'MEDIUM'
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-slate-100 text-slate-500'
+                                    }`}
+                                  >
+                                    {row.confidence === 'HIGH'
+                                      ? 'ตรงชื่อ'
+                                      : row.confidence === 'MEDIUM'
+                                      ? 'ตรวจทาน'
+                                      : 'เพิ่มเองได้'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-400 truncate max-w-[180px]">
+                                  {row.matched_from}
+                                </div>
                               </td>
                               <td className="py-2 px-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1050,7 +1507,9 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                                       key={dIdx}
                                       className="inline-flex items-center gap-1 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 px-1.5 py-1"
                                     >
-                                      <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300">ว.</span>
+                                      <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                                        ว.
+                                      </span>
                                       <input
                                         type="number"
                                         min={1}
@@ -1073,7 +1532,7 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                                             amount: Number(e.target.value) || 0,
                                           })
                                         }
-                                        className="w-14 rounded border border-emerald-300 bg-white dark:bg-slate-900 text-center font-mono font-black text-emerald-700 text-[11px]"
+                                        className="w-16 rounded border border-emerald-300 bg-white dark:bg-slate-900 text-center font-mono font-black text-emerald-700 text-[11px]"
                                       />
                                       <span className="text-[10px] font-bold">฿</span>
                                       <button
@@ -1086,9 +1545,20 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                                       </button>
                                     </div>
                                   ))}
+                                  {row.daily_entries.length === 0 &&
+                                    [5, 10, 20].map((coin) => (
+                                      <button
+                                        key={coin}
+                                        type="button"
+                                        onClick={() => addSavingsDayEntry(row.student_id, coin)}
+                                        className="px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-black text-[10px] cursor-pointer"
+                                      >
+                                        +{coin}฿
+                                      </button>
+                                    ))}
                                   <button
                                     type="button"
-                                    onClick={() => addSavingsDayEntry(row.student_id)}
+                                    onClick={() => addSavingsDayEntry(row.student_id, 10)}
                                     className="px-2 py-1 rounded-xl border border-dashed border-orange-300 text-orange-700 hover:bg-orange-50 font-black text-[10.5px] inline-flex items-center gap-0.5 cursor-pointer"
                                   >
                                     <Plus className="w-3 h-3" /> เพิ่มวัน
@@ -1101,6 +1571,16 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                             </tr>
                           ))}
                         </tbody>
+                        <tfoot className="bg-emerald-50/80 dark:bg-emerald-950/40 border-t-2 border-emerald-200 dark:border-emerald-800">
+                          <tr>
+                            <td colSpan={4} className="py-2.5 px-3 text-right font-black text-emerald-900 dark:text-emerald-200">
+                              รวมยอดเงินออมที่เลือกบันทึกทั้งหมด ({selectedSavingsStats.count} คน · {selectedSavingsStats.totalEntries} รายการ)
+                            </td>
+                            <td className="py-2.5 px-2 text-right font-mono font-black text-sm text-emerald-700 dark:text-emerald-300">
+                              {selectedSavingsStats.sumBaht.toLocaleString('th-TH')} ฿
+                            </td>
+                          </tr>
+                        </tfoot>
                       </table>
                     )}
                   </div>
@@ -1110,8 +1590,8 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
           )}
         </div>
 
-        {/* Sticky Verification & Confirm Footer (Step 2) */}
-        {hasAnalyzed && (
+        {/* Sticky Verification & Confirm Footer (Step 3) */}
+        {wizardStep === 'review' && (
           <div className="shrink-0 px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <label className="inline-flex items-center gap-2 cursor-pointer select-none">
               <input
@@ -1122,7 +1602,8 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
               />
               <span className="font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                ครูประจำชั้นตรวจสอบความถูกต้องของข้อมูลประจำเดือน {formatThaiMonthKey(activeMonthKey)} เทียบกับเอกสารเรียบร้อยแล้ว
+                ครูประจำชั้นตรวจสอบชื่อนักเรียนและตัวเลขชั้น {activeGradeLabel} ประจำเดือน{' '}
+                {formatThaiMonthKey(activeMonthKey)} เทียบกับภาพถ่ายเรียบร้อยแล้ว
               </span>
             </label>
 
@@ -1152,7 +1633,7 @@ export const NotebookImageAnalyzerModal: React.FC<NotebookImageAnalyzerModalProp
                     ? `ยืนยัน & บันทึกน้ำหนัก–ส่วนสูง (${selectedGrowthCount} คน)`
                     : isMilk
                     ? `ยืนยัน & บันทึกดื่มนม–แปรงฟัน (${selectedMilkCount} คน · ${milkDays.length} วัน)`
-                    : `ยืนยัน & เติมเงินออมรายวัน (${selectedSavingsStats.totalEntries} รายการ · ${selectedSavingsStats.sumBaht.toLocaleString('th-TH')} ฿)`}
+                    : `ยืนยัน & บันทึกเงินออมชั้น ${activeGradeLabel} (${selectedSavingsStats.totalEntries} รายการ · ${selectedSavingsStats.sumBaht.toLocaleString('th-TH')} ฿)`}
                 </span>
               </button>
             </div>

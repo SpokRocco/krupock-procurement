@@ -222,13 +222,12 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
     color_key: 'emerald',
   });
 
-  // Timetable modals & term archive selector
+  // Timetable modals & term archive selector (defaults immediately to active current term — no blocking popup!)
   const [selectedYear, setSelectedYear] = useState<string>('');
   const [selectedSemester, setSelectedSemester] = useState<string>('');
-  const [termGateOpen, setTermGateOpen] = useState<boolean>(() => initialTab === 'timetable');
-  const [hasPickedTermOnce, setHasPickedTermOnce] = useState<boolean>(
-    () => initialTab !== 'timetable'
-  );
+  const [customYears, setCustomYears] = useState<string[]>([]);
+  const [termGateOpen, setTermGateOpen] = useState<boolean>(false);
+  const [hasPickedTermOnce, setHasPickedTermOnce] = useState<boolean>(true);
   const [cloneTermModal, setCloneTermModal] = useState<{
     open: boolean;
     targetYear: string;
@@ -910,16 +909,18 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
   const currentSnapshot = timetableQuery.data?.currentSnapshot || null;
 
   const yearChoices = useMemo(() => {
-    const base = ['2568', '2569', '2570', '2571'];
+    const activeNum = Number(cfgForm?.academic_year || effectiveYear || 2569) || 2569;
+    const dynamicBase = Array.from({ length: 8 }, (_, idx) => String(activeNum - 1 + idx));
     const set = new Set<string>([
-      ...base,
+      ...dynamicBase,
       effectiveYear,
+      ...customYears,
       ...availableTerms.map((t) => t.academic_year),
     ]);
     return Array.from(set)
       .filter(Boolean)
-      .sort((a, b) => b.localeCompare(a));
-  }, [availableTerms, effectiveYear]);
+      .sort((a, b) => Number(b) - Number(a) || b.localeCompare(a));
+  }, [availableTerms, effectiveYear, cfgForm?.academic_year, customYears]);
 
   // Live check inside Add Subject modal: detect if this subject+grade already has a slot / ปพ.5 in this term
   const modalExistingSubjectMatch = useMemo(() => {
@@ -1050,6 +1051,53 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Top Icon Menu & Dropdown: Switch Term/Year or Create Unlimited New Academic Year */}
+            <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-slate-950/35 backdrop-blur border border-white/25 px-2.5 py-1.5 shadow-sm">
+              <span
+                title="ภาคเรียนและปีการศึกษาที่แสดงอยู่"
+                className="w-7 h-7 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shrink-0"
+              >
+                <CalendarDays className="w-3.5 h-3.5" />
+              </span>
+              <select
+                aria-label="เลือกปีการศึกษาตารางสอน"
+                value={effectiveYear}
+                onChange={(e) => {
+                  if (e.target.value === '__NEW_YEAR__') {
+                    setTermGateOpen(true);
+                    return;
+                  }
+                  setSelectedYear(e.target.value);
+                }}
+                className="rounded-full bg-white text-slate-900 px-3 py-1 font-black text-xs cursor-pointer shadow-xs"
+              >
+                {yearChoices.map((y) => (
+                  <option key={y} value={y}>
+                    ปี {y}
+                  </option>
+                ))}
+                <option value="__NEW_YEAR__">+ สร้างปีการศึกษาใหม่ (ไม่จำกัด)...</option>
+              </select>
+              <select
+                aria-label="เลือกภาคเรียนตารางสอน"
+                value={effectiveSemester}
+                onChange={(e) => setSelectedSemester(e.target.value)}
+                className="rounded-full bg-white text-slate-900 px-3 py-1 font-black text-xs cursor-pointer shadow-xs"
+              >
+                <option value="1">ภาคเรียนที่ 1</option>
+                <option value="2">ภาคเรียนที่ 2</option>
+                <option value="ฤดูร้อน">ภาคฤดูร้อน</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setTermGateOpen(true)}
+                title="เลือกหรือสร้างปีการศึกษา/ภาคเรียนใหม่ (ไม่จำกัดปี พ.ศ.)"
+                className="px-2.5 py-1 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> ปี/เทอมใหม่
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => onNavigate('/classroom/school-report')}
@@ -3464,18 +3512,22 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
                   }
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
                 >
-                  <option value="1">ภาคเรียนที่ 1</option>
-                  <option value="2">ภาคเรียนที่ 2</option>
+                <option value="1">ภาคเรียนที่ 1</option>
+                <option value="2">ภาคเรียนที่ 2</option>
+                <option value="ฤดูร้อน">ภาคฤดูร้อน</option>
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="font-bold">ปีการศึกษาปลายทาง</span>
+                <span className="font-bold">ปีการศึกษาปลายทาง (ไม่จำกัดปี พ.ศ.)</span>
                 <input
+                  type="number"
+                  min={2500}
+                  max={2999}
                   value={cloneTermModal.targetYear}
                   onChange={(e) =>
                     setCloneTermModal({ ...cloneTermModal, targetYear: e.target.value })
                   }
-                  placeholder="2570"
+                  placeholder="เช่น 2570, 2576, 2580"
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-black text-center"
                 />
               </label>
@@ -3587,10 +3639,12 @@ export const TeacherTimetableAndRosterPage: React.FC<TeacherTimetableAndRosterPa
         )}
         canDismiss={hasPickedTermOnce}
         onSelectTerm={(yr, sem) => {
+          setCustomYears((prev) => (prev.includes(yr) ? prev : [...prev, yr]));
           setSelectedYear(yr);
           setSelectedSemester(sem);
           setHasPickedTermOnce(true);
           setTermGateOpen(false);
+          showToast(`สลับตารางสอนเป็นภาคเรียนที่ ${sem} / ปีการศึกษา ${yr} เรียบร้อย`);
         }}
         onSwitchSection={() => {
           setTermGateOpen(false);

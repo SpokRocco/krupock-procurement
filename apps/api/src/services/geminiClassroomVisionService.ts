@@ -127,7 +127,15 @@ function matchStudentFromRoster(
       if (exact) return exact;
       const partial = roster.find((r) => {
         const rn = normalizeNameForMatch(r.full_name);
-        return rn.includes(target) || target.includes(rn.slice(0, Math.min(5, rn.length)));
+        if (rn.includes(target) || target.includes(rn.slice(0, Math.min(5, rn.length)))) {
+          return true;
+        }
+        const rawTokens = r.full_name
+          .replace(/^(เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.|นาย|นางสาว|น\.ส\.)\s*/g, '')
+          .split(/\s+/)
+          .map((t) => t.trim().toLowerCase())
+          .filter((t) => t.length >= 3);
+        return rawTokens.some((tok) => target.includes(tok));
       });
       if (partial) return partial;
     }

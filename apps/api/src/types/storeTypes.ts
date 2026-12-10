@@ -895,6 +895,7 @@ export interface PlatformDatabase {
   classHomeroomAssignments?: ClassHomeroomAssignmentEntity[];
   studentIdCardTemplates?: StudentIdCardTemplateEntity[];
   savingsP4AuthenticSynced?: boolean;
+  savingsSamplePurgedV2?: boolean;
   assetRegistryItems?: AssetRegistryItemEntity[];
   assetTypes?: AssetTypeEntity[];
   assetLocations?: AssetLocationEntity[];

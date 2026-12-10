@@ -66,19 +66,22 @@ export const ThaiMonthYearPicker: React.FC<ThaiMonthYearPickerProps> = ({
   label = 'เดือน / ปี พ.ศ.:',
 }) => {
   const parts = /^(\d{4})-(\d{2})$/.exec(monthKey);
-  const curYear = parts ? parts[1] : '2569';
+  const curYearNum = Number(parts ? parts[1] : 2569) || 2569;
+  const curYear = String(curYearNum);
   const curMonth = parts ? parts[2] : '12';
-  const years = ['2568', '2569', '2570', '2571', '2572', '2573', '2574', '2575'];
+  const minYear = Math.min(2565, curYearNum - 3);
+  const maxYear = Math.max(2585, curYearNum + 10);
+  const years = Array.from({ length: maxYear - minYear + 1 }, (_, i) => String(minYear + i));
 
   const stepMonth = (delta: number) => {
-    let y = Number(curYear) || 2569;
+    let y = curYearNum;
     let m = (Number(curMonth) || 12) + delta;
     if (m < 1) {
       m = 12;
-      y = Math.max(2568, y - 1);
+      y = Math.max(2500, y - 1);
     } else if (m > 12) {
       m = 1;
-      y = Math.min(2575, y + 1);
+      y = Math.min(2999, y + 1);
     }
     onChange(`${y}-${String(m).padStart(2, '0')}`);
   };

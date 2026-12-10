@@ -116,29 +116,42 @@ export function buildSchoolReportCardsA4Html(
     ? 'xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"'
     : '';
 
+  const embeddedWebFonts = options?.forWord
+    ? ''
+    : `
+      @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+      @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }
+      @font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
+      @font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }`;
+
   const styles = `
     <style>
+      ${embeddedWebFonts}
       @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
-      @page { size: A4 portrait; margin: 8mm 10mm; }
+      @page { size: A4 portrait; margin: 0; }
       @page WordSection1 { size: 595.3pt 841.9pt; mso-page-orientation: portrait; margin: 0.9cm 1.1cm; }
       div.WordSection1 { page: WordSection1; }
       * { box-sizing: border-box; }
       body {
-        font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
+        font-family: "TH Sarabun New", "TH SarabunPSK", "Sarabun", sans-serif;
         font-size: ${basePt}pt;
         font-weight: 400;
-        line-height: 1.24;
+        line-height: 1.32;
         color: #111;
         margin: 0;
         padding: ${options?.forWord ? '0' : '14px'};
-        background: ${options?.forWord ? '#fff' : '#e2e8f0'};
+        background: ${options?.forWord ? '#fff' : '#cbd5e1'};
       }
       .a4-page {
         background: #fff;
+        font-family: "TH Sarabun New", "TH SarabunPSK", "Sarabun", sans-serif;
+        font-size: ${basePt}pt;
+        line-height: 1.3;
+        color: #111;
         ${
           options?.forWord
             ? 'width: 100%;'
-            : 'width: 210mm; min-height: 297mm; margin: 0 auto 16px auto; padding: 6mm 10mm 9mm 10mm; box-shadow: 0 6px 24px rgba(15,23,42,0.16); border-radius: 2px;'
+            : 'width: 210mm; min-height: 297mm; margin: 0 auto 14px auto; padding: 7.5mm 10mm 8mm 10mm; box-shadow: 0 10px 30px rgba(15,23,42,0.22);'
         }
         display: flex;
         flex-direction: column;
@@ -152,54 +165,57 @@ export function buildSchoolReportCardsA4Html(
         break-after: auto;
       }
       .pagebreak { page-break-before: always; break-before: page; }
-      p { margin: 0 0 1.5pt; font-weight: 400; }
-      .doc-title { font-size: ${basePt + 3}pt; font-weight: 700; line-height: 1.12; margin: 0 0 1pt; }
+      p { margin: 0 0 2pt; font-weight: 400; line-height: 1.28; }
+      .doc-title { font-size: ${basePt + 4}pt; font-weight: 700; line-height: 1.18; margin: 0 0 1.5pt; color: #0f172a; }
       .sec-heading { font-size: ${basePt}pt; font-weight: 700; margin: 4pt 0 2pt; }
       .c { text-align: center; }
       .r { text-align: right; }
       .l { text-align: left; }
       .b { font-weight: 700; }
-      .small { font-size: ${Math.max(12.5, basePt - 2.5)}pt; font-weight: 400; }
-      .tiny { font-size: ${Math.max(11, basePt - 4.5)}pt; font-weight: 400; }
+      .small { font-size: ${Math.max(13.5, basePt - 2)}pt; font-weight: 400; line-height: 1.26; }
+      .tiny { font-size: ${Math.max(12, basePt - 4)}pt; font-weight: 400; line-height: 1.22; }
       table { border-collapse: collapse; width: 100%; table-layout: fixed; }
       th, td {
-        border: 0.8pt solid #222;
-        padding: 1.2pt 3pt;
-        font-size: ${Math.max(12, basePt - 3)}pt;
+        border: 0.75pt solid #1e293b;
+        padding: 2pt 3.5pt;
+        font-size: ${Math.max(13, basePt - 2.5)}pt;
         vertical-align: middle;
-        line-height: 1.14;
+        line-height: 1.26;
       }
-      th { background: #efefef; text-align: center; font-weight: 700; }
-      td { font-weight: 400; }
-      .noline, .noline td { border: none !important; padding: 1pt 3pt; }
+      th { background: #f1f5f9; text-align: center; font-weight: 700; color: #0f172a; }
+      td { font-weight: 400; color: #0f172a; }
+      .noline, .noline td { border: none !important; padding: 1.5pt 3pt; }
       .student-bar {
-        border: 0.9pt solid #333;
+        border: 1pt solid #334155;
         background: #f8fafc;
-        padding: 2.5pt 7pt;
-        margin: 3pt 0 4pt;
-        font-size: ${Math.max(14, basePt - 1)}pt;
+        border-radius: 4pt;
+        padding: 3pt 8pt;
+        margin: 4pt 0 5pt;
+        font-size: ${Math.max(14.5, basePt - 1)}pt;
       }
       .comment-box {
-        border: 0.8pt dashed #666;
-        padding: 3pt 7pt;
+        border: 0.8pt dashed #64748b;
+        border-radius: 4pt;
+        padding: 3.5pt 8pt;
         margin-top: 4pt;
-        font-size: ${Math.max(12.5, basePt - 2.5)}pt;
+        font-size: ${Math.max(13, basePt - 2.5)}pt;
+        line-height: 1.28;
       }
       .sig-table td {
         border: none !important;
         text-align: center;
         vertical-align: top;
-        padding: 2pt 4pt;
-        font-size: ${Math.max(13, basePt - 2)}pt;
-        line-height: 1.22;
+        padding: 2.5pt 4pt;
+        font-size: ${Math.max(13.5, basePt - 2)}pt;
+        line-height: 1.28;
       }
       @media print {
         body { background: #fff !important; padding: 0 !important; margin: 0 !important; }
         .a4-page {
-          width: 100% !important;
-          height: 280mm !important;
+          width: 210mm !important;
+          height: 297mm !important;
           margin: 0 !important;
-          padding: 0 !important;
+          padding: 8mm 10mm !important;
           box-shadow: none !important;
           border-radius: 0 !important;
         }
@@ -275,7 +291,7 @@ export function buildSchoolReportCardsA4Html(
                 (r) => `
               <tr>
                 <td class="c">${esc(r.subject_code)}</td>
-                <td class="l" style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">${esc(r.subject_name)}</td>
+                <td class="l" style="padding-left:4pt;word-break:break-word;">${esc(r.subject_name)}</td>
                 <td class="c">${r.full_score || 100}</td>
                 <td class="c">${r.term1_score !== null && r.term1_score !== undefined ? r.term1_score : '-'}</td>
                 <td class="c">${formatGradeDisplay(r.g1)}</td>

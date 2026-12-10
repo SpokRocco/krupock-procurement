@@ -97,16 +97,18 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   const [selectedRosterIds, setSelectedRosterIds] = useState<string[]>([]);
   const [singleStudentPickId, setSingleStudentPickId] = useState<string>('');
 
-  // Hub filters (including Academic Year & Semester retroactive archive filters)
+  // Hub filters (defaults directly to active current school semester & academic year — no blocking popup!)
   const [searchQ, setSearchQ] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [yearFilter, setYearFilter] = useState<string>('2569');
   const [semesterFilter, setSemesterFilter] = useState<string>('1');
+  const [customYears, setCustomYears] = useState<string[]>([]);
+  const [hasUserChangedTerm, setHasUserChangedTerm] = useState<boolean>(false);
   const [gradeFilter, setGradeFilter] = useState<string>('ALL');
   const [groupByAcademicYear, setGroupByAcademicYear] = useState<boolean>(true);
-  const [termGateOpen, setTermGateOpen] = useState<boolean>(() => !initialDocId);
-  const [hasPickedTermOnce, setHasPickedTermOnce] = useState<boolean>(() => Boolean(initialDocId));
+  const [termGateOpen, setTermGateOpen] = useState<boolean>(false);
+  const [hasPickedTermOnce, setHasPickedTermOnce] = useState<boolean>(true);
 
   // Active editor state
   const [editingDoc, setEditingDoc] = useState<AcademicDocumentDto | null>(null);
@@ -183,6 +185,29 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         '/academic-docs'
       ),
   });
+
+  const schoolConfigQuery = useQuery({
+    queryKey: ['academic-school-config'],
+    staleTime: 60_000,
+    queryFn: () =>
+      apiRequest<{
+        ok: boolean;
+        config: { academic_year: string; semester: string };
+      }>('/school-academic/config'),
+  });
+
+  const activeSchoolYear = schoolConfigQuery.data?.config?.academic_year || '2569';
+  const activeSchoolSemester = schoolConfigQuery.data?.config?.semester || '1';
+
+  useEffect(() => {
+    if (schoolConfigQuery.data?.config && !hasUserChangedTerm) {
+      const yr = schoolConfigQuery.data.config.academic_year || '2569';
+      const sem = schoolConfigQuery.data.config.semester || '1';
+      setYearFilter(yr);
+      setSemesterFilter(sem);
+      setWizardForm((p) => ({ ...p, academic_year: yr, semester: sem }));
+    }
+  }, [schoolConfigQuery.data?.config, hasUserChangedTerm]);
 
   const deduplicateDocsMutation = useMutation({
     mutationFn: () =>
@@ -668,11 +693,23 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
   const allDocs = docsQuery.data?.items || [];
 
   const availableYears = useMemo(() => {
-    const set = new Set<string>(
-      allDocs.map((d) => String(d.academic_year || '').trim()).filter(Boolean)
-    );
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [allDocs]);
+    const activeNum = Number(activeSchoolYear) || 2569;
+    const set = new Set<string>([
+      activeSchoolYear,
+      String(activeNum + 1),
+      ...customYears,
+      ...(yearFilter !== 'ALL' ? [yearFilter] : []),
+      ...allDocs.map((d) => String(d.academic_year || '').trim()).filter(Boolean),
+    ]);
+    return Array.from(set).sort((a, b) => Number(b) - Number(a) || b.localeCompare(a));
+  }, [allDocs, activeSchoolYear, customYears, yearFilter]);
+
+  const dropdownYears = useMemo(() => {
+    const activeNum = Number(activeSchoolYear) || 2569;
+    const futureSpan = Array.from({ length: 7 }, (_, i) => String(activeNum - 1 + i));
+    const set = new Set<string>([...availableYears, ...futureSpan]);
+    return Array.from(set).sort((a, b) => Number(b) - Number(a) || b.localeCompare(a));
+  }, [availableYears, activeSchoolYear]);
 
   const pp5TermOptions = useMemo<TermOptionSummary[]>(() => {
     const map = new Map<string, TermOptionSummary>();
@@ -3101,16 +3138,65 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setTermGateOpen(true)}
-            className="px-4 py-2.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Layers className="w-4 h-4" />
-            {yearFilter === 'ALL'
-              ? 'เลือกปีการศึกษา / ภาคเรียน (แสดงรวมทุกปี)'
-              : `ภาคเรียนที่ ${semesterFilter === 'ALL' ? '1–2' : semesterFilter} / ปี ${yearFilter} (เปลี่ยนเทอม)`}
-          </button>
+          {/* Top Icon Menu + Inline Dropdowns for Academic Year & Semester (Unlimited Years!) */}
+          <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-slate-950/35 backdrop-blur border border-white/25 px-2.5 py-1.5 shadow-sm">
+            <span
+              title="เลือกปีการศึกษาและภาคเรียนของคลัง ปพ."
+              className="w-7 h-7 rounded-full bg-emerald-400 text-slate-950 flex items-center justify-center shrink-0"
+            >
+              <Layers className="w-3.5 h-3.5" />
+            </span>
+            <select
+              aria-label="เลือกปีการศึกษาคลัง ปพ."
+              value={yearFilter}
+              onChange={(e) => {
+                if (e.target.value === '__NEW_YEAR__') {
+                  setTermGateOpen(true);
+                  return;
+                }
+                setHasUserChangedTerm(true);
+                setYearFilter(e.target.value);
+                if (e.target.value !== 'ALL') {
+                  setWizardForm((p) => ({ ...p, academic_year: e.target.value }));
+                }
+              }}
+              className="rounded-full bg-white text-slate-900 px-3 py-1 font-black text-xs cursor-pointer shadow-xs"
+            >
+              {dropdownYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  ปีการศึกษา {yr}
+                  {yr === activeSchoolYear ? ' (ปัจจุบัน)' : ''}
+                </option>
+              ))}
+              <option value="ALL">ทุกปีการศึกษา ({allDocs.length} เล่ม)</option>
+              <option value="__NEW_YEAR__">+ สร้างปีการศึกษาใหม่ (ไม่จำกัด)...</option>
+            </select>
+            <select
+              aria-label="เลือกภาคเรียนคลัง ปพ."
+              value={semesterFilter}
+              onChange={(e) => {
+                setHasUserChangedTerm(true);
+                setSemesterFilter(e.target.value);
+                if (e.target.value !== 'ALL') {
+                  setWizardForm((p) => ({ ...p, semester: e.target.value }));
+                }
+              }}
+              className="rounded-full bg-white text-slate-900 px-3 py-1 font-black text-xs cursor-pointer shadow-xs"
+            >
+              <option value="1">ภาคเรียนที่ 1</option>
+              <option value="2">ภาคเรียนที่ 2</option>
+              <option value="ฤดูร้อน">ภาคฤดูร้อน</option>
+              <option value="ALL">ทุกภาคเรียน</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setTermGateOpen(true)}
+              title="เปิดหน้าต่างสร้างปีการศึกษา / ภาคเรียนใหม่ (ไม่จำกัดปี พ.ศ.)"
+              className="px-2.5 py-1 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> ปี/เทอมใหม่
+            </button>
+          </div>
           {onNavigate && (
             <>
               <button
@@ -3131,7 +3217,14 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
           )}
           <button
             type="button"
-            onClick={() => setCreateWizardOpen(true)}
+            onClick={() => {
+              setWizardForm((p) => ({
+                ...p,
+                academic_year: yearFilter === 'ALL' ? activeSchoolYear : yearFilter,
+                semester: semesterFilter === 'ALL' ? activeSchoolSemester : semesterFilter,
+              }));
+              setCreateWizardOpen(true);
+            }}
             className="px-5 py-2.5 rounded-full bg-white text-indigo-800 hover:bg-amber-50 text-xs font-black shadow-md inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" /> สร้างเล่ม ปพ.5 (เลือกจากรายวิชาโรงเรียน / วิชาอื่น)
@@ -3182,7 +3275,10 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         <div className="flex flex-wrap items-center gap-1.5 pb-1">
           <button
             type="button"
-            onClick={() => setYearFilter('ALL')}
+            onClick={() => {
+              setHasUserChangedTerm(true);
+              setYearFilter('ALL');
+            }}
             className={`px-3 py-1 rounded-full text-[11px] font-black cursor-pointer transition ${
               yearFilter === 'ALL'
                 ? 'bg-slate-900 dark:bg-indigo-600 text-white shadow-xs'
@@ -3197,7 +3293,11 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               <button
                 key={yr}
                 type="button"
-                onClick={() => setYearFilter(yr)}
+                onClick={() => {
+                  setHasUserChangedTerm(true);
+                  setYearFilter(yr);
+                  setWizardForm((p) => ({ ...p, academic_year: yr }));
+                }}
                 className={`px-3 py-1 rounded-full text-[11px] font-black cursor-pointer transition ${
                   yearFilter === yr
                     ? 'bg-indigo-600 text-white shadow-xs'
@@ -3208,6 +3308,13 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setTermGateOpen(true)}
+            className="px-3 py-1 rounded-full text-[11px] font-black bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-dashed border-emerald-300 dark:border-emerald-700 inline-flex items-center gap-1 cursor-pointer transition"
+          >
+            <Plus className="w-3 h-3" /> เพิ่มปีการศึกษาใหม่
+          </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
@@ -3222,12 +3329,16 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
           </div>
           <select
             value={semesterFilter}
-            onChange={(e) => setSemesterFilter(e.target.value)}
+            onChange={(e) => {
+              setHasUserChangedTerm(true);
+              setSemesterFilter(e.target.value);
+            }}
             className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 px-3 py-2 font-semibold"
           >
             <option value="ALL">ทุกภาคเรียน</option>
             <option value="1">ภาคเรียนที่ 1</option>
             <option value="2">ภาคเรียนที่ 2</option>
+            <option value="ฤดูร้อน">ภาคฤดูร้อน</option>
           </select>
           <select
             value={gradeFilter}
@@ -3265,8 +3376,28 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         </div>
 
         {filteredDocs.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center text-slate-400">
-            ไม่พบเอกสาร ปพ.5 ที่ตรงกับเงื่อนไขการค้นหา
+          <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-6 text-center space-y-2.5">
+            <div className="text-slate-500 font-bold">
+              {yearFilter !== 'ALL'
+                ? `ยังไม่มีเอกสาร ปพ.5 ในภาคเรียนที่ ${semesterFilter === 'ALL' ? 'ทั้งหมด' : semesterFilter} / ปีการศึกษา ${yearFilter}`
+                : 'ไม่พบเอกสาร ปพ.5 ที่ตรงกับเงื่อนไขการค้นหา'}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setWizardForm((p) => ({
+                  ...p,
+                  academic_year: yearFilter === 'ALL' ? activeSchoolYear : yearFilter,
+                  semester: semesterFilter === 'ALL' ? activeSchoolSemester : semesterFilter,
+                }));
+                setCreateWizardOpen(true);
+              }}
+              className="px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> สร้างเล่ม ปพ.5 สำหรับภาคเรียนที่{' '}
+              {semesterFilter === 'ALL' ? activeSchoolSemester : semesterFilter} /{' '}
+              {yearFilter === 'ALL' ? activeSchoolYear : yearFilter}
+            </button>
           </div>
         ) : groupByAcademicYear ? (
           <div className="space-y-4">
@@ -3894,13 +4025,17 @@ export const Pp5DocumentsHubPage: React.FC<Pp5DocumentsHubPageProps> = ({
         allowViewAll
         totalAllCount={allDocs.length}
         onSelectTerm={(yr, sem) => {
+          setHasUserChangedTerm(true);
+          setCustomYears((prev) => (prev.includes(yr) ? prev : [...prev, yr]));
           setYearFilter(yr);
           setSemesterFilter(sem);
           setWizardForm((p) => ({ ...p, academic_year: yr, semester: sem }));
           setHasPickedTermOnce(true);
           setTermGateOpen(false);
+          showToast(`เปิดคลัง ปพ. ภาคเรียนที่ ${sem} / ปีการศึกษา ${yr} เรียบร้อย`);
         }}
         onSelectAll={() => {
+          setHasUserChangedTerm(true);
           setYearFilter('ALL');
           setSemesterFilter('ALL');
           setHasPickedTermOnce(true);

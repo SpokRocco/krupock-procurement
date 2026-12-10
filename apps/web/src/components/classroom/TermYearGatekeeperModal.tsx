@@ -1,10 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookOpenCheck,
   CalendarDays,
-  FolderOpen,
+  FolderPlus,
   Layers,
+  Minus,
+  Plus,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -23,7 +25,7 @@ interface TermYearGatekeeperModalProps {
   currentYear: string;
   currentSemester: string;
   terms: TermOptionSummary[];
-  /** Allows closing without changing if already selected once */
+  /** Allows closing without changing */
   canDismiss?: boolean;
   /** Optional button to allow viewing all years combined (for archive search) */
   allowViewAll?: boolean;
@@ -34,7 +36,7 @@ interface TermYearGatekeeperModalProps {
   onClose?: () => void;
 }
 
-const DEFAULT_YEARS = ['2569', '2570', '2568'];
+const BASE_DEFAULT_YEARS = ['2569', '2570', '2568'];
 
 export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = ({
   open,
@@ -42,7 +44,7 @@ export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = (
   currentYear,
   currentSemester,
   terms,
-  canDismiss = false,
+  canDismiss = true,
   allowViewAll = false,
   totalAllCount = 0,
   onSelectTerm,
@@ -50,22 +52,41 @@ export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = (
   onSwitchSection,
   onClose,
 }) => {
-  const [customYear, setCustomYear] = useState(
+  const [customYearInput, setCustomYearInput] = useState(
     currentYear && currentYear !== 'ALL' ? currentYear : '2569'
   );
-  const [customSem, setCustomSem] = useState<'1' | '2'>(
-    currentSemester === '2' ? '2' : '1'
+  const [customSem, setCustomSem] = useState<'1' | '2' | 'ฤดูร้อน'>(
+    currentSemester === '2' ? '2' : currentSemester === 'ฤดูร้อน' ? 'ฤดูร้อน' : '1'
   );
+  const [yearError, setYearError] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setCustomYearInput(currentYear && currentYear !== 'ALL' ? currentYear : '2569');
+      setCustomSem(
+        currentSemester === '2' ? '2' : currentSemester === 'ฤดูร้อน' ? 'ฤดูร้อน' : '1'
+      );
+      setYearError('');
+    }
+  }, [open, currentYear, currentSemester]);
 
   const groupedYears = useMemo(() => {
-    const yearSet = new Set<string>(DEFAULT_YEARS);
+    const yearSet = new Set<string>(BASE_DEFAULT_YEARS);
+    if (currentYear && currentYear !== 'ALL') {
+      yearSet.add(currentYear);
+      const num = Number(currentYear);
+      if (Number.isFinite(num) && num >= 2500) {
+        yearSet.add(String(num + 1));
+      }
+    }
     for (const t of terms) {
       if (t.academic_year) yearSet.add(t.academic_year);
     }
-    const years = Array.from(yearSet).sort((a, b) => b.localeCompare(a));
+    const years = Array.from(yearSet).sort((a, b) => Number(b) - Number(a) || b.localeCompare(a));
     return years.map((yr) => {
       const sem1 = terms.find((t) => t.academic_year === yr && t.semester === '1');
       const sem2 = terms.find((t) => t.academic_year === yr && t.semester === '2');
+      const summer = terms.find((t) => t.academic_year === yr && t.semester === 'ฤดูร้อน');
       return {
         year: yr,
         sem1: sem1 || {
@@ -80,14 +101,33 @@ export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = (
           count: 0,
           countUnit: section === 'pp5' ? 'เล่ม' : 'คาบ',
         },
-        total: (sem1?.count || 0) + (sem2?.count || 0),
+        summer: summer || null,
+        total: (sem1?.count || 0) + (sem2?.count || 0) + (summer?.count || 0),
       };
     });
-  }, [terms, section]);
+  }, [terms, section, currentYear]);
 
   if (!open) return null;
 
   const isPp5 = section === 'pp5';
+
+  const stepCustomYear = (delta: number) => {
+    const num = Number(customYearInput) || 2569;
+    const next = Math.max(2500, Math.min(2999, num + delta));
+    setCustomYearInput(String(next));
+    setYearError('');
+  };
+
+  const handleOpenCustomTerm = () => {
+    const cleaned = customYearInput.trim();
+    const num = Number(cleaned);
+    if (!/^\d{4}$/.test(cleaned) || !Number.isFinite(num) || num < 2500 || num > 2999) {
+      setYearError('กรุณากรอกปีการศึกษา พ.ศ. 4 หลัก (เช่น 2570, 2576, 2580...)');
+      return;
+    }
+    setYearError('');
+    onSelectTerm(cleaned, customSem);
+  };
 
   return (
     <div
@@ -113,8 +153,8 @@ export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = (
               <Sparkles className="w-3.5 h-3.5" />
               <span>
                 {isPp5
-                  ? 'แยกส่วนงาน ปพ. / อบ. รายปีการศึกษาและรายภาคเรียน'
-                  : 'แยกส่วนงานตารางสอนครู รายปีการศึกษาและรายภาคเรียน'}
+                  ? 'จัดการปีการศึกษา & ภาคเรียน — คลังเอกสาร ปพ. / อบ. (สร้างปีใหม่ได้ไม่จำกัด)'
+                  : 'จัดการปีการศึกษา & ภาคเรียน — ตารางสอนครูสีสัน (สร้างปีใหม่ได้ไม่จำกัด)'}
               </span>
             </div>
             <h2 className="text-base sm:text-xl font-black flex items-center gap-2">
@@ -125,14 +165,12 @@ export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = (
               )}
               <span>
                 {isPp5
-                  ? 'เลือกปีการศึกษา & ภาคเรียน ก่อนเข้าสู่คลังเอกสาร ปพ. / อบ.'
-                  : 'เลือกปีการศึกษา & ภาคเรียน ก่อนเข้าสู่ตารางสอนสีสัน'}
+                  ? 'เลือกหรือสร้างปีการศึกษา & ภาคเรียนใหม่ (คลัง ปพ.5 / อบ.)'
+                  : 'เลือกหรือสร้างปีการศึกษา & ภาคเรียนใหม่ (ตารางสอน)'}
               </span>
             </h2>
             <p className="text-[11.5px] text-white/90">
-              {isPp5
-                ? 'แสดงผลเฉพาะเอกสาร ปพ.5 / อบ.1 ของภาคเรียนที่เลือก เพื่อความเป็นระเบียบ ไม่ปะปนกันหลายเทอม'
-                : 'แยกข้อมูลตารางสอนและภาระงานสอนของแต่ละภาคเรียนอย่างชัดเจน สามารถสลับดูย้อนหลังได้ทุกปีการศึกษา'}
+              รองรับการสลับดูข้อมูลย้อนหลังและสร้างปีการศึกษาใหม่ได้เรื่อย ๆ ทุกปี พ.ศ. โดยไม่จำกัดเพดานปี
             </p>
           </div>
 
@@ -166,8 +204,79 @@ export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = (
           </div>
         </div>
 
-        {/* Body: Academic Years & Semesters Grid */}
+        {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+          {/* UNLIMITED NEW ACADEMIC YEAR / SEMESTER CREATOR (Top for immediate access!) */}
+          <div className="rounded-2xl border-2 border-indigo-300 dark:border-indigo-700 bg-gradient-to-r from-indigo-50/90 via-violet-50/60 to-emerald-50/70 dark:from-indigo-950/40 dark:via-slate-900 dark:to-emerald-950/30 p-4 space-y-2.5">
+            <div className="font-black text-sm text-indigo-950 dark:text-indigo-100 flex items-center gap-1.5">
+              <FolderPlus className="w-4 h-4 text-indigo-600" />
+              <span>สร้าง / เปิดปีการศึกษาและภาคเรียนใหม่ (พิมพ์ปี พ.ศ. ใดก็ได้ ไม่จำกัดปี 2575)</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => stepCustomYear(-1)}
+                  title="ลด 1 ปีการศึกษา"
+                  className="px-2.5 py-2 hover:bg-indigo-50 dark:hover:bg-slate-800 text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  type="number"
+                  min={2500}
+                  max={2999}
+                  value={customYearInput}
+                  onChange={(e) => {
+                    setCustomYearInput(e.target.value);
+                    setYearError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleOpenCustomTerm();
+                  }}
+                  placeholder="เช่น 2576"
+                  aria-label="กรอกปีการศึกษา พ.ศ."
+                  className="w-24 bg-transparent py-1.5 text-center font-black text-sm text-indigo-900 dark:text-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => stepCustomYear(1)}
+                  title="เพิ่ม 1 ปีการศึกษา"
+                  className="px-2.5 py-2 hover:bg-indigo-50 dark:hover:bg-slate-800 text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <select
+                aria-label="เลือกภาคเรียนใหม่"
+                value={customSem}
+                onChange={(e) => setCustomSem(e.target.value as '1' | '2' | 'ฤดูร้อน')}
+                className="rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-3 py-2 font-black"
+              >
+                <option value="1">ภาคเรียนที่ 1</option>
+                <option value="2">ภาคเรียนที่ 2</option>
+                <option value="ฤดูร้อน">ภาคฤดูร้อน</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={handleOpenCustomTerm}
+                className="px-5 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>สร้าง / เปิดภาคเรียน {customSem}/{customYearInput || '...'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {yearError && (
+              <div className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                {yearError}
+              </div>
+            )}
+          </div>
+
+          {/* Existing & Recent Academic Years Grid */}
           {groupedYears.map((yg) => (
             <div
               key={yg.year}
@@ -185,7 +294,7 @@ export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = (
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {([yg.sem1, yg.sem2] as const).map((semItem) => {
+                {([yg.sem1, yg.sem2, ...(yg.summer ? [yg.summer] : [])] as const).map((semItem) => {
                   const isCurrent =
                     currentYear === semItem.academic_year &&
                     currentSemester === semItem.semester;
@@ -240,52 +349,13 @@ export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = (
               </div>
             </div>
           ))}
-
-          {/* Custom Academic Year / Semester Picker */}
-          <div className="rounded-2xl border border-dashed border-indigo-300 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="font-black text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
-              <FolderOpen className="w-4 h-4 text-indigo-600" />
-              <span>เลือกปีการศึกษาอื่น (พ.ศ. 2566–2575):</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={customYear}
-                onChange={(e) => setCustomYear(e.target.value)}
-                className="rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-black"
-              >
-                {['2566', '2567', '2568', '2569', '2570', '2571', '2572', '2573', '2574', '2575'].map(
-                  (y) => (
-                    <option key={y} value={y}>
-                      ปีการศึกษา {y}
-                    </option>
-                  )
-                )}
-              </select>
-              <select
-                value={customSem}
-                onChange={(e) => setCustomSem(e.target.value as '1' | '2')}
-                className="rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-black"
-              >
-                <option value="1">ภาคเรียนที่ 1</option>
-                <option value="2">ภาคเรียนที่ 2</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => onSelectTerm(customYear, customSem)}
-                className="px-4 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1 cursor-pointer"
-              >
-                <span>เข้าใช้งาน</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
         </div>
 
         {/* Footer */}
         {allowViewAll && onSelectAll && (
           <div className="px-5 py-3 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <span className="text-[11px] text-slate-500">
-              แนะนำให้เลือกเฉพาะภาคเรียนที่ต้องการ เพื่อให้แสดงเฉพาะเล่มในเทอมนั้นอย่างเป็นระเบียบ
+              ค่าเริ่มต้นจะแสดงเฉพาะภาคเรียนปัจจุบัน เพื่อความเป็นระเบียบ
             </span>
             <button
               type="button"

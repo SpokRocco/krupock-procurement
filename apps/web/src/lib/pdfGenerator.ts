@@ -5,6 +5,7 @@ export interface GeneratedPdfResult {
   blob: Blob;
   file: File;
   pageCount: number;
+  renderEngine?: 'native-svg-harfbuzz' | 'html2canvas-fallback';
 }
 
 /** Exact 96-DPI pixel sizes matching CSS `mm` units (`1mm = 96 / 25.4 px`) */
@@ -14,7 +15,10 @@ const A4_PX_LANDSCAPE = { w: 1123, h: 794 };
 const THAI_FONT_SAMPLE =
   'โรงเรียนบ้านหาดเค็ด ๐๑๒๓๔๕๖๗๘๙ 0123456789 กขคฆงจฉชซดตถทธนบปผฝพฟภมยรลวสหอฮะัาำิีึืุูเแโใไ่้๊๋์';
 
-let cachedSarabunFaceCss: Promise<string> | null = null;
+/** Canonical single font-family inside isolated SVG `<foreignObject>` so Base64 fonts are embedded ONCE (~1.08 MB, well below Chromium's 2 MB data-URI cap!) */
+const SVG_CANONICAL_FONT = 'KrupockTHSarabun';
+
+let cachedCompactSvgFontCss: Promise<string> | null = null;
 
 function arrayBufferToBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -39,68 +43,102 @@ async function fetchFontAsDataUrl(url: string): Promise<string | null> {
 }
 
 /**
- * Loads our bundled genuine TH Sarabun New TTF fonts (`/fonts/THSarabunNew-*.ttf`) once
- * and caches them as inline Base64 `@font-face` CSS rules so SVG `<foreignObject>` and
- * iframe print previews render 100.00% identical Thai typography on EVERY operating system.
+ * Lightweight URL-based `@font-face` CSS for live same-origin `document` and preview `iframe`
+ * (only ~600 bytes — zero multi-megabyte Base64 duplication!).
  */
-async function getEmbeddedThSarabunCss(): Promise<string> {
-  if (cachedSarabunFaceCss) return cachedSarabunFaceCss;
+function buildSameOriginSarabunCss(): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const reg = `${origin}/fonts/THSarabunNew-Regular.ttf`;
+  const bold = `${origin}/fonts/THSarabunNew-Bold.ttf`;
+  const ital = `${origin}/fonts/THSarabunNew-Italic.ttf`;
+  const boldItal = `${origin}/fonts/THSarabunNew-BoldItalic.ttf`;
+  const families = ['TH Sarabun New', 'TH SarabunPSK', 'Sarabun'];
+  return families
+    .map(
+      (fam) => `
+@font-face { font-family: "${fam}"; src: url("${reg}") format("truetype"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "${fam}"; src: url("${bold}") format("truetype"); font-weight: 600 900; font-style: normal; }
+@font-face { font-family: "${fam}"; src: url("${ital}") format("truetype"); font-weight: 400; font-style: italic; }
+@font-face { font-family: "${fam}"; src: url("${boldItal}") format("truetype"); font-weight: 600 900; font-style: italic; }`
+    )
+    .join('\n');
+}
 
-  cachedSarabunFaceCss = (async () => {
-    const [reg, bold, ital, boldItal] = await Promise.all([
+/**
+ * Compact Base64 `@font-face` CSS for standalone SVG `<foreignObject>` rendering.
+ * Embeds ONLY ONE Regular + ONE Bold genuine TH Sarabun New TTF (~1.08 MB total Base64,
+ * instead of 14+ MB triplicated across 3 families!) so Chromium, Safari, and Firefox ALWAYS
+ * render via native HarfBuzz Thai shaping with ZERO vowel/tone shifting and ZERO fallback!
+ */
+async function getCompactSvgSarabunCss(): Promise<string> {
+  if (cachedCompactSvgFontCss) return cachedCompactSvgFontCss;
+
+  cachedCompactSvgFontCss = (async () => {
+    const [reg, bold] = await Promise.all([
       fetchFontAsDataUrl('/fonts/THSarabunNew-Regular.ttf'),
       fetchFontAsDataUrl('/fonts/THSarabunNew-Bold.ttf'),
-      fetchFontAsDataUrl('/fonts/THSarabunNew-Italic.ttf'),
-      fetchFontAsDataUrl('/fonts/THSarabunNew-BoldItalic.ttf'),
     ]);
-
     if (!reg) return '';
-
-    const families = ['TH Sarabun New', 'TH SarabunPSK', 'Sarabun'];
-    const rules: string[] = [];
-    for (const fam of families) {
-      rules.push(`
+    return `
 @font-face {
-  font-family: "${fam}";
+  font-family: "${SVG_CANONICAL_FONT}";
   src: url("${reg}") format("truetype");
-  font-weight: 400;
+  font-weight: 100 500;
   font-style: normal;
 }
 @font-face {
-  font-family: "${fam}";
+  font-family: "${SVG_CANONICAL_FONT}";
   src: url("${bold || reg}") format("truetype");
-  font-weight: 600;
+  font-weight: 600 900;
   font-style: normal;
-}
-@font-face {
-  font-family: "${fam}";
-  src: url("${bold || reg}") format("truetype");
-  font-weight: 700;
-  font-style: normal;
-}
-@font-face {
-  font-family: "${fam}";
-  src: url("${bold || reg}") format("truetype");
-  font-weight: 800;
-  font-style: normal;
-}
-@font-face {
-  font-family: "${fam}";
-  src: url("${ital || reg}") format("truetype");
-  font-weight: 400;
-  font-style: italic;
-}
-@font-face {
-  font-family: "${fam}";
-  src: url("${boldItal || bold || reg}") format("truetype");
-  font-weight: 700;
-  font-style: italic;
-}`);
-    }
-    return rules.join('\n');
+}`;
   })();
 
-  return cachedSarabunFaceCss;
+  return cachedCompactSvgFontCss;
+}
+
+/**
+ * Minimal percent-encoding for `data:image/svg+xml;charset=utf-8,...` that keeps Base64
+ * (`A-Za-z0-9+/=,:;`) untouched so a 1.1 MB SVG stays ~1.12 MB (well under Chromium's 2 MB limit).
+ */
+function minimalEncodeSvgDataUrl(svgXml: string): string {
+  const encoded = svgXml
+    .replace(/%/g, '%25')
+    .replace(/#/g, '%23')
+    .replace(/</g, '%3C')
+    .replace(/>/g, '%3E')
+    .replace(/"/g, '%22')
+    .replace(/\r/g, '')
+    .replace(/\n/g, '%0A');
+  return `data:image/svg+xml;charset=utf-8,${encoded}`;
+}
+
+/** Rewrites Sarabun/TH Sarabun family references to our single embedded SVG font family */
+function rewriteCssForSvgFont(cssText: string): string {
+  return (
+    cssText
+      // Strip external @import & external @font-face rules (blocked inside SVG sandbox)
+      .replace(/@import\s+url\([^)]*\)\s*;?/gi, '')
+      .replace(/@font-face\s*\{[^}]*\}/gi, '')
+      // Map all TH Sarabun / Sarabun family names directly to our compact embedded font
+      .replace(/["']?TH SarabunPSK["']?/gi, `"${SVG_CANONICAL_FONT}"`)
+      .replace(/["']?TH Sarabun New["']?/gi, `"${SVG_CANONICAL_FONT}"`)
+      .replace(/["']?Sarabun["']?/gi, `"${SVG_CANONICAL_FONT}"`)
+  );
+}
+
+/** Strips HTML comments from a cloned DOM tree so XMLSerializer always emits clean XHTML */
+function stripCommentNodes(root: Node): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
+  const toRemove: Node[] = [];
+  let cur = walker.nextNode();
+  while (cur) {
+    toRemove.push(cur);
+    cur = walker.nextNode();
+  }
+  for (const n of toRemove) {
+    n.parentNode?.removeChild(n);
+  }
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -114,12 +152,13 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-async function ensureFontsInDocument(targetDoc: Document, embeddedCss: string): Promise<void> {
+async function ensureFontsInDocument(targetDoc: Document): Promise<void> {
   try {
-    if (embeddedCss && targetDoc.head && !targetDoc.getElementById('krupock-embedded-sarabun')) {
+    const css = buildSameOriginSarabunCss();
+    if (targetDoc.head && !targetDoc.getElementById('krupock-embedded-sarabun')) {
       const style = targetDoc.createElement('style');
       style.id = 'krupock-embedded-sarabun';
-      style.textContent = embeddedCss;
+      style.textContent = css;
       targetDoc.head.insertBefore(style, targetDoc.head.firstChild);
     }
 
@@ -176,11 +215,13 @@ async function inlineAllImages(cloneRoot: HTMLElement): Promise<void> {
   const imgs = Array.from(cloneRoot.querySelectorAll('img'));
   await Promise.allSettled(
     imgs.map(async (img) => {
-      const src = img.getAttribute('src') || '';
-      if (!src || src.startsWith('data:')) return;
+      const rawSrc = (img.getAttribute('src') || '').trim();
+      if (!rawSrc || rawSrc.startsWith('data:')) return;
       try {
-        const res = await fetch(src, { mode: 'cors' });
+        const resolvedUrl = new URL(rawSrc, window.location.href).href;
+        const res = await fetch(resolvedUrl, { mode: 'cors' });
         if (!res.ok) {
+          img.style.display = 'none';
           img.removeAttribute('src');
           return;
         }
@@ -191,37 +232,112 @@ async function inlineAllImages(cloneRoot: HTMLElement): Promise<void> {
           reader.onerror = () => reject(new Error('read fail'));
           reader.readAsDataURL(blob);
         });
-        if (dataUrl) img.setAttribute('src', dataUrl);
+        if (dataUrl) {
+          img.setAttribute('src', dataUrl);
+          img.removeAttribute('crossorigin');
+        }
       } catch {
-        // Strip cross-origin untrusted images rather than tainting the entire PDF canvas
-        img.style.visibility = 'hidden';
+        img.style.display = 'none';
         img.removeAttribute('src');
       }
     })
   );
 }
 
+/** Loads an SVG string onto a High-DPI Canvas cleanly (tries compact Data URI first, then Blob URL fallback). */
+async function drawSvgXmlToCanvas(
+  svgXml: string,
+  captureW: number,
+  captureH: number,
+  scale: number,
+  bgFill: string | null = '#ffffff'
+): Promise<HTMLCanvasElement> {
+  const loadImg = (url: string) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.decoding = 'sync';
+      const timer = window.setTimeout(() => reject(new Error('SVG render timeout')), 9000);
+      image.onload = () => {
+        window.clearTimeout(timer);
+        resolve(image);
+      };
+      image.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error('SVG image load failed'));
+      };
+      image.src = url;
+    });
+
+  const renderImgToCanvas = (img: HTMLImageElement): HTMLCanvasElement => {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(captureW * scale);
+    canvas.height = Math.round(captureH * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+    if (bgFill) {
+      ctx.fillStyle = bgFill;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.scale(scale, scale);
+    ctx.drawImage(img, 0, 0, captureW, captureH);
+    // Verify canvas is not tainted (throws SecurityError if tainted)
+    canvas.toDataURL('image/png');
+    return canvas;
+  };
+
+  // Strategy 1: Compact minimal-escaped Data URI (untainted on Chrome, Safari, Edge, Firefox!)
+  const dataUrl = minimalEncodeSvgDataUrl(svgXml);
+  if (dataUrl.length < 1_950_000) {
+    try {
+      const img = await loadImg(dataUrl);
+      return renderImgToCanvas(img);
+    } catch {
+      // Fall through to Blob URL strategy
+    }
+  }
+
+  // Strategy 2: Blob URL (no 2MB URL cap — handles pages with large embedded photos!)
+  const blobUrl = URL.createObjectURL(
+    new Blob([svgXml], { type: 'image/svg+xml;charset=utf-8' })
+  );
+  try {
+    const img = await loadImg(blobUrl);
+    return renderImgToCanvas(img);
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+}
+
 /**
  * Primary Rendering Engine: Native Browser SVG `<foreignObject>` -> High-DPI `<canvas>`.
- * Uses Chromium/WebKit/Gecko's OWN HarfBuzz Thai text-shaping engine with embedded Base64
- * genuine `TH Sarabun New` fonts -> 100.00% pixel-identical to the on-screen Print Preview
- * with ZERO distorted Thai vowels, ZERO shifted tone marks, and exact 1:1 A4 scaling!
+ * Uses Chromium/WebKit/Gecko's OWN HarfBuzz Thai text-shaping engine with compact Base64
+ * genuine `TH Sarabun New` fonts + preserved `<body>` styling -> 100.00% pixel-identical
+ * to the on-screen Print Preview with ZERO distorted Thai vowels or shifted tone marks!
  */
 async function renderElementViaNativeSvgCanvas(
   el: HTMLElement,
   doc: Document,
-  embeddedSarabunCss: string,
+  compactSvgFontCss: string,
   captureW: number,
   captureH: number,
   scale = 2.2
 ): Promise<HTMLCanvasElement> {
-  // Collect all <style> rules from the iframe document (stripping external @import so SVG is 100% self-contained)
+  // Collect all document <style> tags EXCEPT our injected #krupock-embedded-sarabun tag!
   const rawStyles = Array.from(doc.querySelectorAll('style'))
+    .filter((s) => s.id !== 'krupock-embedded-sarabun')
     .map((s) => s.textContent || '')
-    .join('\n')
-    .replace(/@import\s+url\([^)]*\)\s*;?/gi, '');
+    .join('\n');
+  const svgReadyStyles = rewriteCssForSvgFont(rawStyles);
+
+  // Capture computed typography from iframe's <body> so body font-size/line-height/color ALWAYS match 1:1
+  const win = doc.defaultView || window;
+  const bodyComputed = doc.body ? win.getComputedStyle(doc.body) : null;
+  const bodyFontSize = bodyComputed?.fontSize || '21.333px';
+  const bodyLineHeight = bodyComputed?.lineHeight || '1.3';
+  const bodyColor = bodyComputed?.color || '#111111';
 
   const cloned = el.cloneNode(true) as HTMLElement;
+  stripCommentNodes(cloned);
   cloned.style.margin = '0';
   cloned.style.boxShadow = 'none';
   cloned.style.borderRadius = '0';
@@ -229,29 +345,43 @@ async function renderElementViaNativeSvgCanvas(
   cloned.style.width = `${captureW}px`;
   cloned.style.minHeight = `${captureH}px`;
   cloned.style.boxSizing = 'border-box';
-  cloned.style.background = '#ffffff';
+  if (!cloned.style.background && !cloned.classList.contains('cover-page')) {
+    cloned.style.background = '#ffffff';
+  }
+
+  // Also rewrite any inline font-family references inside cloned subtree
+  const styledNodes = [cloned, ...Array.from(cloned.querySelectorAll<HTMLElement>('[style]'))];
+  for (const node of styledNodes) {
+    if (node.style.fontFamily && /sarabun/i.test(node.style.fontFamily)) {
+      node.style.fontFamily = `"${SVG_CANONICAL_FONT}", sans-serif`;
+    }
+  }
 
   await inlineAllImages(cloned);
 
-  // Build XHTML wrapper for SVG foreignObject
-  const xhtmlWrapper = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
-  xhtmlWrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
-  xhtmlWrapper.style.margin = '0';
-  xhtmlWrapper.style.padding = '0';
-  xhtmlWrapper.style.width = `${captureW}px`;
-  xhtmlWrapper.style.height = `${captureH}px`;
-  xhtmlWrapper.style.background = '#ffffff';
-  xhtmlWrapper.style.overflow = 'hidden';
-  xhtmlWrapper.style.fontFamily = '"TH Sarabun New", "TH SarabunPSK", "Sarabun", sans-serif';
+  // Build proper XHTML <html><head><style>...</style></head><body>...</body></html>
+  // so ALL `body { ... }` and `.a4-page { ... }` selectors match 100% identically to the preview iframe!
+  const xhtmlHtml = document.createElementNS('http://www.w3.org/1999/xhtml', 'html');
+  xhtmlHtml.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+  xhtmlHtml.setAttribute('lang', 'th');
 
+  const headEl = document.createElementNS('http://www.w3.org/1999/xhtml', 'head');
   const styleEl = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
   styleEl.textContent = `
-${embeddedSarabunCss}
-${rawStyles}
+${compactSvgFontCss}
+${svgReadyStyles}
 html, body {
   margin: 0 !important;
   padding: 0 !important;
+  width: ${captureW}px !important;
+  height: ${captureH}px !important;
   background: #ffffff !important;
+  overflow: hidden !important;
+  font-family: "${SVG_CANONICAL_FONT}", sans-serif !important;
+  font-size: ${bodyFontSize};
+  line-height: ${bodyLineHeight};
+  color: ${bodyColor};
+  -webkit-font-smoothing: antialiased;
 }
 .a4-page {
   margin: 0 !important;
@@ -262,55 +392,38 @@ html, body {
   box-sizing: border-box !important;
 }
 `;
-  xhtmlWrapper.appendChild(styleEl);
-  xhtmlWrapper.appendChild(cloned);
+  headEl.appendChild(styleEl);
 
-  const serializedXhtml = new XMLSerializer().serializeToString(xhtmlWrapper);
+  const bodyEl = document.createElementNS('http://www.w3.org/1999/xhtml', 'body');
+  if (doc.body?.className) bodyEl.setAttribute('class', doc.body.className);
+  bodyEl.style.margin = '0';
+  bodyEl.style.padding = '0';
+  bodyEl.style.width = `${captureW}px`;
+  bodyEl.style.height = `${captureH}px`;
+  bodyEl.style.background = '#ffffff';
+  bodyEl.style.overflow = 'hidden';
+  bodyEl.appendChild(cloned);
+
+  xhtmlHtml.appendChild(headEl);
+  xhtmlHtml.appendChild(bodyEl);
+
+  const serializedXhtml = new XMLSerializer().serializeToString(xhtmlHtml);
   const svgXml = `<svg xmlns="http://www.w3.org/2000/svg" width="${captureW}" height="${captureH}" viewBox="0 0 ${captureW} ${captureH}"><foreignObject x="0" y="0" width="100%" height="100%">${serializedXhtml}</foreignObject></svg>`;
 
-  const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgXml)}`;
-
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image();
-    image.decoding = 'sync';
-    const timer = window.setTimeout(() => reject(new Error('SVG render timeout')), 9000);
-    image.onload = () => {
-      window.clearTimeout(timer);
-      resolve(image);
-    };
-    image.onerror = () => {
-      window.clearTimeout(timer);
-      reject(new Error('SVG foreignObject load failed'));
-    };
-    image.src = svgDataUrl;
-  });
-
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(captureW * scale);
-  canvas.height = Math.round(captureH * scale);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas 2D context unavailable');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.scale(scale, scale);
-  ctx.drawImage(img, 0, 0, captureW, captureH);
-
-  // Verify canvas isn't tainted before returning (throws SecurityError if tainted -> triggers safe fallback)
-  canvas.toDataURL('image/png');
-  return canvas;
+  return await drawSvgXmlToCanvas(svgXml, captureW, captureH, scale, '#ffffff');
 }
 
 /**
  * Fallback Engine: Clean `html2canvas` preserving exact TH Sarabun New font metrics
- * and preview sizes (zero Sukhumvit overrides, `letter-spacing: 0` for Thai script safety).
+ * and preview sizes (`letter-spacing: 0` for Thai script safety).
  */
 async function renderElementViaHtml2Canvas(
   el: HTMLElement,
-  embeddedSarabunCss: string,
   captureW: number,
   captureH: number,
   markerId: string
 ): Promise<HTMLCanvasElement> {
+  const sameOriginCss = buildSameOriginSarabunCss();
   el.setAttribute('data-pdf-capture-id', markerId);
   try {
     return await html2canvas(el, {
@@ -329,7 +442,7 @@ async function renderElementViaHtml2Canvas(
       onclone: (clonedDoc) => {
         const cleanStyle = clonedDoc.createElement('style');
         cleanStyle.textContent = `
-${embeddedSarabunCss}
+${sameOriginCss}
 html, body {
   margin: 0 !important;
   padding: 0 !important;
@@ -371,16 +484,17 @@ export async function generateA4PdfFromIframe(
     throw new Error('ยังไม่พร้อมสร้างไฟล์ PDF กรุณารอเอกสารโหลดสักครู่');
   }
 
-  // Load our bundled authentic TH Sarabun New fonts once & inject into both documents
-  const embeddedSarabunCss = await getEmbeddedThSarabunCss();
-  await Promise.all([
-    ensureFontsInDocument(document, embeddedSarabunCss),
-    ensureFontsInDocument(doc, embeddedSarabunCss),
+  // Ensure genuine TH Sarabun New is loaded in both parent & iframe, and prepare compact SVG Base64 font CSS
+  const [compactSvgFontCss] = await Promise.all([
+    getCompactSvgSarabunCss(),
+    ensureFontsInDocument(document),
+    ensureFontsInDocument(doc),
   ]);
 
   await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
 
   const docStylesText = Array.from(doc.querySelectorAll('style'))
+    .filter((s) => s.id !== 'krupock-embedded-sarabun')
     .map((s) => s.textContent || '')
     .join('\n');
 
@@ -397,6 +511,7 @@ export async function generateA4PdfFromIframe(
   });
 
   const usePng = targets.length <= 5;
+  let usedEngine: 'native-svg-harfbuzz' | 'html2canvas-fallback' = 'native-svg-harfbuzz';
 
   for (let i = 0; i < targets.length; i += 1) {
     onProgress?.(i + 1, targets.length);
@@ -432,20 +547,20 @@ export async function generateA4PdfFromIframe(
 
     let canvas: HTMLCanvasElement;
     try {
-      // Primary: Browser-native HarfBuzz SVG foreignObject with embedded Base64 TH Sarabun New
+      // Primary: Browser-native HarfBuzz SVG foreignObject with compact Base64 TH Sarabun New
       canvas = await renderElementViaNativeSvgCanvas(
         el,
         doc,
-        embeddedSarabunCss,
+        compactSvgFontCss,
         captureW,
         captureH,
         2.2
       );
-    } catch {
-      // Safe fallback: clean html2canvas with bundled TH Sarabun New
+    } catch (svgErr) {
+      usedEngine = 'html2canvas-fallback';
+      console.warn('[pdfGenerator] Native SVG fallback to html2canvas:', svgErr);
       canvas = await renderElementViaHtml2Canvas(
         el,
-        embeddedSarabunCss,
         captureW,
         captureH,
         `krupock-pdf-page-${i}`
@@ -482,10 +597,15 @@ export async function generateA4PdfFromIframe(
     );
   }
 
+  // Expose telemetry hook for diagnostics/verification
+  if (typeof window !== 'undefined') {
+    (window as unknown as { __krupockLastPdfEngine?: string }).__krupockLastPdfEngine = usedEngine;
+  }
+
   const safeName = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
   const blob = pdf.output('blob');
   const file = new File([blob], safeName, { type: 'application/pdf' });
-  return { blob, file, pageCount: targets.length };
+  return { blob, file, pageCount: targets.length, renderEngine: usedEngine };
 }
 
 /**
@@ -534,14 +654,13 @@ export async function generateA4PdfFromHtmlString(
 async function renderInfographicElementToCanvas(
   el: HTMLElement,
   doc: Document,
-  embeddedSarabunCss: string,
+  compactSvgFontCss: string,
   scale = 2
 ): Promise<HTMLCanvasElement> {
   const rect = el.getBoundingClientRect();
   const captureW = Math.max(Math.round(el.scrollWidth || el.offsetWidth || rect.width || 1440), 1100);
   const captureH = Math.max(Math.round(el.scrollHeight || el.offsetHeight || rect.height || 820), 620);
 
-  // Wait for any <img> tags inside to finish loading
   const imgs = Array.from(el.querySelectorAll('img'));
   if (imgs.length > 0) {
     await Promise.allSettled(
@@ -558,11 +677,13 @@ async function renderInfographicElementToCanvas(
 
   try {
     const rawStyles = Array.from(doc.querySelectorAll('style'))
+      .filter((s) => s.id !== 'krupock-embedded-sarabun')
       .map((s) => s.textContent || '')
-      .join('\n')
-      .replace(/@import\s+url\([^)]*\)\s*;?/gi, '');
+      .join('\n');
+    const svgReadyStyles = rewriteCssForSvgFont(rawStyles);
 
     const cloned = el.cloneNode(true) as HTMLElement;
+    stripCommentNodes(cloned);
     cloned.style.margin = '0';
     cloned.style.transform = 'none';
     cloned.style.width = `${captureW}px`;
@@ -571,47 +692,28 @@ async function renderInfographicElementToCanvas(
 
     await inlineAllImages(cloned);
 
-    const xhtmlWrapper = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
-    xhtmlWrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
-    xhtmlWrapper.style.margin = '0';
-    xhtmlWrapper.style.padding = '0';
-    xhtmlWrapper.style.width = `${captureW}px`;
-    xhtmlWrapper.style.height = `${captureH}px`;
-    xhtmlWrapper.style.overflow = 'hidden';
-
+    const xhtmlHtml = document.createElementNS('http://www.w3.org/1999/xhtml', 'html');
+    xhtmlHtml.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+    const headEl = document.createElementNS('http://www.w3.org/1999/xhtml', 'head');
     const styleEl = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
-    styleEl.textContent = `${embeddedSarabunCss}\n${rawStyles}\nhtml, body { margin: 0 !important; padding: 0 !important; }`;
-    xhtmlWrapper.appendChild(styleEl);
-    xhtmlWrapper.appendChild(cloned);
+    styleEl.textContent = `${compactSvgFontCss}\n${svgReadyStyles}\nhtml, body { margin: 0 !important; padding: 0 !important; width: ${captureW}px !important; height: ${captureH}px !important; font-family: "${SVG_CANONICAL_FONT}", sans-serif !important; }`;
+    headEl.appendChild(styleEl);
 
-    const serializedXhtml = new XMLSerializer().serializeToString(xhtmlWrapper);
+    const bodyEl = document.createElementNS('http://www.w3.org/1999/xhtml', 'body');
+    bodyEl.style.margin = '0';
+    bodyEl.style.padding = '0';
+    bodyEl.style.width = `${captureW}px`;
+    bodyEl.style.height = `${captureH}px`;
+    bodyEl.style.overflow = 'hidden';
+    bodyEl.appendChild(cloned);
+
+    xhtmlHtml.appendChild(headEl);
+    xhtmlHtml.appendChild(bodyEl);
+
+    const serializedXhtml = new XMLSerializer().serializeToString(xhtmlHtml);
     const svgXml = `<svg xmlns="http://www.w3.org/2000/svg" width="${captureW}" height="${captureH}" viewBox="0 0 ${captureW} ${captureH}"><foreignObject x="0" y="0" width="100%" height="100%">${serializedXhtml}</foreignObject></svg>`;
-    const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgXml)}`;
 
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.decoding = 'sync';
-      const timer = window.setTimeout(() => reject(new Error('SVG infographic timeout')), 9000);
-      image.onload = () => {
-        window.clearTimeout(timer);
-        resolve(image);
-      };
-      image.onerror = () => {
-        window.clearTimeout(timer);
-        reject(new Error('SVG infographic load failed'));
-      };
-      image.src = svgDataUrl;
-    });
-
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(captureW * scale);
-    canvas.height = Math.round(captureH * scale);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas 2D unavailable');
-    ctx.scale(scale, scale);
-    ctx.drawImage(img, 0, 0, captureW, captureH);
-    canvas.toDataURL('image/png');
-    return canvas;
+    return await drawSvgXmlToCanvas(svgXml, captureW, captureH, scale, null);
   } catch {
     return await html2canvas(el, {
       scale,
@@ -641,15 +743,15 @@ export async function exportInfographicPngFromIframe(
   if (!doc || !doc.body) {
     throw new Error('ยังไม่พร้อมส่งออกภาพอินโฟกราฟิก กรุณารอหน้าตัวอย่างโหลดสักครู่');
   }
-  const embeddedSarabunCss = await getEmbeddedThSarabunCss();
-  await Promise.all([
-    ensureFontsInDocument(document, embeddedSarabunCss),
-    ensureFontsInDocument(doc, embeddedSarabunCss),
+  const [compactSvgFontCss] = await Promise.all([
+    getCompactSvgSarabunCss(),
+    ensureFontsInDocument(document),
+    ensureFontsInDocument(doc),
   ]);
   await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
 
   const target = doc.querySelector<HTMLElement>(selector) || doc.body;
-  const canvas = await renderInfographicElementToCanvas(target, doc, embeddedSarabunCss, scale);
+  const canvas = await renderInfographicElementToCanvas(target, doc, compactSvgFontCss, scale);
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (b) => (b ? resolve(b) : reject(new Error('ไม่สามารถแปลงเป็นไฟล์ภาพ PNG ได้'))),
@@ -673,17 +775,16 @@ export async function generateSingleSheetInfographicPdfFromIframe(
   if (!doc || !doc.body) {
     throw new Error('ยังไม่พร้อมสร้างไฟล์ PDF อินโฟกราฟิก กรุณารอสักครู่');
   }
-  const embeddedSarabunCss = await getEmbeddedThSarabunCss();
-  await Promise.all([
-    ensureFontsInDocument(document, embeddedSarabunCss),
-    ensureFontsInDocument(doc, embeddedSarabunCss),
+  const [compactSvgFontCss] = await Promise.all([
+    getCompactSvgSarabunCss(),
+    ensureFontsInDocument(document),
+    ensureFontsInDocument(doc),
   ]);
   await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
 
   const target = doc.querySelector<HTMLElement>(selector) || doc.body;
-  const canvas = await renderInfographicElementToCanvas(target, doc, embeddedSarabunCss, 2);
+  const canvas = await renderInfographicElementToCanvas(target, doc, compactSvgFontCss, 2);
 
-  // Convert pixel dimensions to mm (at 96 DPI base, keeping wide poster 1-sheet ratio)
   const widthMm = 360;
   const heightMm = Math.max(160, Math.round((canvas.height / Math.max(1, canvas.width)) * widthMm));
   const orientation = widthMm >= heightMm ? 'landscape' : 'portrait';

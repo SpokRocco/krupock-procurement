@@ -640,9 +640,13 @@ export const SchoolReportCardPage: React.FC<SchoolReportCardPageProps> = ({ onNa
             >
               <option value="1">1</option>
               <option value="2">2</option>
+              <option value="ฤดูร้อน">ฤดูร้อน</option>
             </select>
             <span className="font-bold">ปี:</span>
             <input
+              type="number"
+              min={2500}
+              max={2999}
               value={academicYear}
               onChange={(e) => setAcademicYear(e.target.value)}
               className="w-16 rounded-lg bg-white text-slate-900 px-1.5 py-0.5 text-center font-black"

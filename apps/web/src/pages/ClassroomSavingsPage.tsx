@@ -670,7 +670,9 @@ export const ClassroomSavingsPage: React.FC = () => {
         roomNumber={roomNumber}
         gradeLabel={formatGrade(gradeLevel, roomNumber)}
         defaultDay={activeDay}
+        availableClasses={data?.availableClasses}
         onMonthChange={setMonthKey}
+        onGradeChange={(nextG, nextR) => setSelectedClassKey(`${nextG}__${nextR || '1'}`)}
         onSaved={(msg) => {
           showToast(msg);
           void qc.invalidateQueries({ queryKey: ['school-savings-monthly'] });
