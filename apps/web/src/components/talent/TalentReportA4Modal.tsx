@@ -20,6 +20,8 @@ interface TalentReportA4ModalProps {
   onClose: () => void;
   initialTemplate?: TalentReportTemplateKind;
   analytics: TalentAnalyticsPayload | null;
+  isLoadingScope?: boolean;
+  onTemplateChange?: (tpl: TalentReportTemplateKind) => void;
   researcherName: string;
   onToast?: (msg: string) => void;
 }
@@ -40,6 +42,8 @@ export const TalentReportA4Modal: React.FC<TalentReportA4ModalProps> = ({
   onClose,
   initialTemplate = 'SCHOOL_A4_L',
   analytics,
+  isLoadingScope = false,
+  onTemplateChange,
   researcherName,
   onToast,
 }) => {
@@ -49,7 +53,11 @@ export const TalentReportA4Modal: React.FC<TalentReportA4ModalProps> = ({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   React.useEffect(() => {
-    if (open) setTemplate(initialTemplate);
+    if (open) {
+      setTemplate(initialTemplate);
+      onTemplateChange?.(initialTemplate);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialTemplate]);
 
   const dateLabelTh = useMemo(
@@ -186,7 +194,10 @@ export const TalentReportA4Modal: React.FC<TalentReportA4ModalProps> = ({
             <button
               key={opt.id}
               type="button"
-              onClick={() => setTemplate(opt.id)}
+              onClick={() => {
+                setTemplate(opt.id);
+                onTemplateChange?.(opt.id);
+              }}
               className={`px-3.5 py-1.5 rounded-full font-black text-[11px] transition cursor-pointer ${
                 template === opt.id
                   ? 'bg-indigo-600 text-white shadow-xs'
@@ -196,6 +207,11 @@ export const TalentReportA4Modal: React.FC<TalentReportA4ModalProps> = ({
               {opt.label}
             </button>
           ))}
+          {isLoadingScope && (
+            <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> กำลังซิงค์ข้อมูลขอบเขตรายงาน...
+            </span>
+          )}
         </div>
 
         {/* Exact A4 Live Preview Iframe */}

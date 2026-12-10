@@ -1169,6 +1169,13 @@ export const TalentScreeningInnovationPage: React.FC<{
         onClose={() => setReportModal((p) => ({ ...p, open: false }))}
         initialTemplate={reportModal.template}
         analytics={data}
+        isLoadingScope={analyticsQuery.isFetching}
+        onTemplateChange={(tpl) => {
+          if (tpl === 'INDIVIDUAL_A4_P' && scope !== 'student') setScope('student');
+          else if (tpl === 'GRADE_A4_L' && scope !== 'grade') setScope('grade');
+          else if (tpl === 'LEVEL_GROUP_A4_L' && scope !== 'level_group') setScope('level_group');
+          else if (tpl === 'SCHOOL_A4_L' && scope !== 'school') setScope('school');
+        }}
         researcherName={user?.fullName || 'ครูผู้ดำเนินการวิจัย'}
         onToast={showToast}
       />

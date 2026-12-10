@@ -336,8 +336,8 @@ export function buildObecTalentA4Html(params: {
         passed: stu.prelim_scores[m.key]?.passed || false,
       })),
       {
-        width: 500,
-        height: 285,
+        width: 520,
+        height: 298,
         primaryLabel: stu.full_name,
         compareLabel: 'ค่าเฉลี่ยโรงเรียน',
       }
@@ -533,6 +533,13 @@ export function buildObecTalentA4Html(params: {
       ? `แบบรายงานวิเคราะห์เปรียบเทียบแววความสามารถพิเศษระดับช่วงชั้น — ${analytics.scope_title}`
       : `แบบรายงานภาพรวมการสำรวจแววความสามารถพิเศษระดับสถานศึกษา (8 ด้าน สพฐ.)`;
 
+  const legendScopeLabel =
+    template === 'SCHOOL_A4_L'
+      ? 'ค่าเฉลี่ยทั้งโรงเรียน'
+      : template === 'GRADE_A4_L'
+      ? analytics.scope_title
+      : analytics.scope_title;
+
   const mainSpiderSvg = renderTalentSpiderSvg(
     analytics.spiderWeb.map((a) => ({
       domainKey: a.domainKey,
@@ -543,9 +550,9 @@ export function buildObecTalentA4Html(params: {
       passed: a.avgPct >= 50,
     })),
     {
-      width: 470,
-      height: 265,
-      primaryLabel: analytics.scope_title,
+      width: 490,
+      height: 278,
+      primaryLabel: legendScopeLabel,
       compareLabel: 'เฉลี่ยทั้งโรงเรียน',
     }
   );

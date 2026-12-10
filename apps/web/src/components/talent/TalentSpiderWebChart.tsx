@@ -34,9 +34,11 @@ export function renderTalentSpiderSvg(
 ): string {
   const width = options?.width ?? 520;
   const height = options?.height ?? 340;
+  const topPad = 38;
+  const bottomPad = 70; // 40px for 6-o'clock 2-line label + 14px gap + 16px legend bar
   const cx = width / 2;
-  const cy = height / 2 + 4;
-  const maxR = Math.min(width * 0.27, height * 0.34);
+  const maxR = Math.min(width * 0.24, Math.max(58, (height - topPad - bottomPad) / 2));
+  const cy = topPad + maxR;
   const count = Math.max(3, axes.length);
   const primaryStroke = options?.primaryStroke || '#4f46e5';
   const primaryFill = options?.primaryFill || 'rgba(79,70,229,0.24)';
@@ -111,26 +113,33 @@ export function renderTalentSpiderSvg(
     })
     .join('');
 
-  // Axis labels around outer perimeter with safe anchor alignment
+  // Axis labels around outer perimeter with guaranteed top/bottom clearance from legend
   const labels = axes
     .map((a, i) => {
       const ang = angleFor(i);
       const cos = Math.cos(ang);
       const sin = Math.sin(ang);
-      const labelR = maxR + 24;
+      const isTop = sin < -0.9;
+      const isBottom = sin > 0.9;
+      const labelR = isTop ? maxR + 18 : isBottom ? maxR + 14 : maxR + 22;
       const lx = cx + labelR * cos;
       const ly = cy + labelR * sin;
       const anchor = Math.abs(cos) < 0.2 ? 'middle' : cos > 0 ? 'start' : 'end';
-      const dyMain = sin < -0.5 ? -4 : sin > 0.5 ? 10 : 0;
+      const yLine1 = isTop
+        ? cy - maxR - 22
+        : isBottom
+        ? cy + maxR + 16
+        : ly + (sin < -0.5 ? -5 : sin > 0.5 ? 6 : -2);
+      const yLine2 = yLine1 + 14;
       const safeLabel = a.shortTh
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
       const pctStr = `${Math.round(a.pct)}%${a.passed ? ' ★' : ''}`;
-      return `<text x="${lx.toFixed(1)}" y="${(ly + dyMain).toFixed(
+      return `<text x="${lx.toFixed(1)}" y="${yLine1.toFixed(
         1
       )}" text-anchor="${anchor}" font-size="13" font-weight="700" fill="#0f172a">${safeLabel}</text>
-      <text x="${lx.toFixed(1)}" y="${(ly + dyMain + 14).toFixed(
+      <text x="${lx.toFixed(1)}" y="${yLine2.toFixed(
         1
       )}" text-anchor="${anchor}" font-size="12" font-weight="700" fill="${
         a.passed ? '#059669' : '#475569'
@@ -138,17 +147,30 @@ export function renderTalentSpiderSvg(
     })
     .join('');
 
-  const legendY = height - 10;
+  const rawPrimaryLabel = options?.primaryLabel || 'ผลประเมิน (%)';
+  const primaryLegendText = (
+    rawPrimaryLabel.length > 26 ? `${rawPrimaryLabel.slice(0, 25)}…` : rawPrimaryLabel
+  )
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const compareLegendText = (options?.compareLabel || 'เฉลี่ยโรงเรียน')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  const legendY = height - 8;
   const legendHtml = `
     <g font-size="11.5" font-weight="700">
+      <line x1="12" y1="${legendY - 16}" x2="${width - 12}" y2="${legendY - 16}" stroke="#e2e8f0" stroke-width="0.8" />
       <rect x="16" y="${legendY - 9}" width="12" height="8" rx="2" fill="${primaryFill}" stroke="${primaryStroke}" stroke-width="1.5" />
-      <text x="33" y="${legendY - 1}" fill="#1e293b">${options?.primaryLabel || 'ผลประเมิน (%)'}</text>
-      <line x1="${Math.round(width * 0.44)}" y1="${legendY - 5}" x2="${Math.round(width * 0.44) + 18}" y2="${legendY - 5}" stroke="#d97706" stroke-width="1.8" stroke-dasharray="4,2" />
-      <text x="${Math.round(width * 0.44) + 23}" y="${legendY - 1}" fill="#92400e">เกณฑ์ผ่าน สพฐ. 50%</text>
+      <text x="33" y="${legendY - 1}" fill="#1e293b">${primaryLegendText}</text>
+      <line x1="${Math.round(width * 0.45)}" y1="${legendY - 5}" x2="${Math.round(width * 0.45) + 18}" y2="${legendY - 5}" stroke="#d97706" stroke-width="1.8" stroke-dasharray="4,2" />
+      <text x="${Math.round(width * 0.45) + 23}" y="${legendY - 1}" fill="#92400e">เกณฑ์ผ่าน สพฐ. 50%</text>
       ${
         hasCompare
           ? `<line x1="${Math.round(width * 0.74)}" y1="${legendY - 5}" x2="${Math.round(width * 0.74) + 18}" y2="${legendY - 5}" stroke="#059669" stroke-width="1.8" stroke-dasharray="4,2" />
-             <text x="${Math.round(width * 0.74) + 23}" y="${legendY - 1}" fill="#065f46">${options?.compareLabel || 'เฉลี่ยโรงเรียน'}</text>`
+             <text x="${Math.round(width * 0.74) + 23}" y="${legendY - 1}" fill="#065f46">${compareLegendText}</text>`
           : ''
       }
     </g>
@@ -182,9 +204,11 @@ export const TalentSpiderWebChart: React.FC<TalentSpiderWebChartProps> = ({
   height = 340,
 }) => {
   const width = 540;
+  const topPad = 38;
+  const bottomPad = 46;
   const cx = width / 2;
-  const cy = height / 2 + 2;
-  const maxR = Math.min(width * 0.25, height * 0.33);
+  const maxR = Math.min(width * 0.25, Math.max(64, (height - topPad - bottomPad) / 2));
+  const cy = topPad + maxR;
   const count = Math.max(3, axes.length);
   const angleFor = (i: number) => -Math.PI / 2 + (i * 2 * Math.PI) / count;
   const hasCompare = axes.some((a) => typeof a.comparePct === 'number' && a.comparePct > 0);
@@ -298,16 +322,22 @@ export const TalentSpiderWebChart: React.FC<TalentSpiderWebChartProps> = ({
           const ang = angleFor(i);
           const cos = Math.cos(ang);
           const sin = Math.sin(ang);
-          const labelR = maxR + 24;
+          const isTop = sin < -0.9;
+          const isBottom = sin > 0.9;
+          const labelR = isTop ? maxR + 18 : isBottom ? maxR + 14 : maxR + 24;
           const lx = cx + labelR * cos;
           const ly = cy + labelR * sin;
           const anchor = Math.abs(cos) < 0.2 ? 'middle' : cos > 0 ? 'start' : 'end';
-          const dyMain = sin < -0.5 ? -4 : sin > 0.5 ? 10 : 0;
+          const yLine1 = isTop
+            ? cy - maxR - 22
+            : isBottom
+            ? cy + maxR + 17
+            : ly + (sin < -0.5 ? -5 : sin > 0.5 ? 6 : -2);
           return (
             <g key={`lbl-${a.domainKey}`}>
               <text
                 x={lx}
-                y={ly + dyMain}
+                y={yLine1}
                 textAnchor={anchor}
                 fontSize="11.5"
                 fontWeight="800"
@@ -317,7 +347,7 @@ export const TalentSpiderWebChart: React.FC<TalentSpiderWebChartProps> = ({
               </text>
               <text
                 x={lx}
-                y={ly + dyMain + 14}
+                y={yLine1 + 14}
                 textAnchor={anchor}
                 fontSize="11"
                 fontWeight="800"
