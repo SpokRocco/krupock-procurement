@@ -1,0 +1,922 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  Check,
+  CheckCircle2,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+  UserCheck,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import {
+  getObecTalentQuestions,
+  OBEC_ETHICAL_CAUTION_TH,
+  OBEC_TALENT_DOMAIN_MAP,
+  OBEC_TALENT_DOMAINS,
+  type ObecTalentDomainKey,
+  type ObecTalentFormKind,
+  type ObecTalentLevelBand,
+  type PrelimScoringResult,
+  type SpecificScoringResult,
+} from '@obec/shared';
+import { TalentSpiderWebChart } from './TalentSpiderWebChart';
+
+const API_BASE = import.meta.env.VITE_API_URL || '/api';
+
+interface KioskStudentItem {
+  id: string;
+  student_number: number;
+  student_code: string;
+  full_name: string;
+  grade_level: string;
+  room_number: string;
+  level_group: string;
+  level_band: ObecTalentLevelBand;
+  photo_url: string;
+  has_prelim_done: boolean;
+  passed_domains: ObecTalentDomainKey[];
+  specific_done: ObecTalentDomainKey[];
+}
+
+interface KioskRosterResponse {
+  ok: boolean;
+  school_name: string;
+  affiliation: string;
+  academic_year: string;
+  semester: string;
+  grades: Array<{
+    grade_level: string;
+    level_group: string;
+    level_band: ObecTalentLevelBand;
+    total: number;
+    assessed: number;
+  }>;
+  students: KioskStudentItem[];
+}
+
+interface StudentInteractiveTalentKioskProps {
+  /** Standalone full-screen tablet kiosk mode (/talent-kiosk) vs embedded tab inside Innovation Hub */
+  standalone?: boolean;
+  onCompleted?: () => void;
+  onExitStandalone?: () => void;
+}
+
+const ENCOURAGE_TH = [
+  'เก่งมากเลย! ตอบตามความจริงของหนูได้เลยนะ',
+  'เยี่ยมมาก! ไปต่อข้อถัดไปกันเลย',
+  'ใกล้เสร็จแล้ว ตั้งใจฟังแล้วเลือก ใช่ หรือ ไม่ใช่ นะครับ/คะ',
+  'สุดยอดเลย! ทุกคำตอบช่วยให้คุณครูรู้จักจุดเด่นของหนูมากขึ้น',
+];
+
+function speakThaiText(
+  text: string,
+  rate: number,
+  onStart?: () => void,
+  onEnd?: () => void
+): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'th-TH';
+    utter.rate = rate;
+    utter.pitch = 1.05;
+    const voices = window.speechSynthesis.getVoices();
+    const thaiVoice =
+      voices.find((v) => v.lang.toLowerCase().startsWith('th')) ||
+      voices.find((v) => /thai|kanya|narisa|niwat|premwadee/i.test(v.name));
+    if (thaiVoice) utter.voice = thaiVoice;
+    utter.onstart = () => onStart?.();
+    utter.onend = () => onEnd?.();
+    utter.onerror = () => onEnd?.();
+    window.speechSynthesis.speak(utter);
+  } catch {
+    onEnd?.();
+  }
+}
+
+export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKioskProps> = ({
+  standalone = false,
+  onCompleted,
+  onExitStandalone,
+}) => {
+  const [stage, setStage] = useState<'pick_student' | 'choose_form' | 'quiz' | 'result'>(
+    'pick_student'
+  );
+  const [selectedGrade, setSelectedGrade] = useState<string>('ป.4');
+  const [selectedStudent, setSelectedStudent] = useState<KioskStudentItem | null>(null);
+  const [formKind, setFormKind] = useState<ObecTalentFormKind>('PRELIMINARY');
+  const [specificDomain, setSpecificDomain] = useState<ObecTalentDomainKey | undefined>(undefined);
+
+  // Interactive audio reader state (ON by default so non-fluent readers hear every question automatically!)
+  const [audioEnabled, setAudioEnabled] = useState<boolean>(true);
+  const [speechRate, setSpeechRate] = useState<number>(0.92);
+  const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+
+  // Quiz state
+  const [currentIndex, setCurrentIndex] = useState<number>(0);
+  const [answers, setAnswers] = useState<Record<string, boolean>>({});
+  const [flashChoice, setFlashChoice] = useState<'yes' | 'no' | null>(null);
+  const [startedAtMs, setStartedAtMs] = useState<number>(Date.now());
+  const [savedResult, setSavedResult] = useState<{
+    prelim?: PrelimScoringResult;
+    specific?: SpecificScoringResult;
+    recommendedDomains: ObecTalentDomainKey[];
+  } | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+  const advanceTimerRef = useRef<number | null>(null);
+
+  const rosterQuery = useQuery({
+    queryKey: ['talent-kiosk-roster'],
+    queryFn: async (): Promise<KioskRosterResponse> => {
+      const res = await fetch(`${API_BASE}/talent-screening/kiosk/roster`);
+      if (!res.ok) throw new Error('ไม่สามารถโหลดรายชื่อนักเรียนได้');
+      return res.json();
+    },
+  });
+
+  const grades = rosterQuery.data?.grades || [];
+  const studentsInGrade = useMemo(
+    () => (rosterQuery.data?.students || []).filter((s) => s.grade_level === selectedGrade),
+    [rosterQuery.data?.students, selectedGrade]
+  );
+
+  // Pick a valid initial grade once loaded
+  useEffect(() => {
+    if (grades.length > 0 && !grades.some((g) => g.grade_level === selectedGrade)) {
+      setSelectedGrade(grades[0].grade_level);
+    }
+  }, [grades, selectedGrade]);
+
+  const activeForm = useMemo(() => {
+    if (!selectedStudent) return null;
+    return getObecTalentQuestions(selectedStudent.level_band, formKind, specificDomain);
+  }, [selectedStudent, formKind, specificDomain]);
+
+  const questions = activeForm?.items || [];
+  const currentQuestion = questions[currentIndex] || null;
+  const answeredCount = Object.keys(answers).length;
+  const allAnswered = questions.length > 0 && answeredCount >= questions.length;
+
+  // Stop speech when leaving or unmounting
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current) window.clearTimeout(advanceTimerRef.current);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const readCurrentQuestionAloud = useCallback(() => {
+    if (!currentQuestion) return;
+    const spoken = `ข้อที่ ${currentQuestion.no} ... ${currentQuestion.text} ... ตอบว่า ใช่ หรือ ไม่ใช่ คะ`;
+    speakThaiText(
+      spoken,
+      speechRate,
+      () => setIsSpeaking(true),
+      () => setIsSpeaking(false)
+    );
+  }, [currentQuestion, speechRate]);
+
+  // Automatically read each question aloud whenever question index changes in quiz stage!
+  useEffect(() => {
+    if (stage !== 'quiz' || !audioEnabled || !currentQuestion) return;
+    const t = window.setTimeout(() => {
+      readCurrentQuestionAloud();
+    }, 180);
+    return () => {
+      window.clearTimeout(t);
+    };
+  }, [stage, currentIndex, audioEnabled, currentQuestion, readCurrentQuestionAloud]);
+
+  const submitMutation = useMutation({
+    mutationFn: async (finalAnswers: Record<string, boolean>) => {
+      if (!selectedStudent) throw new Error('ยังไม่ได้เลือกนักเรียน');
+      const durationSeconds = Math.max(5, Math.round((Date.now() - startedAtMs) / 1000));
+      const res = await fetch(`${API_BASE}/talent-screening/kiosk/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          student_id: selectedStudent.id,
+          form_kind: formKind,
+          specific_domain: formKind === 'SPECIFIC' ? specificDomain : undefined,
+          respondent_name: selectedStudent.full_name,
+          used_audio_reader: audioEnabled,
+          answers: finalAnswers,
+          duration_seconds: durationSeconds,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'บันทึกคำตอบไม่สำเร็จ');
+      }
+      return data as {
+        ok: boolean;
+        session: {
+          prelim_result?: PrelimScoringResult;
+          specific_result?: SpecificScoringResult;
+        };
+      };
+    },
+    onSuccess: (data) => {
+      const prelim = data.session.prelim_result;
+      const specific = data.session.specific_result;
+      setSavedResult({
+        prelim,
+        specific,
+        recommendedDomains: prelim?.passedDomains || [],
+      });
+      setStage('result');
+      void rosterQuery.refetch();
+      onCompleted?.();
+      if (audioEnabled && selectedStudent) {
+        speakThaiText(
+          `เก่งมากเลยค่ะ ${selectedStudent.full_name} บันทึกผลแบบสำรวจแววความสามารถพิเศษเรียบร้อยแล้วค่ะ`,
+          speechRate
+        );
+      }
+    },
+    onError: (err: unknown) => {
+      setErrorMsg(err instanceof Error ? err.message : 'บันทึกคำตอบไม่สำเร็จ');
+    },
+  });
+
+  const handleStartForm = (kind: ObecTalentFormKind, domain?: ObecTalentDomainKey) => {
+    setFormKind(kind);
+    setSpecificDomain(domain);
+    setAnswers({});
+    setCurrentIndex(0);
+    setErrorMsg('');
+    setStartedAtMs(Date.now());
+    setSavedResult(null);
+    setStage('quiz');
+  };
+
+  const handleAnswer = (val: boolean) => {
+    if (!currentQuestion || submitMutation.isPending) return;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+    setFlashChoice(val ? 'yes' : 'no');
+    const nextAnswers = { ...answers, [String(currentQuestion.no)]: val };
+    setAnswers(nextAnswers);
+
+    if (advanceTimerRef.current) window.clearTimeout(advanceTimerRef.current);
+    advanceTimerRef.current = window.setTimeout(() => {
+      setFlashChoice(null);
+      if (currentIndex + 1 < questions.length) {
+        setCurrentIndex(currentIndex + 1);
+      } else {
+        // Reached the final question -> automatically submit!
+        submitMutation.mutate(nextAnswers);
+      }
+    }, 180);
+  };
+
+  // Keyboard shortcuts during quiz (Y = Yes, N = No, Space = Replay Audio)
+  useEffect(() => {
+    if (stage !== 'quiz') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'y' || e.key === 'Y') handleAnswer(true);
+      else if (e.key === 'n' || e.key === 'N') handleAnswer(false);
+      else if (e.code === 'Space') {
+        e.preventDefault();
+        readCurrentQuestionAloud();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const resetForNextStudent = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSelectedStudent(null);
+    setAnswers({});
+    setCurrentIndex(0);
+    setSavedResult(null);
+    setStage('pick_student');
+  };
+
+  const wrapperCls = standalone
+    ? 'min-h-screen bg-gradient-to-br from-sky-50 via-indigo-50 to-amber-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 p-3 sm:p-6'
+    : '';
+
+  return (
+    <div className={wrapperCls}>
+      <div className={standalone ? 'max-w-5xl mx-auto space-y-4' : 'space-y-4'}>
+        {/* Top Interactive Banner */}
+        <div className="rounded-[26px] bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 text-white p-4 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-black text-amber-200">
+              <Sparkles className="w-3.5 h-3.5" />
+              โหมดนักเรียนประเมินตนเองแบบ Interactive · อ่านข้อคำถามเสียงภาษาไทยอัตโนมัติ
+            </div>
+            <h2 className="text-lg sm:text-xl font-black">
+              แบบสำรวจแววความสามารถพิเศษ สพฐ. 8 ด้าน — {rosterQuery.data?.school_name || 'โรงเรียนบ้านหาดเค็ด'}
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !audioEnabled;
+                setAudioEnabled(next);
+                if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                  window.speechSynthesis.cancel();
+                  setIsSpeaking(false);
+                }
+              }}
+              className={`px-3.5 py-2 rounded-full font-black text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition ${
+                audioEnabled
+                  ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                  : 'bg-white/20 text-white hover:bg-white/30'
+              }`}
+            >
+              {audioEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              <span>{audioEnabled ? 'อ่านคำถามอัตโนมัติ: เปิด' : 'ปิดเสียงอ่าน'}</span>
+            </button>
+
+            <select
+              aria-label="ความเร็วเสียงอ่าน"
+              value={String(speechRate)}
+              onChange={(e) => setSpeechRate(Number(e.target.value))}
+              className="rounded-full bg-white/95 text-slate-900 px-3 py-2 font-black text-xs cursor-pointer"
+            >
+              <option value="0.78">เสียงช้ามาก (อนุบาล/ป.ต้น)</option>
+              <option value="0.92">เสียงช้าพอดี (แนะนำ)</option>
+              <option value="1.05">เสียงปกติ</option>
+            </select>
+
+            {standalone && onExitStandalone && (
+              <button
+                type="button"
+                onClick={onExitStandalone}
+                className="px-3.5 py-2 rounded-full bg-white/20 hover:bg-white/30 text-white font-bold text-xs cursor-pointer"
+              >
+                กลับหน้าระบบหลัก
+              </button>
+            )}
+          </div>
+        </div>
+
+        {errorMsg && (
+          <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-4 py-3 text-rose-700 dark:text-rose-200 font-bold text-xs">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* STAGE 1: PICK GRADE & STUDENT FROM SCHOOL DATABASE                */}
+        {/* ================================================================= */}
+        {stage === 'pick_student' && (
+          <div className="rounded-[26px] border border-indigo-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm space-y-5">
+            <div className="space-y-2">
+              <div className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <span className="w-7 h-7 rounded-full bg-indigo-600 text-white text-xs font-black flex items-center justify-center">
+                  1
+                </span>
+                หนูอยู่ชั้นไหนเอ่ย? กดเลือกชั้นเรียนของตนเองได้เลย
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {grades.map((g) => {
+                  const active = g.grade_level === selectedGrade;
+                  return (
+                    <button
+                      key={g.grade_level}
+                      type="button"
+                      onClick={() => setSelectedGrade(g.grade_level)}
+                      className={`px-4 py-2.5 rounded-2xl border-2 font-black text-sm transition cursor-pointer flex items-center gap-2 ${
+                        active
+                          ? 'border-indigo-600 bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md scale-[1.03]'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 hover:border-indigo-300'
+                      }`}
+                    >
+                      <span>ชั้น {g.grade_level}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] ${
+                          active ? 'bg-white/25 text-white' : 'bg-white dark:bg-slate-800 text-slate-500'
+                        }`}
+                      >
+                        {g.assessed}/{g.total}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <span className="w-7 h-7 rounded-full bg-orange-500 text-white text-xs font-black flex items-center justify-center">
+                  2
+                </span>
+                แตะเลือกรูปและชื่อของหนูในชั้น {selectedGrade} (ดึงจากฐานข้อมูลโรงเรียน)
+              </div>
+
+              {rosterQuery.isLoading ? (
+                <div className="py-10 text-center text-slate-500 font-bold flex items-center justify-center gap-2">
+                  <Loader2 className="w-5 h-5 animate-spin text-indigo-600" />
+                  กำลังโหลดรายชื่อนักเรียน...
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {studentsInGrade.map((stu) => (
+                    <button
+                      key={stu.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedStudent(stu);
+                        setStage('choose_form');
+                        if (audioEnabled) {
+                          speakThaiText(
+                            `สวัสดีค่ะ ${stu.full_name} กดปุ่มสีเขียวเพื่อเริ่มทำแบบสำรวจแววความสามารถพิเศษได้เลยค่ะ`,
+                            speechRate
+                          );
+                        }
+                      }}
+                      className="group rounded-2xl border-2 border-slate-200 dark:border-slate-700 hover:border-indigo-500 bg-gradient-to-br from-white to-indigo-50/40 dark:from-slate-900 dark:to-slate-950 p-3.5 text-left transition hover:shadow-md cursor-pointer flex items-center gap-3"
+                    >
+                      {stu.photo_url ? (
+                        <img
+                          src={stu.photo_url}
+                          alt={stu.full_name}
+                          className="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white font-black text-lg flex items-center justify-center shrink-0 shadow-xs">
+                          {stu.student_number}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 text-[10.5px] font-black">
+                            เลขที่ {stu.student_number}
+                          </span>
+                          {stu.has_prelim_done && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black inline-flex items-center gap-0.5">
+                              <CheckCircle2 className="w-3 h-3" /> ประเมินแล้ว
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-black text-sm text-slate-900 dark:text-white truncate group-hover:text-indigo-700">
+                          {stu.full_name}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          ชั้น {stu.grade_level} ·{' '}
+                          {stu.level_band === 'SECONDARY'
+                            ? 'แบบชุดมัธยมศึกษา (58 ข้อ)'
+                            : 'แบบชุดประถมศึกษา (56 ข้อ)'}
+                        </div>
+                      </div>
+                      <ArrowRight className="w-5 h-5 text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* STAGE 2: CHOOSE PRELIMINARY OR SPECIFIC-DOMAIN FORM               */}
+        {/* ================================================================= */}
+        {stage === 'choose_form' && selectedStudent && (
+          <div className="rounded-[26px] border border-indigo-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-3">
+                {selectedStudent.photo_url ? (
+                  <img
+                    src={selectedStudent.photo_url}
+                    alt={selectedStudent.full_name}
+                    className="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-300"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white font-black text-xl flex items-center justify-center">
+                    {selectedStudent.student_number}
+                  </div>
+                )}
+                <div>
+                  <div className="text-xs font-black text-indigo-600">
+                    สวัสดีจ้า! กำลังเลือกแบบสำรวจสำหรับ
+                  </div>
+                  <h3 className="text-lg font-black text-slate-900 dark:text-white">
+                    {selectedStudent.full_name} (ชั้น {selectedStudent.grade_level} เลขที่{' '}
+                    {selectedStudent.student_number})
+                  </h3>
+                  <div className="text-xs text-slate-500">
+                    ระบบเลือกชุดคำถามมาตรฐาน สพฐ.:{' '}
+                    <b>
+                      {selectedStudent.level_band === 'SECONDARY'
+                        ? 'ระดับมัธยมศึกษา'
+                        : 'ระดับประถมศึกษา'}
+                    </b>{' '}
+                    ให้อัตโนมัติ
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStage('pick_student')}
+                className="px-4 py-2 rounded-full bg-slate-100 dark:bg-slate-800 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> เปลี่ยนชื่อนักเรียน
+              </button>
+            </div>
+
+            {/* Primary CTA: Preliminary Screening (56 or 58 items) */}
+            <button
+              type="button"
+              onClick={() => handleStartForm('PRELIMINARY')}
+              className="w-full rounded-[24px] bg-gradient-to-r from-emerald-500 via-teal-500 to-sky-600 hover:brightness-105 text-white p-5 sm:p-6 text-left shadow-lg transition cursor-pointer flex flex-wrap items-center justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/20 text-[11px] font-black">
+                  ⭐ ขั้นตอนที่ 1 (แนะนำสำหรับทุกคน)
+                </div>
+                <div className="text-xl sm:text-2xl font-black">
+                  เริ่มทำแบบสำรวจแววความสามารถพิเศษขั้นต้น (
+                  {selectedStudent.level_band === 'SECONDARY' ? '58 ข้อ' : '56 ข้อ'})
+                </div>
+                <p className="text-xs sm:text-sm text-white/90">
+                  ครอบคลุมความสามารถพิเศษทั้ง 8 ด้าน · ระบบอ่านข้อคำถามภาษาไทยให้ฟังทีละข้ออัตโนมัติ แค่กดปุ่ม{' '}
+                  <b>"ใช่"</b> หรือ <b>"ไม่ใช่"</b>
+                </p>
+              </div>
+              <div className="px-6 py-3 rounded-full bg-white text-emerald-700 font-black text-base inline-flex items-center gap-2 shadow-md">
+                <span>เริ่มเลย!</span>
+                <ArrowRight className="w-5 h-5" />
+              </div>
+            </button>
+
+            {/* Stage 2 Specific-Domain Deep Dive (8 Official OBEC Specific Forms) */}
+            <div className="space-y-2.5">
+              <div className="font-black text-sm text-slate-800 dark:text-slate-100">
+                หรือเลือกทำแบบสำรวจเจาะลึกเฉพาะด้าน (ขั้นตอนที่ 2 — ครบทั้ง 8 ด้านตามคู่มือ สพฐ.)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {OBEC_TALENT_DOMAINS.map((dom) => {
+                  const isSuggested = selectedStudent.passed_domains.includes(dom.key);
+                  const isDone = selectedStudent.specific_done.includes(dom.key);
+                  const formMeta = getObecTalentQuestions(
+                    selectedStudent.level_band,
+                    'SPECIFIC',
+                    dom.key
+                  );
+                  return (
+                    <button
+                      key={dom.key}
+                      type="button"
+                      onClick={() => handleStartForm('SPECIFIC', dom.key)}
+                      className={`rounded-2xl border-2 p-3.5 text-left transition cursor-pointer space-y-1.5 ${
+                        isSuggested
+                          ? 'border-amber-400 bg-amber-50/70 dark:bg-amber-950/30 shadow-xs hover:shadow-md'
+                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 hover:border-indigo-400'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-2xl">{dom.emoji}</span>
+                        <div className="flex items-center gap-1">
+                          {isSuggested && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
+                              แนะนำต่อ!
+                            </span>
+                          )}
+                          {isDone && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                              ✓ แล้ว
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="font-black text-xs text-slate-900 dark:text-white">
+                        {dom.shortTh}
+                      </div>
+                      <div className="text-[11px] font-bold text-slate-500">
+                        {formMeta.items.length} ข้อ (ใช่ / ไม่ใช่)
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* STAGE 3: INTERACTIVE VOICE-READER YES / NO QUESTION CARD          */}
+        {/* ================================================================= */}
+        {stage === 'quiz' && selectedStudent && activeForm && currentQuestion && (
+          <div className="rounded-[28px] border-2 border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 p-5 sm:p-7 shadow-xl space-y-6">
+            {/* Top Progress Strip */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 font-black">
+                    {selectedStudent.full_name} (ชั้น {selectedStudent.grade_level})
+                  </span>
+                  <span className="font-bold text-slate-500 hidden sm:inline">
+                    {activeForm.titleTh}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-black text-indigo-700 dark:text-indigo-300 text-sm tabular-nums">
+                    ข้อที่ {currentQuestion.no} / {questions.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStage('choose_form')}
+                    className="px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold cursor-pointer"
+                  >
+                    ออก
+                  </button>
+                </div>
+              </div>
+
+              <div className="w-full h-3.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-500 transition-all duration-300"
+                  style={{ width: `${Math.round(((currentIndex + 1) / questions.length) * 100)}%` }}
+                />
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-slate-500 font-bold">
+                <span>
+                  {ENCOURAGE_TH[Math.floor(currentIndex / 12) % ENCOURAGE_TH.length]}
+                </span>
+                <span>ตอบแล้ว {answeredCount} ข้อ</span>
+              </div>
+            </div>
+
+            {/* Big Readable Question Display + Replay Audio Button */}
+            <div className="rounded-[26px] bg-gradient-to-br from-indigo-50 via-white to-sky-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950/40 border-2 border-indigo-100 dark:border-indigo-900 p-6 sm:p-8 text-center space-y-5">
+              <div className="flex items-center justify-center gap-3">
+                <span className="px-4 py-1.5 rounded-full bg-indigo-600 text-white font-black text-sm shadow-xs">
+                  ข้อที่ {currentQuestion.no}
+                </span>
+                <button
+                  type="button"
+                  onClick={readCurrentQuestionAloud}
+                  className={`px-4 py-1.5 rounded-full font-black text-xs inline-flex items-center gap-1.5 cursor-pointer transition shadow-sm ${
+                    isSpeaking
+                      ? 'bg-amber-400 text-slate-950 animate-pulse'
+                      : 'bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-50'
+                  }`}
+                >
+                  <Volume2 className="w-4 h-4" />
+                  <span>{isSpeaking ? 'กำลังอ่านให้ฟัง...' : 'ฟังคำถามอีกครั้ง (Space)'}</span>
+                </button>
+              </div>
+
+              <p className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white leading-relaxed max-w-3xl mx-auto">
+                “{currentQuestion.text}”
+              </p>
+
+              <p className="text-xs text-slate-500 font-bold">
+                ถ้าหนูแสดงพฤติกรรมนี้บ่อยครั้ง หรือเคยแสดงให้เห็นอย่างน้อย 1 ครั้ง ให้กด{' '}
+                <span className="text-emerald-600 font-black">“ใช่”</span> · ถ้าไม่เคยหรือไม่ตรงกับหนู ให้กด{' '}
+                <span className="text-rose-600 font-black">“ไม่ใช่”</span>
+              </p>
+            </div>
+
+            {/* HUGE Touch-Friendly YES / NO Interactive Buttons */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <button
+                type="button"
+                disabled={submitMutation.isPending}
+                onClick={() => handleAnswer(true)}
+                className={`rounded-[24px] p-6 sm:p-7 border-4 text-white font-black transition cursor-pointer flex items-center justify-center gap-4 shadow-lg active:scale-[0.98] ${
+                  flashChoice === 'yes' || answers[String(currentQuestion.no)] === true
+                    ? 'border-emerald-300 bg-gradient-to-r from-emerald-500 to-teal-600 scale-[1.02] ring-4 ring-emerald-400/40'
+                    : 'border-emerald-400/60 bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-105'
+                }`}
+              >
+                <span className="w-14 h-14 rounded-full bg-white/25 flex items-center justify-center shrink-0">
+                  <Check className="w-9 h-9 stroke-[3.2]" />
+                </span>
+                <div className="text-left">
+                  <div className="text-2xl sm:text-3xl leading-none">ใช่</div>
+                  <div className="text-xs sm:text-sm font-bold text-emerald-50 mt-1">
+                    หนูเป็นแบบนี้ / ชอบทำแบบนี้
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={submitMutation.isPending}
+                onClick={() => handleAnswer(false)}
+                className={`rounded-[24px] p-6 sm:p-7 border-4 text-white font-black transition cursor-pointer flex items-center justify-center gap-4 shadow-lg active:scale-[0.98] ${
+                  flashChoice === 'no' || answers[String(currentQuestion.no)] === false
+                    ? 'border-rose-300 bg-gradient-to-r from-rose-500 to-pink-600 scale-[1.02] ring-4 ring-rose-400/40'
+                    : 'border-rose-400/60 bg-gradient-to-r from-rose-500 to-orange-500 hover:brightness-105'
+                }`}
+              >
+                <span className="w-14 h-14 rounded-full bg-white/25 flex items-center justify-center shrink-0">
+                  <X className="w-9 h-9 stroke-[3.2]" />
+                </span>
+                <div className="text-left">
+                  <div className="text-2xl sm:text-3xl leading-none">ไม่ใช่</div>
+                  <div className="text-xs sm:text-sm font-bold text-rose-50 mt-1">
+                    หนูยังไม่ค่อยทำ / ไม่ตรงกับหนู
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {/* Bottom Navigation Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={currentIndex === 0}
+                onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+                className="px-4 py-2 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              >
+                <ArrowLeft className="w-4 h-4" /> ย้อนกลับข้อก่อนหน้า
+              </button>
+
+              {submitMutation.isPending ? (
+                <div className="inline-flex items-center gap-2 text-indigo-600 font-black text-sm">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  กำลังวิเคราะห์คะแนนทั้ง 8 ด้านและบันทึกลงฐานข้อมูล...
+                </div>
+              ) : allAnswered ? (
+                <button
+                  type="button"
+                  onClick={() => submitMutation.mutate(answers)}
+                  className="px-6 py-2.5 rounded-full bg-gradient-to-r from-indigo-600 to-emerald-600 text-white font-black text-sm inline-flex items-center gap-2 shadow-md cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" /> ส่งคำตอบ &amp; ดูแผนผัง Spider Web!
+                </button>
+              ) : (
+                <span className="text-[11px] font-bold text-slate-400">
+                  กดปุ่ม ใช่ หรือ ไม่ใช่ ระบบจะเลื่อนข้อถัดไปและอ่านให้อัตโนมัติ
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* STAGE 4: CELEBRATION & INSTANT 8-AXIS SPIDER WEB RESULT           */}
+        {/* ================================================================= */}
+        {stage === 'result' && selectedStudent && savedResult && (
+          <div className="rounded-[28px] border-2 border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 p-5 sm:p-7 shadow-xl space-y-5">
+            <div className="text-center space-y-2">
+              <div className="w-16 h-16 mx-auto rounded-full bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-lg">
+                <Award className="w-9 h-9" />
+              </div>
+              <h3 className="text-2xl font-black text-slate-900 dark:text-white">
+                เก่งมากเลย! บันทึกผลของ {selectedStudent.full_name} เรียบร้อยแล้ว
+              </h3>
+              <p className="text-xs text-slate-500 max-w-2xl mx-auto">
+                ระบบได้บันทึกคำตอบลงถังข้อมูลความสามารถพิเศษทั้ง 8 ด้านในฐานข้อมูลโรงเรียนบ้านหาดเค็ดเรียบร้อยแล้ว
+              </p>
+            </div>
+
+            {savedResult.prelim && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                <div className="lg:col-span-6 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4">
+                  <div className="font-black text-center text-sm text-indigo-800 dark:text-indigo-200 mb-2">
+                    แผนผังใยแมงมุม (Spider Web) แววความสามารถพิเศษ 8 ด้าน
+                  </div>
+                  <TalentSpiderWebChart
+                    primaryLabel={selectedStudent.full_name}
+                    axes={savedResult.prelim.domains.map((d) => ({
+                      domainKey: d.domainKey,
+                      shortTh: d.shortTh,
+                      colorHex: d.colorHex,
+                      pct: d.pct,
+                      passed: d.passed,
+                    }))}
+                  />
+                </div>
+
+                <div className="lg:col-span-6 space-y-3">
+                  <div className="font-black text-sm text-slate-900 dark:text-white">
+                    สรุปแววความสามารถที่โดดเด่น (ผ่านเกณฑ์ สพฐ. ≥ 50%)
+                  </div>
+                  {savedResult.recommendedDomains.length === 0 ? (
+                    <div className="rounded-2xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 p-4 text-xs font-bold text-sky-900 dark:text-sky-200">
+                      หนูมีพัฒนาการสมวัยที่สมดุลทุกด้าน คุณครูจะช่วยจัดกิจกรรมที่หลากหลายเพื่อค้นหาสิ่งที่หนูรักและถนัดต่อไปนะครับ/คะ
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {savedResult.recommendedDomains.map((dk) => {
+                        const meta = OBEC_TALENT_DOMAIN_MAP[dk];
+                        const scoreObj = savedResult.prelim!.domains.find((x) => x.domainKey === dk);
+                        return (
+                          <div
+                            key={dk}
+                            className="rounded-2xl border-2 border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20 p-3 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div>
+                              <div className="font-black text-sm text-slate-900 dark:text-white">
+                                {meta.emoji} {meta.nameTh} ({scoreObj?.score}/{scoreObj?.maxScore}{' '}
+                                คะแนน · {scoreObj?.pct}%)
+                              </div>
+                              <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                                {meta.guide.summaryTh}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleStartForm('SPECIFIC', dk)}
+                              className="px-3.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                            >
+                              <span>ทำชุดเจาะลึกด้านนี้ต่อ</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {savedResult.specific && (
+              <div className="rounded-2xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-lg font-black text-indigo-900 dark:text-indigo-200">
+                    {OBEC_TALENT_DOMAIN_MAP[savedResult.specific.domainKey].emoji} ผลแบบสำรวจเฉพาะ
+                    {OBEC_TALENT_DOMAIN_MAP[savedResult.specific.domainKey].nameTh}
+                  </div>
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-black ${
+                      savedResult.specific.verdict === 'CONFIRMED_TALENT'
+                        ? 'bg-emerald-600 text-white'
+                        : savedResult.specific.verdict === 'EMERGING_INTEREST'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {savedResult.specific.verdictLabelTh}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="rounded-xl bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
+                    <div className="text-slate-500 font-bold">คะแนนรวมทั้งฉบับ</div>
+                    <div className="text-lg font-black text-indigo-700">
+                      {savedResult.specific.totalScore}/{savedResult.specific.totalMax} (
+                      {savedResult.specific.totalPct}%)
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
+                    <div className="text-slate-500 font-bold">องค์ประกอบความชอบ/สนใจ</div>
+                    <div className="text-lg font-black text-rose-600">
+                      {savedResult.specific.interestScore}/{savedResult.specific.interestMax} (
+                      {savedResult.specific.interestPct}%)
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white dark:bg-slate-900 p-3 border border-slate-200 dark:border-slate-800">
+                    <div className="text-slate-500 font-bold">องค์ประกอบความสามารถเฉพาะด้าน</div>
+                    <div className="text-lg font-black text-emerald-600">
+                      {savedResult.specific.abilityScore}/{savedResult.specific.abilityMax} (
+                      {savedResult.specific.abilityPct}%)
+                    </div>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-700 dark:text-slate-300 font-semibold">
+                  {savedResult.specific.verdictDetailTh}
+                </p>
+              </div>
+            )}
+
+            <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 px-3.5 py-2.5 text-[11px] text-amber-900 dark:text-amber-200">
+              <b>หมายเหตุจริยธรรมการวัดผล สพฐ.:</b> {OBEC_ETHICAL_CAUTION_TH}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setStage('choose_form')}
+                className="px-5 py-2.5 rounded-full border-2 border-indigo-300 bg-indigo-50 text-indigo-800 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" /> เลือกทำแบบสำรวจเฉพาะด้านอื่นของคนนี้
+              </button>
+              <button
+                type="button"
+                onClick={resetForNextStudent}
+                className="px-6 py-2.5 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+              >
+                <UserCheck className="w-4 h-4" /> ให้เพื่อนคนต่อไปเข้าประเมิน
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

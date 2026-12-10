@@ -17,6 +17,7 @@ import { ensureHealthMilkDefaults } from './healthMilkDefaults.js';
 import { ensureSavingsDefaults } from './savingsDefaults.js';
 import { ensureAssetRegistryDefaults } from './assetRegistryDefaults.js';
 import { ensureIotFarmDefaults } from './iotFarmDefaults.js';
+import { ensureTalentScreeningDefaults } from './talentScreeningDefaults.js';
 import { ensureMasterDirectoryDefaults } from './masterDirectoryDefaults.js';
 import { ensureHomeVisitGisDefaults } from './homeVisitGisDefaults.js';
 import {
@@ -850,6 +851,7 @@ function runAllDefaults(target: PlatformDatabase): boolean {
   ensureSavingsDefaults(target);
   ensureAssetRegistryDefaults(target);
   ensureIotFarmDefaults(target);
+  ensureTalentScreeningDefaults(target);
   ensureHomeVisitGisDefaults(target);
   const dedup = deduplicatePp5DocumentsInPlace(target);
   ensureTimetableTermSnapshotsSync(target);

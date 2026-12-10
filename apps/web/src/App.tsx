@@ -20,6 +20,8 @@ import { PublicSharedPp5Page } from './pages/PublicSharedPp5Page';
 import { PublicSharedSavingsInfographicPage } from './pages/PublicSharedSavingsInfographicPage';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
 import { InnovationIotFarmPage } from './pages/InnovationIotFarmPage';
+import { TalentScreeningInnovationPage } from './pages/TalentScreeningInnovationPage';
+import { StudentInteractiveTalentKiosk } from './components/talent/StudentInteractiveTalentKiosk';
 import { PublicIotMobileAppPage } from './pages/PublicIotMobileAppPage';
 import { PublicAssetQrPage } from './pages/PublicAssetQrPage';
 import { LycheeStudioPage } from './pages/LycheeStudioPage';
@@ -75,6 +77,18 @@ function MainRouter() {
   if (routePathOnly.startsWith('/iot-remote/')) {
     const shareCode = routePathOnly.replace('/iot-remote/', '').replace(/\/$/, '');
     return <PublicIotMobileAppPage shareCode={shareCode} />;
+  }
+
+  // Public Interactive Student Self-Assessment Kiosk for OBEC Special Talent Screening (/talent-kiosk)
+  if (routePathOnly === '/talent-kiosk' || routePathOnly.startsWith('/talent-kiosk/')) {
+    return (
+      <StudentInteractiveTalentKiosk
+        standalone
+        onExitStandalone={() => {
+          navigate(user ? '/innovation/talent-screening' : '/');
+        }}
+      />
+    );
   }
 
   // Public Asset QR Code Sticker Info Pop-up Page (/asset-qr/:code)
@@ -194,6 +208,9 @@ function MainRouter() {
     }
     if (basePath === '/showcase') {
       return <InnovationShowcasePage showcaseMode />;
+    }
+    if (basePath.startsWith('/innovation/talent-screening')) {
+      return <TalentScreeningInnovationPage onNavigate={navigate} />;
     }
     if (basePath.startsWith('/innovation/iot-farm')) {
       return <InnovationIotFarmPage />;

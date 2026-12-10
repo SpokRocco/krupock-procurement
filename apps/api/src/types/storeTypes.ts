@@ -8,7 +8,12 @@ import type {
   LycheeVoiceProvider,
   MenuScope,
   MenuType,
+  ObecTalentDomainKey,
+  ObecTalentFormKind,
+  ObecTalentLevelBand,
+  ObecTalentRespondentMode,
   PillarGroup,
+  PrelimScoringResult,
   Pp5AttendanceSessionInput,
   Pp5IndicatorInput,
   Pp5StudentRowInput,
@@ -18,6 +23,7 @@ import type {
   SiteHeaderConfig,
   SiteSeoConfig,
   SiteThemeConfig,
+  SpecificScoringResult,
 } from '@obec/shared';
 
 export type AuditActionType =
@@ -907,6 +913,7 @@ export interface PlatformDatabase {
   iotFarmProjects?: IotFarmProjectEntity[];
   iotTelemetryPoints?: IotTelemetryPointEntity[];
   iotWateringLogs?: IotWateringLogEntity[];
+  talentScreeningSessions?: TalentScreeningSessionEntity[];
   schoolGisCenter?: SchoolGisCenterConfig;
   studentHomeVisitGis?: StudentHomeVisitGisEntity[];
   generalTasks: GeneralTaskEntity[];
@@ -1137,5 +1144,31 @@ export interface StudentHomeVisitGisEntity {
   support_needs?: string;
   family_note?: string;
   summary_note?: string;
+  updated_at: string;
+}
+
+export interface TalentScreeningSessionEntity {
+  id: string;
+  student_id: string;
+  student_code: string;
+  student_full_name: string;
+  grade_level: string;
+  room_number: string;
+  student_number: number;
+  level_group: 'EARLY_CHILDHOOD' | 'LOWER_PRIMARY' | 'UPPER_PRIMARY' | 'LOWER_SECONDARY';
+  level_band: ObecTalentLevelBand;
+  academic_year: string;
+  semester: string;
+  form_kind: ObecTalentFormKind;
+  specific_domain?: ObecTalentDomainKey;
+  respondent_mode: ObecTalentRespondentMode;
+  respondent_name: string;
+  used_audio_reader: boolean;
+  answers: Record<string, boolean>;
+  prelim_result?: PrelimScoringResult;
+  specific_result?: SpecificScoringResult;
+  duration_seconds?: number;
+  note?: string;
+  created_at: string;
   updated_at: string;
 }
