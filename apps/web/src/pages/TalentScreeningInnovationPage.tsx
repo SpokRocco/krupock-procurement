@@ -10,6 +10,7 @@ import {
   Copy,
   ExternalLink,
   GraduationCap,
+  Home,
   Layers,
   Lightbulb,
   Loader2,
@@ -110,6 +111,26 @@ export const TalentScreeningInnovationPage: React.FC<{
   };
 
   const kioskUrl = `${window.location.origin}/talent-kiosk`;
+
+  const handleReturnToMainWindow = () => {
+    if (window.opener && !window.opener.closed) {
+      try {
+        window.opener.focus();
+        window.close();
+      } catch {
+        // fallback below
+      }
+      window.setTimeout(() => {
+        if (!window.closed) {
+          if (onNavigate) onNavigate('/dashboard');
+          else window.location.href = '/dashboard';
+        }
+      }, 180);
+      return;
+    }
+    if (onNavigate) onNavigate('/dashboard');
+    else window.location.href = '/dashboard';
+  };
 
   useEffect(() => {
     if (!qrModalOpen) return;
@@ -221,6 +242,13 @@ export const TalentScreeningInnovationPage: React.FC<{
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={handleReturnToMainWindow}
+              className="px-4 py-2.5 rounded-full bg-white/20 hover:bg-white/30 border border-white/35 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition"
+            >
+              <Home className="w-4 h-4" /> กลับไปยังหน้าต่างหลัก
+            </button>
+            <button
+              type="button"
               onClick={() => setQrModalOpen(true)}
               className="px-4 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
             >
@@ -228,12 +256,11 @@ export const TalentScreeningInnovationPage: React.FC<{
             </button>
             <button
               type="button"
-              onClick={() =>
-                onNavigate ? onNavigate('/talent-kiosk') : window.open(kioskUrl, '_blank')
-              }
+              onClick={() => window.open(kioskUrl, '_blank')}
               className="px-4 py-2.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
             >
-              <Mic className="w-4 h-4" /> เปิดจอเด็กตอบเอง (เต็มจอ)
+              <Mic className="w-4 h-4" /> เปิดจอเด็กตอบเอง (แท็บใหม่)
+              <ExternalLink className="w-3.5 h-3.5 opacity-80" />
             </button>
             <button
               type="button"
@@ -1151,12 +1178,11 @@ export const TalentScreeningInnovationPage: React.FC<{
                 type="button"
                 onClick={() => {
                   setQrModalOpen(false);
-                  if (onNavigate) onNavigate('/talent-kiosk');
-                  else window.open(kioskUrl, '_blank');
+                  window.open(kioskUrl, '_blank');
                 }}
                 className="px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <ExternalLink className="w-3.5 h-3.5" /> เปิดหน้าจอเด็กทันที
+                <ExternalLink className="w-3.5 h-3.5" /> เปิดหน้าจอเด็ก (แท็บใหม่)
               </button>
             </div>
           </div>

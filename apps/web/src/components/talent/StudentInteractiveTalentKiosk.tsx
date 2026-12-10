@@ -6,6 +6,7 @@ import {
   Award,
   Check,
   CheckCircle2,
+  Home,
   Loader2,
   RotateCcw,
   Sparkles,
@@ -362,9 +363,10 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
               <button
                 type="button"
                 onClick={onExitStandalone}
-                className="px-3.5 py-2 rounded-full bg-white/20 hover:bg-white/30 text-white font-bold text-xs cursor-pointer"
+                className="px-4 py-2 rounded-full bg-white hover:bg-amber-50 text-indigo-800 font-black text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition"
               >
-                กลับหน้าระบบหลัก
+                <Home className="w-3.5 h-3.5" />
+                <span>กลับไปยังหน้าต่างหลัก</span>
               </button>
             )}
           </div>
@@ -913,6 +915,15 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
               >
                 <UserCheck className="w-4 h-4" /> ให้เพื่อนคนต่อไปเข้าประเมิน
               </button>
+              {standalone && onExitStandalone && (
+                <button
+                  type="button"
+                  onClick={onExitStandalone}
+                  className="px-5 py-2.5 rounded-full border-2 border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Home className="w-4 h-4" /> กลับไปยังหน้าต่างหลัก
+                </button>
+              )}
             </div>
           </div>
         )}

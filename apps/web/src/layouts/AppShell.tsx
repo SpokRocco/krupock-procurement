@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   Command,
+  ExternalLink,
   Home,
   LayoutDashboard,
   LayoutGrid,
@@ -200,6 +201,17 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (node.menu_type === 'EXTERNAL_LINK' && node.config_json?.externalUrl) {
       window.open(node.config_json.externalUrl, '_blank', 'noopener,noreferrer');
       return;
+    }
+    if (node.config_json?.openInNewTab) {
+      const targetPath = node.route_path.split('?')[0];
+      if (currentRoute.split('?')[0] !== targetPath) {
+        const url = node.route_path.startsWith('http')
+          ? node.route_path
+          : `${window.location.origin}${node.route_path}`;
+        window.open(url, '_blank');
+        setMobileDrawerOpen(false);
+        return;
+      }
     }
     onNavigate(node.route_path, node);
     setMobileDrawerOpen(false);
@@ -503,6 +515,12 @@ export const AppShell: React.FC<AppShellProps> = ({
                                     <DynamicLucideIcon name={child.icon_name} className="w-3.5 h-3.5" />
                                   </span>
                                   <span className="truncate flex-1 text-left">{child.title_th}</span>
+                                  {Boolean(child.config_json?.openInNewTab) && (
+                                    <ExternalLink
+                                      className="w-3 h-3 opacity-60 shrink-0"
+                                      aria-label="เปิดในแท็บใหม่"
+                                    />
+                                  )}
                                   {child.config_json?.pageTemplate && (
                                     <span className="px-1 py-0.5 rounded bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-200 text-[8.5px] font-black shrink-0">
                                       {child.config_json.pageTemplate === 'LMS_COURSE'
@@ -661,6 +679,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                         <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
                           {item.title_th}
                         </span>
+                        {Boolean(item.config_json?.openInNewTab) && (
+                          <ExternalLink className="w-3 h-3 text-indigo-500 shrink-0" />
+                        )}
                         {item.config_json?.pageTemplate && (
                           <span className="px-1.5 py-0.5 rounded-md bg-fuchsia-100 dark:bg-fuchsia-950 text-fuchsia-700 dark:text-fuchsia-200 text-[9px] font-black">
                             {item.config_json.pageTemplate === 'LMS_COURSE'

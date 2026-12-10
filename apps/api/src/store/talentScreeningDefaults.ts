@@ -9,14 +9,14 @@ export function ensureTalentScreeningDefaults(db: PlatformDatabase): boolean {
     changed = true;
   }
 
-  // Ensure sidebar menu item exists under งานนวัตกรรม (INNOVATION Pillar)
-  const hasMenu = (db.navigationMenus || []).some(
+  // Ensure sidebar menu item exists under งานนวัตกรรม (INNOVATION Pillar) & opens in a new tab
+  const existingMenu = (db.navigationMenus || []).find(
     (m) =>
       m.id === 'menu-inno-talent-screening' ||
       m.route_path === '/innovation/talent-screening'
   );
 
-  if (!hasMenu && Array.isArray(db.navigationMenus)) {
+  if (!existingMenu && Array.isArray(db.navigationMenus)) {
     db.navigationMenus.push({
       id: 'menu-inno-talent-screening',
       parent_id: 'menu-inno-root',
@@ -37,9 +37,22 @@ export function ensureTalentScreeningDefaults(db: PlatformDatabase): boolean {
         'VIEWER_STUDENT',
       ],
       menu_type: 'INTERNAL',
-      config_json: null,
+      config_json: {
+        openInNewTab: true,
+        badgeText: 'แท็บใหม่',
+        fields: [],
+      },
       updatedAt: nowIso,
     });
+    changed = true;
+  } else if (existingMenu && existingMenu.config_json?.openInNewTab !== true) {
+    existingMenu.config_json = {
+      ...(existingMenu.config_json || { fields: [] }),
+      openInNewTab: true,
+      badgeText: existingMenu.config_json?.badgeText || 'แท็บใหม่',
+      fields: existingMenu.config_json?.fields || [],
+    };
+    existingMenu.updatedAt = nowIso;
     changed = true;
   }
 

@@ -65,6 +65,7 @@ export const DynamicPageConfigSchema = z
     badgeColor: z.string().optional(),
     iconGradient: z.string().optional(),
     externalUrl: z.string().optional(),
+    openInNewTab: z.boolean().optional(),
     pageTemplate: z.enum(['FORM_CRUD', 'LMS_COURSE', 'CMS_ARTICLE', 'IFRAME_EMBED']).optional(),
     embedUrl: z.string().optional(),
     cmsHtmlContent: z.string().optional(),

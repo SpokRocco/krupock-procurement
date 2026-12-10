@@ -85,7 +85,21 @@ function MainRouter() {
       <StudentInteractiveTalentKiosk
         standalone
         onExitStandalone={() => {
-          navigate(user ? '/innovation/talent-screening' : '/');
+          if (window.opener && !window.opener.closed) {
+            try {
+              window.opener.focus();
+              window.close();
+            } catch {
+              // fallback below
+            }
+            window.setTimeout(() => {
+              if (!window.closed) {
+                navigate(user ? '/dashboard' : '/');
+              }
+            }, 180);
+            return;
+          }
+          navigate(user ? '/dashboard' : '/');
         }}
       />
     );
