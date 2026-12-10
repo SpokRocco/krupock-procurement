@@ -172,7 +172,12 @@ function MainRouter() {
           </div>
         );
       }
-      return <CmsSettingsPage onNavigate={navigate} />;
+      const rawTab = String(searchParams.get('tab') || '').toUpperCase();
+      const validCmsTabs = ['SITE', 'THEME_HEADER', 'FOOTER', 'SEO', 'CONTENTS', 'AI_VOICE'] as const;
+      const initialCmsTab = (validCmsTabs as readonly string[]).includes(rawTab)
+        ? (rawTab as (typeof validCmsTabs)[number])
+        : undefined;
+      return <CmsSettingsPage onNavigate={navigate} initialTab={initialCmsTab} />;
     }
     if (basePath.startsWith('/system/audit') || basePath.startsWith('/admin/audit')) {
       return <UsersAuditPage />;
@@ -230,7 +235,7 @@ function MainRouter() {
       return <InnovationIotFarmPage />;
     }
     if (basePath.startsWith('/innovation/lychee')) {
-      return <LycheeStudioPage />;
+      return <LycheeStudioPage onNavigate={navigate} />;
     }
     if (basePath.startsWith('/innovation')) {
       return <InnovationShowcasePage />;

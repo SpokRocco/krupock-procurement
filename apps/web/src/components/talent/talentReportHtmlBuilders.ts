@@ -7,7 +7,10 @@ import {
   type ObecTalentLevelBand,
   type SpecificScoringResult,
 } from '@obec/shared';
-import { renderTalentSpiderSvg } from './TalentSpiderWebChart';
+import {
+  renderTalentSpiderSvg,
+  type TalentSpiderOverlaySeries,
+} from './TalentSpiderWebChart';
 
 export type TalentReportTemplateKind =
   | 'INDIVIDUAL_A4_P'
@@ -309,8 +312,9 @@ export function buildObecTalentA4Html(params: {
   analytics: TalentAnalyticsPayload;
   researcherName: string;
   dateLabelTh: string;
+  overlaySeries?: TalentSpiderOverlaySeries[];
 }): string {
-  const { template, analytics, researcherName, dateLabelTh } = params;
+  const { template, analytics, researcherName, dateLabelTh, overlaySeries } = params;
   const schoolName = analytics.school_name || 'โรงเรียนบ้านหาดเค็ด';
   const affiliation =
     analytics.affiliation || 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1';
@@ -337,9 +341,10 @@ export function buildObecTalentA4Html(params: {
       })),
       {
         width: 520,
-        height: 298,
+        height: overlaySeries && overlaySeries.length > 3 ? 316 : 298,
         primaryLabel: stu.full_name,
         compareLabel: 'ค่าเฉลี่ยโรงเรียน',
+        series: overlaySeries && overlaySeries.length >= 2 ? overlaySeries : undefined,
       }
     );
 
@@ -551,9 +556,10 @@ export function buildObecTalentA4Html(params: {
     })),
     {
       width: 490,
-      height: 278,
+      height: overlaySeries && overlaySeries.length > 3 ? 298 : 278,
       primaryLabel: legendScopeLabel,
       compareLabel: 'เฉลี่ยทั้งโรงเรียน',
+      series: overlaySeries && overlaySeries.length >= 2 ? overlaySeries : undefined,
     }
   );
 

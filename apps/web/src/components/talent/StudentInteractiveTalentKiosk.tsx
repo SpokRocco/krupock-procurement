@@ -20,6 +20,8 @@ import {
   OBEC_ETHICAL_CAUTION_TH,
   OBEC_TALENT_DOMAIN_MAP,
   OBEC_TALENT_DOMAINS,
+  PRIMARY_PRELIM_TABLE2,
+  SECONDARY_PRELIM_TABLE3,
   type ObecTalentDomainKey,
   type ObecTalentFormKind,
   type ObecTalentLevelBand,
@@ -42,6 +44,8 @@ interface KioskStudentItem {
   photo_url: string;
   has_prelim_done: boolean;
   passed_domains: ObecTalentDomainKey[];
+  cleared_domains?: ObecTalentDomainKey[];
+  domain_pcts?: Record<string, number>;
   specific_done: ObecTalentDomainKey[];
 }
 
@@ -49,7 +53,9 @@ interface KioskRosterResponse {
   ok: boolean;
   school_name: string;
   affiliation: string;
+  default_academic_year?: string;
   academic_year: string;
+  available_years?: string[];
   semester: string;
   grades: Array<{
     grade_level: string;
@@ -61,9 +67,19 @@ interface KioskRosterResponse {
   students: KioskStudentItem[];
 }
 
+interface AiVoicePublicStatus {
+  ok: boolean;
+  talent?: {
+    ready: boolean;
+    provider: string;
+    voiceLabel: string;
+  };
+}
+
 interface StudentInteractiveTalentKioskProps {
   /** Standalone full-screen tablet kiosk mode (/talent-kiosk) vs embedded tab inside Innovation Hub */
   standalone?: boolean;
+  academicYear?: string;
   onCompleted?: () => void;
   onExitStandalone?: () => void;
 }
@@ -104,16 +120,19 @@ function speakThaiText(
 
 export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKioskProps> = ({
   standalone = false,
+  academicYear: externalAcademicYear,
   onCompleted,
   onExitStandalone,
 }) => {
   const [stage, setStage] = useState<'pick_student' | 'choose_form' | 'quiz' | 'result'>(
     'pick_student'
   );
+  const [selectedYear, setSelectedYear] = useState<string>(externalAcademicYear || '');
   const [selectedGrade, setSelectedGrade] = useState<string>('ป.4');
   const [selectedStudent, setSelectedStudent] = useState<KioskStudentItem | null>(null);
   const [formKind, setFormKind] = useState<ObecTalentFormKind>('PRELIMINARY');
   const [specificDomain, setSpecificDomain] = useState<ObecTalentDomainKey | undefined>(undefined);
+  const [partialDomain, setPartialDomain] = useState<ObecTalentDomainKey | undefined>(undefined);
 
   // Interactive audio reader state (ON by default so non-fluent readers hear every question automatically!)
   const [audioEnabled, setAudioEnabled] = useState<boolean>(true);
@@ -132,21 +151,57 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const advanceTimerRef = useRef<number | null>(null);
+  const activeAudioElRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const speakSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (externalAcademicYear && externalAcademicYear !== 'ALL') {
+      setSelectedYear(externalAcademicYear);
+    }
+  }, [externalAcademicYear]);
+
+  const voiceStatusQuery = useQuery({
+    queryKey: ['system-ai-voice-public-status'],
+    queryFn: async (): Promise<AiVoicePublicStatus> => {
+      const res = await fetch(`${API_BASE}/system/ai-voice/public-status`);
+      if (!res.ok) return { ok: false };
+      return res.json();
+    },
+    staleTime: 60_000,
+  });
+
+  const useServerAiVoice = Boolean(
+    voiceStatusQuery.data?.talent?.ready &&
+      voiceStatusQuery.data?.talent?.provider &&
+      voiceStatusQuery.data.talent.provider !== 'BROWSER_THAI'
+  );
 
   const rosterQuery = useQuery({
-    queryKey: ['talent-kiosk-roster'],
+    queryKey: ['talent-kiosk-roster', selectedYear],
     queryFn: async (): Promise<KioskRosterResponse> => {
-      const res = await fetch(`${API_BASE}/talent-screening/kiosk/roster`);
+      const qs = selectedYear ? `?academic_year=${encodeURIComponent(selectedYear)}` : '';
+      const res = await fetch(`${API_BASE}/talent-screening/kiosk/roster${qs}`);
       if (!res.ok) throw new Error('ไม่สามารถโหลดรายชื่อนักเรียนได้');
       return res.json();
     },
   });
+
+  const effectiveAcademicYear = selectedYear || rosterQuery.data?.academic_year || '2569';
+  const availableYears = rosterQuery.data?.available_years || [effectiveAcademicYear];
 
   const grades = rosterQuery.data?.grades || [];
   const studentsInGrade = useMemo(
     () => (rosterQuery.data?.students || []).filter((s) => s.grade_level === selectedGrade),
     [rosterQuery.data?.students, selectedGrade]
   );
+
+  // Keep selectedStudent fresh after refetch (e.g. after completing a cleared domain)
+  useEffect(() => {
+    if (!selectedStudent || !rosterQuery.data?.students) return;
+    const latest = rosterQuery.data.students.find((s) => s.id === selectedStudent.id);
+    if (latest) setSelectedStudent(latest);
+  }, [rosterQuery.data?.students, selectedStudent?.id]);
 
   // Pick a valid initial grade once loaded
   useEffect(() => {
@@ -157,34 +212,137 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
 
   const activeForm = useMemo(() => {
     if (!selectedStudent) return null;
-    return getObecTalentQuestions(selectedStudent.level_band, formKind, specificDomain);
-  }, [selectedStudent, formKind, specificDomain]);
+    const base = getObecTalentQuestions(selectedStudent.level_band, formKind, specificDomain);
+    if (formKind === 'PRELIMINARY' && partialDomain) {
+      const table =
+        selectedStudent.level_band === 'SECONDARY'
+          ? SECONDARY_PRELIM_TABLE3
+          : PRIMARY_PRELIM_TABLE2;
+      const allowed = new Set(table[partialDomain].items);
+      const filteredItems = base.items.filter((it) => allowed.has(it.no));
+      return {
+        ...base,
+        titleTh: `ตอบใหม่เฉพาะ${OBEC_TALENT_DOMAIN_MAP[partialDomain].nameTh} (${filteredItems.length} ข้อ)`,
+        items: filteredItems,
+      };
+    }
+    return base;
+  }, [selectedStudent, formKind, specificDomain, partialDomain]);
 
   const questions = activeForm?.items || [];
   const currentQuestion = questions[currentIndex] || null;
   const answeredCount = Object.keys(answers).length;
   const allAnswered = questions.length > 0 && answeredCount >= questions.length;
 
+  const stopAllAudio = useCallback(() => {
+    speakSeqRef.current += 1;
+    if (activeAudioElRef.current) {
+      try {
+        activeAudioElRef.current.pause();
+        activeAudioElRef.current.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      activeAudioElRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+  }, []);
+
   // Stop speech when leaving or unmounting
   useEffect(() => {
     return () => {
       if (advanceTimerRef.current) window.clearTimeout(advanceTimerRef.current);
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopAllAudio();
     };
-  }, []);
+  }, [stopAllAudio]);
+
+  const playInteractiveSpeech = useCallback(
+    async (spokenText: string) => {
+      stopAllAudio();
+      const mySeq = speakSeqRef.current;
+
+      if (!useServerAiVoice) {
+        speakThaiText(
+          spokenText,
+          speechRate,
+          () => setIsSpeaking(true),
+          () => setIsSpeaking(false)
+        );
+        return;
+      }
+
+      try {
+        setIsSpeaking(true);
+        let objUrl = audioUrlCacheRef.current.get(spokenText);
+        if (!objUrl) {
+          const resp = await fetch(`${API_BASE}/system/ai-voice/speak`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: spokenText, target: 'talent' }),
+          });
+          const json = (await resp.json()) as {
+            ok?: boolean;
+            audio?: { mode?: string; audioBase64?: string; mimeType?: string };
+          };
+          if (mySeq !== speakSeqRef.current) return;
+
+          if (json?.audio?.audioBase64) {
+            const bytes = Uint8Array.from(atob(json.audio.audioBase64), (c) => c.charCodeAt(0));
+            const blob = new Blob([bytes], { type: json.audio.mimeType || 'audio/wav' });
+            objUrl = URL.createObjectURL(blob);
+            audioUrlCacheRef.current.set(spokenText, objUrl);
+          } else {
+            // Graceful fallback to browser Thai TTS
+            speakThaiText(
+              spokenText,
+              speechRate,
+              () => setIsSpeaking(true),
+              () => setIsSpeaking(false)
+            );
+            return;
+          }
+        }
+
+        if (mySeq !== speakSeqRef.current) return;
+        const audio = new Audio(objUrl);
+        audio.playbackRate = Math.max(0.75, Math.min(1.25, speechRate));
+        activeAudioElRef.current = audio;
+        audio.onended = () => {
+          if (mySeq === speakSeqRef.current) setIsSpeaking(false);
+        };
+        audio.onerror = () => {
+          if (mySeq === speakSeqRef.current) {
+            speakThaiText(
+              spokenText,
+              speechRate,
+              () => setIsSpeaking(true),
+              () => setIsSpeaking(false)
+            );
+          }
+        };
+        await audio.play();
+      } catch {
+        if (mySeq === speakSeqRef.current) {
+          speakThaiText(
+            spokenText,
+            speechRate,
+            () => setIsSpeaking(true),
+            () => setIsSpeaking(false)
+          );
+        }
+      }
+    },
+    [speechRate, stopAllAudio, useServerAiVoice]
+  );
 
   const readCurrentQuestionAloud = useCallback(() => {
     if (!currentQuestion) return;
     const spoken = `ข้อที่ ${currentQuestion.no} ... ${currentQuestion.text} ... ตอบว่า ใช่ หรือ ไม่ใช่ คะ`;
-    speakThaiText(
-      spoken,
-      speechRate,
-      () => setIsSpeaking(true),
-      () => setIsSpeaking(false)
-    );
-  }, [currentQuestion, speechRate]);
+    void playInteractiveSpeech(spoken);
+  }, [currentQuestion, playInteractiveSpeech]);
 
   // Automatically read each question aloud whenever question index changes in quiz stage!
   useEffect(() => {
@@ -208,6 +366,8 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
           student_id: selectedStudent.id,
           form_kind: formKind,
           specific_domain: formKind === 'SPECIFIC' ? specificDomain : undefined,
+          partial_domain: formKind === 'PRELIMINARY' ? partialDomain : undefined,
+          academic_year: effectiveAcademicYear,
           respondent_name: selectedStudent.full_name,
           used_audio_reader: audioEnabled,
           answers: finalAnswers,
@@ -238,9 +398,8 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
       void rosterQuery.refetch();
       onCompleted?.();
       if (audioEnabled && selectedStudent) {
-        speakThaiText(
-          `เก่งมากเลยค่ะ ${selectedStudent.full_name} บันทึกผลแบบสำรวจแววความสามารถพิเศษเรียบร้อยแล้วค่ะ`,
-          speechRate
+        void playInteractiveSpeech(
+          `เก่งมากเลยค่ะ ${selectedStudent.full_name} บันทึกผลแบบสำรวจแววความสามารถพิเศษเรียบร้อยแล้วค่ะ`
         );
       }
     },
@@ -249,9 +408,14 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
     },
   });
 
-  const handleStartForm = (kind: ObecTalentFormKind, domain?: ObecTalentDomainKey) => {
+  const handleStartForm = (
+    kind: ObecTalentFormKind,
+    domain?: ObecTalentDomainKey,
+    partialPrelimDomain?: ObecTalentDomainKey
+  ) => {
     setFormKind(kind);
-    setSpecificDomain(domain);
+    setSpecificDomain(kind === 'SPECIFIC' ? domain : undefined);
+    setPartialDomain(kind === 'PRELIMINARY' ? partialPrelimDomain : undefined);
     setAnswers({});
     setCurrentIndex(0);
     setErrorMsg('');
@@ -262,10 +426,7 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
 
   const handleAnswer = (val: boolean) => {
     if (!currentQuestion || submitMutation.isPending) return;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setIsSpeaking(false);
+    stopAllAudio();
     setFlashChoice(val ? 'yes' : 'no');
     const nextAnswers = { ...answers, [String(currentQuestion.no)]: val };
     setAnswers(nextAnswers);
@@ -318,9 +479,14 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
         {/* Top Interactive Banner */}
         <div className="rounded-[26px] bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 text-white p-4 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-black text-amber-200">
+            <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-black text-amber-200">
               <Sparkles className="w-3.5 h-3.5" />
-              โหมดนักเรียนประเมินตนเองแบบ Interactive · อ่านข้อคำถามเสียงภาษาไทยอัตโนมัติ
+              โหมดนักเรียนประเมินตนเองแบบ Interactive · ปีการศึกษา {effectiveAcademicYear}
+              {useServerAiVoice && (
+                <span className="ml-1 px-2 py-0.2 rounded-full bg-emerald-400 text-slate-950 text-[10px]">
+                  🎙️ {voiceStatusQuery.data?.talent?.voiceLabel || 'เสียงพากย์คุณครู AI'}
+                </span>
+              )}
             </div>
             <h2 className="text-lg sm:text-xl font-black">
               แบบสำรวจแววความสามารถพิเศษ สพฐ. 8 ด้าน — {rosterQuery.data?.school_name || 'โรงเรียนบ้านหาดเค็ด'}
@@ -328,15 +494,29 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="ปีการศึกษา"
+              value={effectiveAcademicYear}
+              onChange={(e) => {
+                setSelectedYear(e.target.value);
+                setSelectedStudent(null);
+                setStage('pick_student');
+              }}
+              className="rounded-full bg-white/20 hover:bg-white/30 text-white px-3 py-2 font-black text-xs cursor-pointer border border-white/30"
+            >
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr} className="text-slate-900">
+                  ปีการศึกษา {yr}
+                </option>
+              ))}
+            </select>
+
             <button
               type="button"
               onClick={() => {
                 const next = !audioEnabled;
                 setAudioEnabled(next);
-                if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                  window.speechSynthesis.cancel();
-                  setIsSpeaking(false);
-                }
+                if (!next) stopAllAudio();
               }}
               className={`px-3.5 py-2 rounded-full font-black text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-sm transition ${
                 audioEnabled
@@ -536,6 +716,38 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
               </button>
             </div>
 
+            {/* Highlighted Banner when Teacher Cleared Specific Domain(s) for Retake */}
+            {(selectedStudent.cleared_domains || []).length > 0 && (
+              <div className="rounded-[22px] border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/40 p-4 space-y-2.5">
+                <div className="font-black text-sm text-amber-900 dark:text-amber-200 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-600" />
+                  คุณครูเปิดสิทธิ์ให้หนูตอบคำถามใหม่เฉพาะด้านต่อไปนี้ (ปีการศึกษา {effectiveAcademicYear}):
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {(selectedStudent.cleared_domains || []).map((dk) => {
+                    const dom = OBEC_TALENT_DOMAIN_MAP[dk];
+                    const itemCnt = (
+                      selectedStudent.level_band === 'SECONDARY'
+                        ? SECONDARY_PRELIM_TABLE3
+                        : PRIMARY_PRELIM_TABLE2
+                    )[dk].items.length;
+                    return (
+                      <button
+                        key={dk}
+                        type="button"
+                        onClick={() => handleStartForm('PRELIMINARY', undefined, dk)}
+                        className="px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs inline-flex items-center gap-2 shadow-md cursor-pointer transition"
+                      >
+                        <span>{dom.emoji}</span>
+                        <span>ตอบใหม่เฉพาะ{dom.shortTh} ({itemCnt} ข้อ)</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Primary CTA: Preliminary Screening (56 or 58 items) */}
             <button
               type="button"
@@ -544,11 +756,13 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
             >
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/20 text-[11px] font-black">
-                  ⭐ ขั้นตอนที่ 1 (แนะนำสำหรับทุกคน)
+                  ⭐ ขั้นตอนที่ 1 ({selectedStudent.has_prelim_done ? 'ทำใหม่ทั้งหมดได้ทุกเมื่อ' : 'แนะนำสำหรับทุกคน'})
                 </div>
                 <div className="text-xl sm:text-2xl font-black">
-                  เริ่มทำแบบสำรวจแววความสามารถพิเศษขั้นต้น (
-                  {selectedStudent.level_band === 'SECONDARY' ? '58 ข้อ' : '56 ข้อ'})
+                  {selectedStudent.has_prelim_done
+                    ? 'เริ่มตอบแบบสำรวจขั้นต้นใหม่ทั้งหมด'
+                    : 'เริ่มทำแบบสำรวจแววความสามารถพิเศษขั้นต้น'}{' '}
+                  ({selectedStudent.level_band === 'SECONDARY' ? '58 ข้อ' : '56 ข้อ'})
                 </div>
                 <p className="text-xs sm:text-sm text-white/90">
                   ครอบคลุมความสามารถพิเศษทั้ง 8 ด้าน · ระบบอ่านข้อคำถามภาษาไทยให้ฟังทีละข้ออัตโนมัติ แค่กดปุ่ม{' '}
@@ -560,6 +774,44 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
                 <ArrowRight className="w-5 h-5" />
               </div>
             </button>
+
+            {/* Quick Single-Domain Preliminary Retake Strip */}
+            {selectedStudent.has_prelim_done && (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2">
+                <div className="text-xs font-black text-slate-700 dark:text-slate-200">
+                  หรือเลือกตอบคำถามขั้นต้นใหม่เฉพาะ 1 ด้าน (เพื่อความชัดเจนโดยไม่กระทบด้านอื่น):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {OBEC_TALENT_DOMAINS.map((dom) => {
+                    const isCleared = (selectedStudent.cleared_domains || []).includes(dom.key);
+                    const pct = selectedStudent.domain_pcts?.[dom.key] ?? 0;
+                    const cnt = (
+                      selectedStudent.level_band === 'SECONDARY'
+                        ? SECONDARY_PRELIM_TABLE3
+                        : PRIMARY_PRELIM_TABLE2
+                    )[dom.key].items.length;
+                    return (
+                      <button
+                        key={`re-${dom.key}`}
+                        type="button"
+                        onClick={() => handleStartForm('PRELIMINARY', undefined, dom.key)}
+                        className={`px-3 py-1.5 rounded-xl border text-[11px] font-black cursor-pointer transition inline-flex items-center gap-1 ${
+                          isCleared
+                            ? 'border-amber-400 bg-amber-100 text-amber-900'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+                        }`}
+                      >
+                        <span>{dom.emoji}</span>
+                        <span>{dom.shortTh}</span>
+                        <span className="text-[10px] opacity-75">
+                          ({isCleared ? 'รอตอบใหม่' : `${Math.round(pct)}%`} · {cnt} ข้อ)
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Stage 2 Specific-Domain Deep Dive (8 Official OBEC Specific Forms) */}
             <div className="space-y-2.5">

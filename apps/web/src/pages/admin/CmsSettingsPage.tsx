@@ -9,6 +9,7 @@ import {
   EyeOff,
   Globe,
   Image as ImageIcon,
+  KeyRound,
   Layout,
   Megaphone,
   Newspaper,
@@ -29,8 +30,9 @@ import {
   SiteSettingsDto,
 } from '../../lib/apiClient';
 import { SiteFooter } from '../../components/SiteFooter';
+import { AiVoiceSettingsPanel } from '../../components/admin/AiVoiceSettingsPanel';
 
-type CmsTab = 'SITE' | 'THEME_HEADER' | 'FOOTER' | 'SEO' | 'CONTENTS';
+type CmsTab = 'SITE' | 'THEME_HEADER' | 'FOOTER' | 'SEO' | 'CONTENTS' | 'AI_VOICE';
 
 const THEME_PRESETS = [
   {
@@ -116,13 +118,18 @@ const EMPTY_CONTENT_FORM: ContentFormState = {
   is_published: true,
 };
 
-export const CmsSettingsPage: React.FC<{ onNavigate?: (route: string) => void }> = ({
-  onNavigate,
-}) => {
+export const CmsSettingsPage: React.FC<{
+  onNavigate?: (route: string) => void;
+  initialTab?: CmsTab;
+}> = ({ onNavigate, initialTab }) => {
   const qc = useQueryClient();
   const { siteSettings, refreshSiteSettings } = useSiteSettings();
 
-  const [activeTab, setActiveTab] = useState<CmsTab>('SITE');
+  const [activeTab, setActiveTab] = useState<CmsTab>(initialTab || 'SITE');
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
   const [draft, setDraft] = useState<SiteSettingsDto>(siteSettings);
   const [keywordInput, setKeywordInput] = useState('');
   const [saveToast, setSaveToast] = useState('');
@@ -280,6 +287,12 @@ export const CmsSettingsPage: React.FC<{ onNavigate?: (route: string) => void }>
       badge: `${allContents.length} รายการ`,
       icon: <Newspaper className="w-4 h-4" />,
     },
+    {
+      id: 'AI_VOICE',
+      label: 'API Key & เสียงพากย์ AI',
+      badge: 'วัดแวว + ลิ้นจี่',
+      icon: <KeyRound className="w-4 h-4" />,
+    },
   ];
 
   return (
@@ -318,7 +331,7 @@ export const CmsSettingsPage: React.FC<{ onNavigate?: (route: string) => void }>
                 <ExternalLink className="w-3.5 h-3.5" /> ดูหน้าบ้านจริง
               </button>
             )}
-            {activeTab !== 'CONTENTS' && (
+            {activeTab !== 'CONTENTS' && activeTab !== 'AI_VOICE' && (
               <button
                 type="button"
                 disabled={saveSettingsMutation.isPending}
@@ -332,8 +345,8 @@ export const CmsSettingsPage: React.FC<{ onNavigate?: (route: string) => void }>
           </div>
         </div>
 
-        {/* 5 Swiggy Folder Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+        {/* 6 Swiggy Folder Tabs */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -365,6 +378,11 @@ export const CmsSettingsPage: React.FC<{ onNavigate?: (route: string) => void }>
           })}
         </div>
       </div>
+
+      {/* TAB 6: SUPER ADMIN AI API KEYS & VOICE CLONING (TALENT + NONG LYCHEE) */}
+      {activeTab === 'AI_VOICE' && (
+        <AiVoiceSettingsPanel onToast={showSuccessToast} />
+      )}
 
       {/* TAB 1: SITE INFO & ASSETS */}
       {activeTab === 'SITE' && (

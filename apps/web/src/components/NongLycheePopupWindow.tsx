@@ -189,8 +189,8 @@ export const NongLycheeAssistantCard: React.FC<{
     async (text: string, audioPayload?: LycheeAudioPayloadDto | null) => {
       stopSpeaking();
 
-      // 1. Play Gemini 3.8 Studio WAV if provided
-      if (audioPayload?.mode === 'gemini-3.8-tts' && audioPayload.audioBase64) {
+      // 1. Play server-side AI voice audio (Gemini 3.8 TTS / ElevenLabs / Botnoi) if provided
+      if (audioPayload && audioPayload.mode !== 'browser-tts' && audioPayload.audioBase64) {
         try {
           const src = `data:${audioPayload.mimeType || 'audio/wav'};base64,${audioPayload.audioBase64}`;
           const el = new Audio(src);

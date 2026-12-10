@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   ClipboardCheck,
   Loader2,
+  RotateCcw,
   Save,
   Trash2,
   Volume2,
@@ -31,6 +33,7 @@ interface BriefStudentRef {
   grade_level: string;
   room_number: string;
   assessed: boolean;
+  cleared_domains?: ObecTalentDomainKey[];
 }
 
 interface SavedSessionRow {
@@ -38,8 +41,10 @@ interface SavedSessionRow {
   student_id: string;
   student_full_name: string;
   grade_level: string;
+  academic_year: string;
   form_kind: ObecTalentFormKind;
   specific_domain?: ObecTalentDomainKey;
+  cleared_domains?: ObecTalentDomainKey[];
   respondent_mode: ObecTalentRespondentMode;
   respondent_name: string;
   answers: Record<string, boolean>;
@@ -49,6 +54,8 @@ interface SavedSessionRow {
 interface TeacherTalentAssessmentPanelProps {
   students: BriefStudentRef[];
   academicYear: string;
+  availableYears?: string[];
+  onChangeAcademicYear?: (yr: string) => void;
   initialStudentId?: string;
   onSaved: (msg: string) => void;
 }
@@ -56,6 +63,8 @@ interface TeacherTalentAssessmentPanelProps {
 export const TeacherTalentAssessmentPanel: React.FC<TeacherTalentAssessmentPanelProps> = ({
   students,
   academicYear,
+  availableYears = [],
+  onChangeAcademicYear,
   initialStudentId,
   onSaved,
 }) => {
@@ -185,6 +194,73 @@ export const TeacherTalentAssessmentPanel: React.FC<TeacherTalentAssessmentPanel
     },
   });
 
+  const clearMutation = useMutation({
+    mutationFn: (payload: {
+      mode: 'STUDENT_ALL' | 'STUDENT_DOMAIN' | 'GRADE_ALL' | 'GRADE_DOMAIN';
+      student_id?: string;
+      grade_level?: string;
+      domain_key?: ObecTalentDomainKey;
+    }) =>
+      apiRequest<{ ok: boolean; messageTh: string }>('/talent-screening/sessions/clear', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...payload,
+          academic_year: academicYear,
+        }),
+      }),
+    onSuccess: (res) => {
+      void sessionsQuery.refetch();
+      setAnswers({});
+      onSaved(res.messageTh || 'เคลียร์ข้อมูลในฐานข้อมูลเรียบร้อยแล้ว');
+    },
+  });
+
+  const handleClearStudentDomain = (dk: ObecTalentDomainKey) => {
+    if (!selectedStudent) return;
+    const dom = OBEC_TALENT_DOMAIN_MAP[dk];
+    if (
+      !window.confirm(
+        `ยืนยันเคลียร์ข้อมูล "${dom.nameTh}" ของ ${selectedStudent.full_name} (ปีการศึกษา ${academicYear}) เพื่อให้เด็กตอบคำถามด้านนี้ใหม่ใช่หรือไม่?`
+      )
+    ) {
+      return;
+    }
+    clearMutation.mutate({
+      mode: 'STUDENT_DOMAIN',
+      student_id: selectedStudent.student_id,
+      domain_key: dk,
+    });
+  };
+
+  const handleClearStudentAll = () => {
+    if (!selectedStudent) return;
+    if (
+      !window.confirm(
+        `ยืนยันเคลียร์ผลวัดแววทั้งหมด (ทั้ง 8 ด้าน + เฉพาะด้าน) ของ ${selectedStudent.full_name} ในปีการศึกษา ${academicYear} เพื่อให้เด็กเข้าตอบใหม่ทั้งหมดใช่หรือไม่?`
+      )
+    ) {
+      return;
+    }
+    clearMutation.mutate({
+      mode: 'STUDENT_ALL',
+      student_id: selectedStudent.student_id,
+    });
+  };
+
+  const handleClearGradeAll = () => {
+    if (
+      !window.confirm(
+        `คำเตือน: ยืนยันเคลียร์ผลวัดแววทั้งหมดของ "ชั้น ${gradeFilter}" ในปีการศึกษา ${academicYear} ใช่หรือไม่?`
+      )
+    ) {
+      return;
+    }
+    clearMutation.mutate({
+      mode: 'GRADE_ALL',
+      grade_level: gradeFilter,
+    });
+  };
+
   const setAllItems = (val: boolean) => {
     const next: Record<string, boolean> = {};
     for (const item of formMeta.items) {
@@ -208,6 +284,29 @@ export const TeacherTalentAssessmentPanel: React.FC<TeacherTalentAssessmentPanel
     <div className="space-y-4 text-xs">
       {/* Control Bar */}
       <div className="rounded-[24px] border border-indigo-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+          <div className="font-black text-sm text-indigo-800 dark:text-indigo-200 flex items-center gap-2">
+            <ClipboardCheck className="w-4 h-4" />
+            บันทึกและจัดการฐานข้อมูลวัดแววความสามารถพิเศษ — ปีการศึกษา {academicYear}
+          </div>
+          {onChangeAcademicYear && availableYears.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <span className="font-bold text-slate-500">เลือกปีการศึกษาที่บันทึก/เคลียร์:</span>
+              <select
+                value={academicYear}
+                onChange={(e) => onChangeAcademicYear(e.target.value)}
+                className="rounded-full border border-indigo-200 dark:border-slate-700 bg-indigo-50/70 dark:bg-slate-950 px-3 py-1 font-black text-indigo-800 dark:text-indigo-200 cursor-pointer"
+              >
+                {availableYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    ปีการศึกษา {yr}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className="space-y-1">
             <span className="font-black text-slate-700 dark:text-slate-200">1. เลือกระดับชั้น</span>
@@ -280,6 +379,67 @@ export const TeacherTalentAssessmentPanel: React.FC<TeacherTalentAssessmentPanel
             </select>
           </label>
         </div>
+
+        {/* Teacher Full-Access Database Clear / Reset Control Bar (Per-Domain & Full Student/Grade Reset) */}
+        {selectedStudent && (
+          <div className="rounded-2xl border border-rose-200/90 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-black text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
+                <RotateCcw className="w-4 h-4" />
+                สิทธิ์ครูผู้สอน (Full DB Access): เคลียร์ข้อมูลเพื่อให้ {selectedStudent.full_name} เข้าตอบคำถามใหม่ (ปี {academicYear})
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={clearMutation.isPending}
+                  onClick={handleClearStudentAll}
+                  className="px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> เคลียร์ทั้งหมดของคนนี้ (ปี {academicYear})
+                </button>
+                <button
+                  type="button"
+                  disabled={clearMutation.isPending}
+                  onClick={handleClearGradeAll}
+                  className="px-3 py-1.5 rounded-full bg-white hover:bg-rose-100 dark:bg-slate-900 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-black text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" /> เคลียร์ทั้งชั้น {gradeFilter}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                หรือกดเคลียร์แยกเฉพาะด้าน (1 ใน 8 ด้าน) — ระบบจะรีเซ็ตเฉพาะด้านที่เลือกเพื่อให้เด็กเข้าตอบใหม่โดยไม่กระทบอีก 7 ด้าน:
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5">
+                {OBEC_TALENT_DOMAINS.map((dom) => {
+                  const isCleared = (selectedStudent.cleared_domains || []).includes(dom.key);
+                  return (
+                    <button
+                      key={`clr-${dom.key}`}
+                      type="button"
+                      disabled={clearMutation.isPending}
+                      onClick={() => handleClearStudentDomain(dom.key)}
+                      className={`px-2 py-1.5 rounded-xl border text-[10.5px] font-black transition cursor-pointer flex flex-col items-center gap-0.5 disabled:opacity-50 ${
+                        isCleared
+                          ? 'bg-amber-100 border-amber-400 text-amber-900'
+                          : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-900 text-slate-700 dark:text-slate-200 hover:bg-rose-100 hover:border-rose-400'
+                      }`}
+                    >
+                      <span className="truncate max-w-full">
+                        {dom.emoji} {dom.shortTh.replace('ด้าน', '')}
+                      </span>
+                      <span className="text-[9.5px] font-bold text-rose-600 dark:text-rose-400">
+                        {isCleared ? 'รอเด็กตอบใหม่' : 'เคลียร์ด้านนี้'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Live Scoring Preview Bar */}
         {livePrelimScore && (

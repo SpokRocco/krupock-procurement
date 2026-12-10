@@ -31,6 +31,7 @@ import { homeVisitGisRouter } from './routes/homeVisitGisRoutes.js';
 import { systemDbRouter } from './routes/systemDbRoutes.js';
 import { attendanceAnalyticsRouter } from './routes/attendanceAnalyticsRoutes.js';
 import { talentScreeningRouter } from './routes/talentScreeningRoutes.js';
+import { systemAiVoiceRouter } from './routes/systemAiVoiceRoutes.js';
 
 const app = express();
 const port = Number(process.env.API_PORT || 4000);
@@ -127,6 +128,7 @@ app.use('/api/master-directory', masterDirectoryRouter);
 app.use('/api/home-visits-gis', homeVisitGisRouter);
 app.use('/api/classroom-attendance', attendanceAnalyticsRouter);
 app.use('/api/talent-screening', talentScreeningRouter);
+app.use('/api/system/ai-voice', systemAiVoiceRouter);
 app.use('/api/system', systemDbRouter);
 app.use('/api/procurement', procurementEgpRouter);
 app.use('/api', dashboardAndMenuRouter);

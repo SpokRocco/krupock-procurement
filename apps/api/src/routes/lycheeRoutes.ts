@@ -19,6 +19,10 @@ import {
   generateLycheeReply,
   synthesizeLycheeSpeech,
 } from '../services/lycheeAiService.js';
+import {
+  getEffectiveGeminiApiKey,
+  isVoiceProviderReady,
+} from '../services/aiVoicePlatformService.js';
 import type {
   LycheeChatLogEntity,
   LycheeKnowledgeDocEntity,
@@ -55,7 +59,8 @@ lycheeRouter.get('/public', (_req, res) => {
       knowledgeCount: activeDocs.length,
       conversationCount: logs.length,
       driveDocsCount: activeDocs.filter((d) => d.source_type === 'GOOGLE_DRIVE').length,
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
+      geminiConfigured: Boolean(getEffectiveGeminiApiKey(db)),
+      centralVoice: isVoiceProviderReady(db, 'lychee'),
     },
     quickPrompts: [
       'แนะนำโรงเรียนบ้านหาดเค็ดหน่อยค่ะ',
@@ -103,6 +108,7 @@ lycheeRouter.post('/chat', async (req, res) => {
   let audio = null;
   if (parsed.data.includeAudio) {
     audio = await synthesizeLycheeSpeech({
+      db,
       text: result.answerTh,
       config: cfg,
       apiKey: parsed.data.apiKey,
@@ -121,7 +127,7 @@ lycheeRouter.post('/chat', async (req, res) => {
     confidence: Number(result.confidence.toFixed(2)),
     helpful_rating: null,
     promoted_to_kb: false,
-    audio_generated: Boolean(audio && audio.mode === 'gemini-3.8-tts'),
+    audio_generated: Boolean(audio && audio.mode !== 'browser-tts'),
     created_at: new Date().toISOString(),
   };
 
@@ -152,6 +158,7 @@ lycheeRouter.post('/tts', async (req, res) => {
   }
   const db = getDb();
   const audio = await synthesizeLycheeSpeech({
+    db,
     text: parsed.data.text,
     config: db.lycheeConfig!,
     voiceOverride: parsed.data.voiceName,
@@ -187,7 +194,8 @@ lycheeRouter.get('/config', authenticateJwt, (_req, res) => {
   res.json({
     ok: true,
     config: db.lycheeConfig,
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
+    geminiConfigured: Boolean(getEffectiveGeminiApiKey(db)),
+    centralVoice: isVoiceProviderReady(db, 'lychee'),
   });
 });
 
@@ -233,7 +241,9 @@ lycheeRouter.post(
   authenticateJwt,
   requireRole('SUPER_ADMIN', 'MODULE_LEAD'),
   async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
     const result = await designLycheeCustomVoice({
+      db,
       displayName: req.body?.displayName,
       personaDescription: req.body?.personaDescription,
       apiKey: req.body?.apiKey,
@@ -244,11 +254,14 @@ lycheeRouter.post(
       return;
     }
 
-    const db = getDb();
     db.lycheeConfig!.custom_voice_id = result.voiceId;
     db.lycheeConfig!.voice_provider = 'GEMINI_TTS';
     db.lycheeConfig!.updated_by = req.authUser!.id;
     db.lycheeConfig!.updated_at = new Date().toISOString();
+    if (db.aiVoiceConfig) {
+      db.aiVoiceConfig.lychee_gemini_voice_id = result.voiceId;
+      db.aiVoiceConfig.lychee_voice_provider = 'GEMINI_VOICE_CLONE';
+    }
     saveDb(db);
 
     logAudit(

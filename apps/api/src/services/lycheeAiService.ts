@@ -12,14 +12,20 @@ import type {
   PlatformDatabase,
 } from '../types/storeTypes.js';
 
+import {
+  getEffectiveGeminiApiKey,
+  synthesizePlatformSpeech,
+} from './aiVoicePlatformService.js';
+
 const execFileAsync = promisify(execFile);
 
 const GEMINI_CHAT_MODEL = 'gemini-4-hydrogen';
-const GEMINI_TTS_PRIMARY = 'gemini-3.8-flash-lite-tts';
+// gemini-3.8-flash-tts supports Thai (th-TH) + Voice Replication + Voice Design
+const GEMINI_TTS_PRIMARY = 'gemini-3.8-flash-tts';
 const GEMINI_TTS_FALLBACK = 'gemini-3.8-flash-tts';
 
-function resolveGeminiKey(userApiKey?: string): string {
-  return (userApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+function resolveGeminiKey(userApiKey?: string, db?: PlatformDatabase): string {
+  return getEffectiveGeminiApiKey(db, userApiKey);
 }
 
 function normalizeText(input: string): string {
@@ -261,11 +267,12 @@ export async function generateLycheeReply(params: {
     .slice(0, 3)
     .reverse();
 
-  // 3. If Gemini API key is configured, use Gemini 4 Hydrogen with full RAG + Siri General persona
-  const resolvedKey = resolveGeminiKey(apiKey);
+  // 3. If Gemini API key is configured (Super Admin DB, user override, or env), use Gemini 4 Hydrogen
+  const resolvedKey = resolveGeminiKey(apiKey, db);
   if (resolvedKey) {
     try {
       const ai = new GoogleGenAI({ apiKey: resolvedKey });
+      const chatModel = db.aiVoiceConfig?.gemini_chat_model || GEMINI_CHAT_MODEL;
       const kbContext =
         matchedDocs.length > 0
           ? matchedDocs
@@ -289,7 +296,7 @@ export async function generateLycheeReply(params: {
       ].join('\n\n');
 
       const interaction = await ai.interactions.create({
-        model: GEMINI_CHAT_MODEL,
+        model: chatModel,
         system_instruction: config.system_prompt_th,
         input: promptInput,
       });
@@ -336,7 +343,7 @@ export async function generateLycheeReply(params: {
 }
 
 export interface LycheeTtsResult {
-  mode: 'gemini-3.8-tts' | 'browser-tts';
+  mode: 'gemini-3.8-tts' | 'elevenlabs-tts' | 'botnoi-tts' | 'browser-tts';
   audioBase64?: string;
   mimeType?: string;
   voiceUsed: string;
@@ -348,14 +355,44 @@ export interface LycheeTtsResult {
 export async function synthesizeLycheeSpeech(params: {
   text: string;
   config: LycheeAgentConfigEntity;
+  db?: PlatformDatabase;
   voiceOverride?: string;
   styleOverride?: string;
   apiKey?: string;
 }): Promise<LycheeTtsResult> {
-  const { text, config, voiceOverride, styleOverride, apiKey } = params;
-  const resolvedKey = resolveGeminiKey(apiKey);
+  const { text, config, db, voiceOverride, styleOverride, apiKey } = params;
+
+  // If Super Admin configured a central Voice Provider for Nong Lychee (Gemini Clone / ElevenLabs / Botnoi), use it first!
+  if (
+    db?.aiVoiceConfig &&
+    db.aiVoiceConfig.lychee_use_central_key !== false &&
+    db.aiVoiceConfig.lychee_voice_provider !== 'BROWSER_THAI'
+  ) {
+    const centralRes = await synthesizePlatformSpeech({
+      db,
+      text,
+      target: 'lychee',
+      voiceOverride,
+      styleOverride,
+      apiKeyOverride: apiKey,
+    });
+    if (centralRes.audioBase64) {
+      return {
+        mode: centralRes.mode,
+        audioBase64: centralRes.audioBase64,
+        mimeType: centralRes.mimeType,
+        voiceUsed: centralRes.voiceUsed,
+        pitch: config.speech_pitch,
+        rate: config.speech_rate,
+        note: centralRes.note,
+      };
+    }
+  }
+
+  const resolvedKey = resolveGeminiKey(apiKey, db);
   const voiceTarget = (
     voiceOverride ||
+    db?.aiVoiceConfig?.lychee_gemini_voice_id ||
     config.custom_voice_id ||
     config.gemini_voice_name ||
     'Leda'
@@ -369,15 +406,18 @@ export async function synthesizeLycheeSpeech(params: {
       pitch: config.speech_pitch,
       rate: config.speech_rate,
       note: !resolvedKey
-        ? 'ใช้เสียงพูดภาษาไทยในเบราว์เซอร์ (ใส่ GEMINI_API_KEY เพื่อเปิดเสียงสตูดิโอ Gemini 3.8 TTS)'
+        ? 'ใช้เสียงพูดภาษาไทยในเบราว์เซอร์ (ตั้งค่า API Key ในเมนูหลังบ้าน Super Admin เพื่อเปิดเสียง AI)'
         : 'ตั้งค่าให้ใช้เสียงภาษาไทยในเบราว์เซอร์',
     };
   }
 
   const ai = new GoogleGenAI({ apiKey: resolvedKey, httpOptions: { apiVersion: 'v1beta' } });
   const cleanText = text.replace(/[*#_`]/g, '').trim().slice(0, 1200);
+  const models = Array.from(
+    new Set([db?.aiVoiceConfig?.gemini_tts_model || GEMINI_TTS_PRIMARY, GEMINI_TTS_FALLBACK])
+  );
 
-  for (const model of [GEMINI_TTS_PRIMARY, GEMINI_TTS_FALLBACK]) {
+  for (const model of models) {
     try {
       const interaction = await ai.interactions.create({
         model,
@@ -430,6 +470,7 @@ export async function synthesizeLycheeSpeech(params: {
 }
 
 export async function designLycheeCustomVoice(params: {
+  db?: PlatformDatabase;
   displayName?: string;
   personaDescription?: string;
   apiKey?: string;
@@ -440,7 +481,7 @@ export async function designLycheeCustomVoice(params: {
   mimeType?: string;
   error?: string;
 }> {
-  const resolvedKey = resolveGeminiKey(params.apiKey);
+  const resolvedKey = resolveGeminiKey(params.apiKey, params.db);
   if (!resolvedKey) {
     return {
       ok: false,

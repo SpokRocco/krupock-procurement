@@ -5,20 +5,26 @@ import {
   Award,
   BarChart3,
   BookOpen,
+  Calendar,
   CheckCircle2,
   ClipboardCheck,
   Copy,
   ExternalLink,
   GraduationCap,
   Home,
+  KeyRound,
   Layers,
   Lightbulb,
   Loader2,
   Mic,
+  Plus,
   Printer,
   QrCode,
+  RotateCcw,
   School,
   Sparkles,
+  Trash2,
+  TrendingUp,
   UserCheck,
   Users,
   X,
@@ -32,7 +38,10 @@ import {
 } from '@obec/shared';
 import { apiRequest } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
-import { TalentSpiderWebChart } from '../components/talent/TalentSpiderWebChart';
+import {
+  TalentSpiderWebChart,
+  type TalentSpiderOverlaySeries,
+} from '../components/talent/TalentSpiderWebChart';
 import { StudentInteractiveTalentKiosk } from '../components/talent/StudentInteractiveTalentKiosk';
 import { TeacherTalentAssessmentPanel } from '../components/talent/TeacherTalentAssessmentPanel';
 import { TalentReportA4Modal } from '../components/talent/TalentReportA4Modal';
@@ -41,10 +50,47 @@ import type {
   TalentReportTemplateKind,
 } from '../components/talent/talentReportHtmlBuilders';
 
+interface YearlyComparisonRow {
+  academic_year: string;
+  label_th: string;
+  grade_at_year: string;
+  is_current: boolean;
+  assessed_students: number;
+  total_sessions: number;
+  strokeColor: string;
+  fillColor: string;
+  domainPcts: Record<ObecTalentDomainKey, number>;
+  passedDomains: ObecTalentDomainKey[];
+  overallAvgPct: number;
+}
+
+interface LongitudinalDeltaRow {
+  domainKey: ObecTalentDomainKey;
+  shortTh: string;
+  nameTh: string;
+  baselineYear: string | null;
+  latestYear: string | null;
+  startPct: number;
+  endPct: number;
+  deltaPct: number;
+  trend: 'UP' | 'DOWN' | 'FLAT';
+}
+
 interface AnalyticsApiResponse extends TalentAnalyticsPayload {
   ok: boolean;
+  default_academic_year?: string;
   available_years: string[];
-  level_groups: Array<{ key: string; labelTh: string; shortTh: string; grades: string[] }>;
+  years_with_data?: string[];
+  level_groups: Array<{
+    key: string;
+    labelTh: string;
+    shortTh: string;
+    grades: string[];
+    colorHex?: string;
+    fillHex?: string;
+  }>;
+  yearlyComparison?: YearlyComparisonRow[];
+  longitudinalDeltas?: LongitudinalDeltaRow[];
   allStudentsBrief: Array<{
     student_id: string;
     student_number: number;
@@ -54,6 +100,7 @@ interface AnalyticsApiResponse extends TalentAnalyticsPayload {
     level_group: string;
     assessed: boolean;
     standout_count: number;
+    cleared_domains?: ObecTalentDomainKey[];
   }>;
 }
 
@@ -77,7 +124,7 @@ export const TalentScreeningInnovationPage: React.FC<{
   onNavigate?: (route: string) => void;
 }> = ({ onNavigate }) => {
   const qc = useQueryClient();
-  const { user } = useAuth();
+  const { user, effectiveRole } = useAuth();
 
   const [activeTab, setActiveTab] = useState<
     'dashboard' | 'student_mode' | 'teacher_mode' | 'recommendations'
@@ -88,7 +135,10 @@ export const TalentScreeningInnovationPage: React.FC<{
   const [levelGroup, setLevelGroup] = useState<string>('UPPER_PRIMARY');
   const [gradeLevel, setGradeLevel] = useState<string>('ป.4');
   const [studentId, setStudentId] = useState<string>('');
-  const [academicYear, setAcademicYear] = useState<string>('2569');
+  const [academicYear, setAcademicYear] = useState<string>('');
+  const [customYears, setCustomYears] = useState<string[]>([]);
+  const [compareMode, setCompareMode] = useState<'SINGLE' | 'YEARS' | 'LEVEL_GROUPS'>('SINGLE');
+  const [selectedCompareYears, setSelectedCompareYears] = useState<string[]>([]);
   const [respondentFilter, setRespondentFilter] = useState<'ALL' | 'STUDENT_SELF' | 'TEACHER_OBSERVER'>('ALL');
 
   // Recommendation studio state
@@ -145,6 +195,7 @@ export const TalentScreeningInnovationPage: React.FC<{
       gradeLevel,
       studentId,
       academicYear,
+      selectedCompareYears.join(','),
       respondentFilter,
     ],
     queryFn: () => {
@@ -152,15 +203,114 @@ export const TalentScreeningInnovationPage: React.FC<{
         scope,
         level_group: levelGroup,
         grade_level: gradeLevel,
-        academic_year: academicYear,
         respondent_filter: respondentFilter,
       });
+      if (academicYear) qs.set('academic_year', academicYear);
       if (studentId) qs.set('student_id', studentId);
+      if (selectedCompareYears.length > 0) qs.set('compare_years', selectedCompareYears.join(','));
       return apiRequest<AnalyticsApiResponse>(`/talent-screening/analytics?${qs.toString()}`);
     },
   });
 
   const data = analyticsQuery.data || null;
+  const activeAcademicYear =
+    academicYear || data?.default_academic_year || data?.academic_year || '2569';
+
+  // Always default to the school's current active academic year once fetched
+  useEffect(() => {
+    if (!academicYear && data?.default_academic_year) {
+      setAcademicYear(data.default_academic_year);
+    }
+  }, [academicYear, data?.default_academic_year]);
+
+  const allAvailableYears = useMemo(() => {
+    const set = new Set<string>([
+      ...(data?.available_years || [activeAcademicYear]),
+      ...customYears,
+    ]);
+    return Array.from(set)
+      .filter((y) => /^\d{4}$/.test(y))
+      .sort((a, b) => Number(b) - Number(a));
+  }, [data?.available_years, customYears, activeAcademicYear]);
+
+  const handleAddCustomYear = () => {
+    const raw = window.prompt('กรอกปีการศึกษา พ.ศ. ที่ต้องการเพิ่ม (เช่น 2566, 2570, 2575):', '');
+    if (!raw) return;
+    const cleaned = raw.trim();
+    if (!/^\d{4}$/.test(cleaned)) {
+      showToast('กรุณากรอกปีการศึกษาเป็นตัวเลข 4 หลัก เช่น 2570');
+      return;
+    }
+    setCustomYears((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]));
+    setAcademicYear(cleaned);
+    showToast(`สลับไปยังปีการศึกษา ${cleaned} แล้ว`);
+  };
+
+  const toggleCompareYear = (yr: string) => {
+    setCompareMode('YEARS');
+    setSelectedCompareYears((prev) => {
+      if (prev.includes(yr)) return prev.filter((x) => x !== yr);
+      return [...prev, yr].slice(0, 5);
+    });
+  };
+
+  // Multi-color Spider Web overlay series (for Year-vs-Year OR Level-Group-vs-Level-Group comparison)
+  const spiderOverlaySeries = useMemo<TalentSpiderOverlaySeries[] | undefined>(() => {
+    if (!data) return undefined;
+    if (compareMode === 'LEVEL_GROUPS') {
+      const palette: Array<{ stroke: string; fill: string }> = [
+        { stroke: '#d97706', fill: 'rgba(217,119,6,0.16)' },
+        { stroke: '#059669', fill: 'rgba(5,150,105,0.16)' },
+        { stroke: '#4f46e5', fill: 'rgba(79,70,229,0.20)' },
+        { stroke: '#e11d48', fill: 'rgba(225,29,72,0.16)' },
+      ];
+      const series = (data.levelGroupComparison || []).map((lg, idx) => ({
+        id: `lg-${lg.key}`,
+        label: `${lg.shortTh} (${lg.assessedStudents}/${lg.totalStudents})`,
+        strokeColor: palette[idx % palette.length].stroke,
+        fillColor: palette[idx % palette.length].fill,
+        values: lg.domainAverages as Partial<Record<ObecTalentDomainKey, number>>,
+      }));
+      return series.length >= 2 ? series : undefined;
+    }
+    if (compareMode === 'YEARS') {
+      const rows = data.yearlyComparison || [];
+      if (rows.length >= 2) {
+        return rows.map((r) => ({
+          id: `yr-${r.academic_year}`,
+          label: r.label_th,
+          strokeColor: r.strokeColor,
+          fillColor: r.fillColor,
+          dashed: !r.is_current,
+          values: r.domainPcts,
+        }));
+      }
+    }
+    return undefined;
+  }, [data, compareMode]);
+
+  const quickClearMutation = useMutation({
+    mutationFn: (payload: {
+      mode: 'STUDENT_ALL' | 'STUDENT_DOMAIN' | 'GRADE_ALL';
+      student_id?: string;
+      grade_level?: string;
+      domain_key?: ObecTalentDomainKey;
+    }) =>
+      apiRequest<{ ok: boolean; messageTh: string }>('/talent-screening/sessions/clear', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...payload,
+          academic_year: activeAcademicYear === 'ALL' ? data?.default_academic_year || '2569' : activeAcademicYear,
+        }),
+      }),
+    onSuccess: (res) => {
+      showToast(res.messageTh || 'เคลียร์ข้อมูลในฐานข้อมูลเรียบร้อยแล้ว');
+      refreshAll();
+    },
+    onError: (e: unknown) => {
+      showToast(e instanceof Error ? e.message : 'เคลียร์ข้อมูลไม่สำเร็จ');
+    },
+  });
 
   useEffect(() => {
     if (data?.selectedStudentDetail && !studentId) {
@@ -247,6 +397,19 @@ export const TalentScreeningInnovationPage: React.FC<{
             >
               <Home className="w-4 h-4" /> กลับไปยังหน้าต่างหลัก
             </button>
+            {effectiveRole === 'SUPER_ADMIN' && (
+              <button
+                type="button"
+                onClick={() =>
+                  onNavigate
+                    ? onNavigate('/system/cms?tab=AI_VOICE')
+                    : (window.location.href = '/system/cms?tab=AI_VOICE')
+                }
+                className="px-4 py-2.5 rounded-full bg-slate-900/75 hover:bg-slate-900 border border-amber-300/60 text-amber-200 font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition"
+              >
+                <KeyRound className="w-4 h-4" /> ตั้งค่า API Key &amp; เสียงพากย์
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setQrModalOpen(true)}
@@ -422,19 +585,31 @@ export const TalentScreeningInnovationPage: React.FC<{
                 <option value="TEACHER_OBSERVER">เฉพาะครู / ผู้วิจัยประเมิน</option>
               </select>
 
-              <select
-                aria-label="เลือกปีการศึกษา"
-                value={academicYear}
-                onChange={(e) => setAcademicYear(e.target.value)}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-black"
-              >
-                {(data?.available_years || ['2569']).map((y) => (
-                  <option key={y} value={y}>
-                    ปีการศึกษา {y}
-                  </option>
-                ))}
-                <option value="ALL">ทุกปีการศึกษา</option>
-              </select>
+              <div className="inline-flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-indigo-500" />
+                <select
+                  aria-label="เลือกปีการศึกษา"
+                  value={activeAcademicYear}
+                  onChange={(e) => setAcademicYear(e.target.value)}
+                  className="rounded-xl border border-indigo-200 dark:border-slate-700 bg-indigo-50/70 dark:bg-slate-950 px-2.5 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
+                >
+                  {allAvailableYears.map((y) => (
+                    <option key={y} value={y}>
+                      ปีการศึกษา {y}
+                      {y === data?.default_academic_year ? ' (ปัจจุบัน)' : ''}
+                    </option>
+                  ))}
+                  <option value="ALL">รวมทุกปีการศึกษา</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleAddCustomYear}
+                  title="เพิ่มปีการศึกษาใหม่ (ไม่จำกัดปี)"
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-100 dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 font-black inline-flex items-center gap-0.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> ปีใหม่
+                </button>
+              </div>
             </div>
           </div>
 
@@ -516,9 +691,77 @@ export const TalentScreeningInnovationPage: React.FC<{
                     </button>
                   </div>
 
+                  {/* Multi-Color Spider Web Comparison Mode Switcher */}
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-black text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
+                        <TrendingUp className="w-3.5 h-3.5 text-indigo-600" />
+                        เปรียบเทียบสีบน Spider Web:
+                      </span>
+                      {(
+                        [
+                          { id: 'SINGLE', label: `ปี ${activeAcademicYear} (เดี่ยว)` },
+                          { id: 'YEARS', label: 'เทียบย้อนหลังรายปี (แยกสี)' },
+                          { id: 'LEVEL_GROUPS', label: 'เทียบ 4 ช่วงชั้น (แยกสี)' },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setCompareMode(m.id);
+                            if (m.id === 'YEARS' && selectedCompareYears.length === 0) {
+                              const others = allAvailableYears
+                                .filter((y) => y !== activeAcademicYear)
+                                .slice(0, 2);
+                              setSelectedCompareYears(others);
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[10.5px] font-black transition cursor-pointer ${
+                            compareMode === m.id
+                              ? 'bg-indigo-600 text-white shadow-xs'
+                              : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-indigo-400'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {compareMode === 'YEARS' && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                        <span className="text-[10.5px] font-bold text-slate-500">
+                          เลือกปีเปรียบเทียบกับปี {activeAcademicYear}:
+                        </span>
+                        {allAvailableYears
+                          .filter((y) => y !== activeAcademicYear)
+                          .map((y) => {
+                            const active = selectedCompareYears.includes(y);
+                            const hasData = (data.years_with_data || []).includes(y);
+                            return (
+                              <button
+                                key={`cmp-${y}`}
+                                type="button"
+                                onClick={() => toggleCompareYear(y)}
+                                className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black border cursor-pointer transition ${
+                                  active
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                                }`}
+                              >
+                                ปี {y}
+                                {hasData ? ' ●' : ''}
+                              </button>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+
                   <TalentSpiderWebChart
                     primaryLabel={data.scope_title}
                     compareLabel="ค่าเฉลี่ยทั้งโรงเรียน"
+                    series={spiderOverlaySeries}
                     axes={data.spiderWeb.map((ax) => ({
                       domainKey: ax.domainKey,
                       shortTh: ax.shortTh,
@@ -582,6 +825,112 @@ export const TalentScreeningInnovationPage: React.FC<{
                 </div>
               </div>
 
+              {/* LONGITUDINAL MULTI-YEAR GROWTH TABLE (Shown whenever Years Compare is active or >1 year compared) */}
+              {(compareMode === 'YEARS' || (data.yearlyComparison || []).length >= 2) &&
+                (data.yearlyComparison || []).length >= 2 && (
+                  <div className="rounded-[24px] border border-indigo-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-xs space-y-3 overflow-x-auto">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <TrendingUp className="w-4 h-4 text-indigo-600" />
+                          ตารางเปรียบเทียบพัฒนาการแววความสามารถพิเศษย้อนหลังรายปีการศึกษา ({data.scope_title})
+                        </h3>
+                        <p className="text-[11px] text-slate-500">
+                          เทียบคะแนนร้อยละทั้ง 8 ด้านระหว่างปีการศึกษาที่เลือกด้วยสีเดียวกับแผนผัง Spider Web ด้านบน
+                        </p>
+                      </div>
+                    </div>
+
+                    <table className="w-full min-w-[780px] text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500">
+                          <th className="py-2 px-2">ปีการศึกษา</th>
+                          <th className="py-2 px-2 text-center">ประเมินแล้ว</th>
+                          {OBEC_TALENT_DOMAINS.map((d) => (
+                            <th key={`th-${d.key}`} className="py-2 px-1.5 text-center">
+                              {d.emoji} {d.shortTh.replace('ด้าน', '')}
+                            </th>
+                          ))}
+                          <th className="py-2 px-2 text-center">เฉลี่ยรวม</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {(data.yearlyComparison || []).map((yr) => (
+                          <tr key={`row-${yr.academic_year}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td className="py-2 px-2 font-black whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1.5">
+                                <span
+                                  className="w-3 h-3 rounded-sm inline-block border-2"
+                                  style={{ backgroundColor: yr.fillColor, borderColor: yr.strokeColor }}
+                                />
+                                <span>{yr.label_th}</span>
+                                {yr.is_current && (
+                                  <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[9.5px]">
+                                    ปีที่เลือก
+                                  </span>
+                                )}
+                              </span>
+                            </td>
+                            <td className="py-2 px-2 text-center font-mono font-bold">
+                              {yr.assessed_students} คน
+                            </td>
+                            {OBEC_TALENT_DOMAINS.map((d) => {
+                              const val = Number(yr.domainPcts[d.key] || 0);
+                              return (
+                                <td key={`${yr.academic_year}-${d.key}`} className="py-2 px-1.5 text-center font-mono">
+                                  {yr.assessed_students > 0 ? (
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[11px] font-black ${
+                                        val >= 50
+                                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                                          : 'text-slate-600 dark:text-slate-300'
+                                      }`}
+                                    >
+                                      {val.toFixed(0)}%
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-300">-</span>
+                                  )}
+                                </td>
+                              );
+                            })}
+                            <td className="py-2 px-2 text-center font-mono font-black text-indigo-700 dark:text-indigo-300">
+                              {yr.assessed_students > 0 ? `${yr.overallAvgPct.toFixed(1)}%` : '-'}
+                            </td>
+                          </tr>
+                        ))}
+
+                        {/* Automatic Growth Delta Row when >= 2 years have recorded data */}
+                        {(data.longitudinalDeltas || []).some((d) => d.baselineYear && d.latestYear) && (
+                          <tr className="bg-indigo-50/50 dark:bg-indigo-950/20 font-black">
+                            <td className="py-2 px-2 text-indigo-800 dark:text-indigo-200" colSpan={2}>
+                              แนวโน้มพัฒนาการ ({data.longitudinalDeltas?.[0]?.baselineYear} →{' '}
+                              {data.longitudinalDeltas?.[0]?.latestYear})
+                            </td>
+                            {(data.longitudinalDeltas || []).map((dl) => (
+                              <td key={`dl-${dl.domainKey}`} className="py-2 px-1.5 text-center font-mono text-[11px]">
+                                <span
+                                  className={
+                                    dl.trend === 'UP'
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : dl.trend === 'DOWN'
+                                      ? 'text-rose-600 dark:text-rose-300'
+                                      : 'text-slate-500'
+                                  }
+                                >
+                                  {dl.trend === 'UP' ? '↑ +' : dl.trend === 'DOWN' ? '↓ ' : '= '}
+                                  {dl.deltaPct}%
+                                </span>
+                              </td>
+                            ))}
+                            <td className="py-2 px-2 text-center text-indigo-700">-</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
               {/* INDIVIDUAL STUDENT DEEP PROFILE (Shown when scope === 'student') */}
               {scope === 'student' && data.selectedStudentDetail && (
                 <div className="rounded-[24px] border-2 border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
@@ -629,6 +978,62 @@ export const TalentScreeningInnovationPage: React.FC<{
                       </span>
                     </div>
                   )}
+
+                  {/* Teacher Full-Access Quick Clear Bar right inside Individual Student Profile */}
+                  <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-black text-rose-800 dark:text-rose-200 inline-flex items-center gap-1.5">
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        เคลียร์ข้อมูลในฐานข้อมูลให้ {data.selectedStudentDetail.full_name} เข้าตอบคำถามใหม่ (ปี {activeAcademicYear}):
+                      </span>
+                      <button
+                        type="button"
+                        disabled={quickClearMutation.isPending}
+                        onClick={() => {
+                          if (
+                            !window.confirm(
+                              `ยืนยันเคลียร์ผลวัดแววทั้งหมดของ ${data.selectedStudentDetail!.full_name} ปีการศึกษา ${activeAcademicYear} เพื่อให้เด็กตอบใหม่ใช่หรือไม่?`
+                            )
+                          ) {
+                            return;
+                          }
+                          quickClearMutation.mutate({
+                            mode: 'STUDENT_ALL',
+                            student_id: data.selectedStudentDetail!.student_id,
+                          });
+                        }}
+                        className="px-3 py-1 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3 h-3" /> เคลียร์ทั้งหมด (ทั้ง 8 ด้าน)
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {OBEC_TALENT_DOMAINS.map((dom) => (
+                        <button
+                          key={`qclr-${dom.key}`}
+                          type="button"
+                          disabled={quickClearMutation.isPending}
+                          onClick={() => {
+                            if (
+                              !window.confirm(
+                                `ยืนยันเคลียร์เฉพาะ "${dom.nameTh}" ของ ${data.selectedStudentDetail!.full_name} (ปี ${activeAcademicYear}) เพื่อให้เด็กตอบใหม่ใช่หรือไม่?`
+                              )
+                            ) {
+                              return;
+                            }
+                            quickClearMutation.mutate({
+                              mode: 'STUDENT_DOMAIN',
+                              student_id: data.selectedStudentDetail!.student_id,
+                              domain_key: dom.key,
+                            });
+                          }}
+                          className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 text-rose-800 dark:text-rose-200 font-bold text-[10.5px] cursor-pointer transition disabled:opacity-50"
+                        >
+                          {dom.emoji} เคลียร์{dom.shortTh}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
                   {/* Per-Student Tailored Development Recommendations Preview */}
                   {data.selectedStudentDetail.recommendations.length > 0 && (
@@ -832,7 +1237,10 @@ export const TalentScreeningInnovationPage: React.FC<{
       {/* TAB 2: MODE 1 — INTERACTIVE STUDENT SELF-ASSESSMENT (AUTO-TTS!)   */}
       {/* ================================================================= */}
       {activeTab === 'student_mode' && (
-        <StudentInteractiveTalentKiosk onCompleted={refreshAll} />
+        <StudentInteractiveTalentKiosk
+          academicYear={activeAcademicYear === 'ALL' ? data?.default_academic_year || '2569' : activeAcademicYear}
+          onCompleted={refreshAll}
+        />
       )}
 
       {/* ================================================================= */}
@@ -841,7 +1249,9 @@ export const TalentScreeningInnovationPage: React.FC<{
       {activeTab === 'teacher_mode' && (
         <TeacherTalentAssessmentPanel
           students={data?.allStudentsBrief || []}
-          academicYear={academicYear === 'ALL' ? '2569' : academicYear}
+          academicYear={activeAcademicYear === 'ALL' ? data?.default_academic_year || '2569' : activeAcademicYear}
+          availableYears={allAvailableYears}
+          onChangeAcademicYear={(yr) => setAcademicYear(yr)}
           initialStudentId={studentId}
           onSaved={(msg) => {
             showToast(msg);
@@ -1195,6 +1605,7 @@ export const TalentScreeningInnovationPage: React.FC<{
         onClose={() => setReportModal((p) => ({ ...p, open: false }))}
         initialTemplate={reportModal.template}
         analytics={data}
+        overlaySeries={spiderOverlaySeries}
         isLoadingScope={analyticsQuery.isFetching}
         onTemplateChange={(tpl) => {
           if (tpl === 'INDIVIDUAL_A4_P' && scope !== 'student') setScope('student');

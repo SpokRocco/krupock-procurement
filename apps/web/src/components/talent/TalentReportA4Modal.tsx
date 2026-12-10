@@ -14,12 +14,14 @@ import {
   type TalentAnalyticsPayload,
   type TalentReportTemplateKind,
 } from './talentReportHtmlBuilders';
+import type { TalentSpiderOverlaySeries } from './TalentSpiderWebChart';
 
 interface TalentReportA4ModalProps {
   open: boolean;
   onClose: () => void;
   initialTemplate?: TalentReportTemplateKind;
   analytics: TalentAnalyticsPayload | null;
+  overlaySeries?: TalentSpiderOverlaySeries[];
   isLoadingScope?: boolean;
   onTemplateChange?: (tpl: TalentReportTemplateKind) => void;
   researcherName: string;
@@ -42,6 +44,7 @@ export const TalentReportA4Modal: React.FC<TalentReportA4ModalProps> = ({
   onClose,
   initialTemplate = 'SCHOOL_A4_L',
   analytics,
+  overlaySeries,
   isLoadingScope = false,
   onTemplateChange,
   researcherName,
@@ -75,10 +78,11 @@ export const TalentReportA4Modal: React.FC<TalentReportA4ModalProps> = ({
     return buildObecTalentA4Html({
       template,
       analytics,
+      overlaySeries,
       researcherName,
       dateLabelTh,
     });
-  }, [template, analytics, researcherName, dateLabelTh]);
+  }, [template, analytics, overlaySeries, researcherName, dateLabelTh]);
 
   if (!open || !analytics) return null;
 

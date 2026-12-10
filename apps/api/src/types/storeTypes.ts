@@ -914,6 +914,7 @@ export interface PlatformDatabase {
   iotTelemetryPoints?: IotTelemetryPointEntity[];
   iotWateringLogs?: IotWateringLogEntity[];
   talentScreeningSessions?: TalentScreeningSessionEntity[];
+  aiVoiceConfig?: AiVoicePlatformConfigEntity;
   schoolGisCenter?: SchoolGisCenterConfig;
   studentHomeVisitGis?: StudentHomeVisitGisEntity[];
   generalTasks: GeneralTaskEntity[];
@@ -1147,6 +1148,36 @@ export interface StudentHomeVisitGisEntity {
   updated_at: string;
 }
 
+export type AiVoiceProviderType =
+  | 'BROWSER_THAI'
+  | 'GEMINI_VOICE_CLONE'
+  | 'ELEVENLABS_VOICE_CLONE'
+  | 'BOTNOI_VOICE';
+
+export interface AiVoicePlatformConfigEntity {
+  gemini_api_key: string;
+  gemini_chat_model: string;
+  gemini_tts_model: string;
+  elevenlabs_api_key: string;
+  elevenlabs_model: string;
+  botnoi_token: string;
+  // Special Talent Screening voice config
+  talent_voice_provider: AiVoiceProviderType;
+  talent_gemini_voice_id: string;
+  talent_elevenlabs_voice_id: string;
+  talent_botnoi_speaker_id: string;
+  talent_voice_style_th: string;
+  // Nong Lychee AI brain + voice config
+  lychee_use_central_key: boolean;
+  lychee_voice_provider: AiVoiceProviderType;
+  lychee_gemini_voice_id: string;
+  lychee_elevenlabs_voice_id: string;
+  lychee_botnoi_speaker_id: string;
+  lychee_voice_style_th: string;
+  updated_by: string | null;
+  updated_at: string;
+}
+
 export interface TalentScreeningSessionEntity {
   id: string;
   student_id: string;
@@ -1165,6 +1196,10 @@ export interface TalentScreeningSessionEntity {
   respondent_name: string;
   used_audio_reader: boolean;
   answers: Record<string, boolean>;
+  /** Domains cleared individually by teacher so student can re-answer ONLY those domains cleanly */
+  cleared_domains?: ObecTalentDomainKey[];
+  /** Per-domain isolated answer overrides when student re-answers a cleared preliminary domain */
+  domain_answer_overrides?: Partial<Record<ObecTalentDomainKey, Record<string, boolean>>>;
   prelim_result?: PrelimScoringResult;
   specific_result?: SpecificScoringResult;
   duration_seconds?: number;

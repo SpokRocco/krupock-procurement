@@ -171,7 +171,7 @@ export interface LycheeChatLogDto {
 }
 
 export interface LycheeAudioPayloadDto {
-  mode: 'gemini-3.8-tts' | 'browser-tts';
+  mode: 'gemini-3.8-tts' | 'elevenlabs-tts' | 'botnoi-tts' | 'browser-tts';
   audioBase64?: string;
   mimeType?: string;
   voiceUsed: string;

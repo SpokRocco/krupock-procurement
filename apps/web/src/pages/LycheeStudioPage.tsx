@@ -66,7 +66,9 @@ const SCHOOL_DRIVE_PRESETS = [
   },
 ];
 
-export const LycheeStudioPage: React.FC = () => {
+export const LycheeStudioPage: React.FC<{ onNavigate?: (route: string) => void }> = ({
+  onNavigate,
+}) => {
   const { effectiveRole } = useAuth();
   const qc = useQueryClient();
   const canEdit = ['SUPER_ADMIN', 'MODULE_LEAD', 'TEACHER_STAFF'].includes(effectiveRole);
@@ -115,9 +117,12 @@ export const LycheeStudioPage: React.FC = () => {
   const configQuery = useQuery({
     queryKey: ['lychee-admin-config'],
     queryFn: () =>
-      apiRequest<{ ok: boolean; config: LycheeAgentConfigDto; geminiConfigured: boolean }>(
-        '/lychee/config'
-      ),
+      apiRequest<{
+        ok: boolean;
+        config: LycheeAgentConfigDto;
+        geminiConfigured: boolean;
+        centralVoice?: { ready: boolean; provider: string; voiceLabel: string };
+      }>('/lychee/config'),
   });
 
   const kbQuery = useQuery({
@@ -294,7 +299,7 @@ export const LycheeStudioPage: React.FC = () => {
           apiKey: apiKeyInput.trim() || undefined,
         }),
       });
-      if (res.audio.mode === 'gemini-3.8-tts' && res.audio.audioBase64) {
+      if (res.audio.mode !== 'browser-tts' && res.audio.audioBase64) {
         const el = new Audio(`data:${res.audio.mimeType || 'audio/wav'};base64,${res.audio.audioBase64}`);
         await el.play();
         showToast(`กำลังเล่นเสียงสตูดิโอ ${res.audio.voiceUsed}`);
@@ -369,6 +374,19 @@ export const LycheeStudioPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {effectiveRole === 'SUPER_ADMIN' && (
+              <button
+                type="button"
+                onClick={() =>
+                  onNavigate
+                    ? onNavigate('/system/cms?tab=AI_VOICE')
+                    : (window.location.href = '/system/cms?tab=AI_VOICE')
+                }
+                className="px-4 py-2.5 rounded-full bg-slate-900/80 hover:bg-slate-900 border border-amber-300/70 text-amber-200 text-xs font-black shadow-md flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <KeyRound className="w-4 h-4" /> ตั้งค่า API Key &amp; เสียงโคลน (Super Admin)
+              </button>
+            )}
             <button
               type="button"
               onClick={() => window.dispatchEvent(new Event('krupock:open-lychee'))}
@@ -514,6 +532,35 @@ export const LycheeStudioPage: React.FC = () => {
             <h2 className="text-sm font-extrabold flex items-center gap-2">
               <Volume2 className="w-4 h-4 text-[#FF4D6D]" /> ระบบเจนเสียงเด็กนักเรียนประถม (Gemini 3.8 TTS + ไทย)
             </h2>
+
+            {/* Live Central Super Admin API Key & Voice Sync Card */}
+            <div className="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 p-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="space-y-0.5">
+                <div className="font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
+                  สถานะ API Key &amp; เสียงพากย์กลางจาก Super Admin:
+                </div>
+                <div className="text-slate-600 dark:text-slate-300 font-bold">
+                  Gemini AI: {configQuery.data?.geminiConfigured ? '✓ เชื่อมต่อแล้ว' : 'ยังไม่ตั้งค่า'} · เสียงปัจจุบัน:{' '}
+                  <span className="text-indigo-700 dark:text-indigo-300">
+                    {configQuery.data?.centralVoice?.voiceLabel || 'เสียงภาษาไทยเบราว์เซอร์'}
+                  </span>
+                </div>
+              </div>
+              {effectiveRole === 'SUPER_ADMIN' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigate
+                      ? onNavigate('/system/cms?tab=AI_VOICE')
+                      : (window.location.href = '/system/cms?tab=AI_VOICE')
+                  }
+                  className="px-3 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[10.5px] cursor-pointer"
+                >
+                  ปรับแต่ง API Key / เสียงโคลน →
+                </button>
+              )}
+            </div>
 
             <div className="space-y-2.5">
               <label className="space-y-1 block">
