@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/apiClient';
 import { resizeImageFileToDataUrl } from '../lib/imageResizeHelper';
-import { generateA4PdfFromHtmlString, triggerBlobDownload } from '../lib/pdfGenerator';
+import { generateA4PdfFromHtmlString, OFFICIAL_TH_SARABUN_FONT_CSS, triggerBlobDownload } from '../lib/pdfGenerator';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 
 interface StudentRowDto {
@@ -386,10 +386,10 @@ export const StudentIdCardStudioPage: React.FC = () => {
     return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"/>
     <title>พิมพ์บัตรประจำตัวนักเรียน (${studentsToPrint.length} ใบ)</title>
     <style>
-      @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap');
+      ${OFFICIAL_TH_SARABUN_FONT_CSS}
       @page { size: A4 portrait; margin: 7mm; }
       * { box-sizing: border-box; }
-      body { font-family: "Sarabun","TH SarabunPSK",sans-serif; margin: 0; padding: 8px; background: #cbd5e1; color: #0f172a; }
+      body { font-family: "TH Sarabun New","TH SarabunPSK",sans-serif; margin: 0; padding: 8px; background: #cbd5e1; color: #0f172a; }
       .a4-page { width: 210mm; min-height: 297mm; margin: 0 auto 12px; background: #fff; padding: 7mm 8mm; page-break-after: always; }
       .a4-page:last-child { page-break-after: auto; }
       .pnote { font-size: 8.5pt; color: #475569; text-align: center; margin-bottom: 4mm; font-weight: 700; }
@@ -766,7 +766,7 @@ export const StudentIdCardStudioPage: React.FC = () => {
                     onChange={async (e) => {
                       const f = e.target.files?.[0];
                       if (!f) return;
-                      const url = await resizeImageFileToDataUrl(f, 900, 600, 0.85);
+                      const url = await resizeImageFileToDataUrl(f, 1200, 800, 0.8, 'id_cards');
                       setCustomBgUrl(url);
                       showToast('นำเข้าภาพพื้นหลังต้นแบบบัตรเรียบร้อย!');
                     }}
@@ -984,7 +984,7 @@ export const StudentIdCardStudioPage: React.FC = () => {
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
                         if (!f) return;
-                        const dataUrl = await resizeImageFileToDataUrl(f, 320, 400, 0.85);
+                        const dataUrl = await resizeImageFileToDataUrl(f, 600, 750, 0.8, 'students');
                         uploadPhotoMutation.mutate({ id: s.id, photo_url: dataUrl });
                       }}
                     />

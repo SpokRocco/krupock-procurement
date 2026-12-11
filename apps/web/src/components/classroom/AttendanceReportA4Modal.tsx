@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { downloadGenuineDocxFromHtml } from '../../lib/apiClient';
-import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
+import { generateA4PdfFromIframe, OFFICIAL_TH_SARABUN_FONT_CSS, triggerBlobDownload } from '../../lib/pdfGenerator';
 import {
   buildMiRadarSvgMarkup,
   type StudentMiAnalysisDto,
@@ -574,11 +574,11 @@ export function buildAttendanceReportA4Html(params: {
   <meta charset="utf-8" />
   <title>รายงานสถิติการมาเรียนและพหุปัญญา — ${esc(school.schoolName)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+    ${forWord ? '' : OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 portrait; margin: 12mm 14mm; }
     * { box-sizing: border-box; }
     body {
-      font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
+      font-family: "TH Sarabun New", "TH SarabunPSK", sans-serif;
       font-size: 16pt;
       line-height: 1.32;
       color: #111827;

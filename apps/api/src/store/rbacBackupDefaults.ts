@@ -1,0 +1,93 @@
+import type { PlatformDatabase } from '../types/storeTypes.js';
+
+/**
+ * Ensures Invite Codes, Backup Logs, and Super Admin-only RBAC/Backup sidebar menus exist.
+ */
+export function ensureRbacBackupDefaults(db: PlatformDatabase): void {
+  const nowIso = new Date().toISOString();
+
+  if (!Array.isArray(db.inviteCodes)) {
+    db.inviteCodes = [];
+  }
+  if (db.inviteCodes.length === 0) {
+    db.inviteCodes.push({
+      id: 'inv-hadket-2570',
+      code: 'HADKET2570',
+      label: 'รหัสเชิญคณะครูโรงเรียนบ้านหาดเค็ด (ปีการศึกษา 2569–2570)',
+      default_role: 'TEACHER_STAFF',
+      max_uses: 50,
+      used_count: 0,
+      expires_at: null,
+      is_active: true,
+      created_by: 'นายปิยะพันธุ์ ขันไร่',
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+  }
+
+  if (!Array.isArray(db.backupLogs)) {
+    db.backupLogs = [];
+  }
+
+  // Ensure Super Admin Menu: Teacher Permissions & Invite Codes (/system/permissions)
+  if (
+    !db.navigationMenus.some(
+      (m) => m.id === 'menu-sys-permissions' || m.route_path === '/system/permissions'
+    )
+  ) {
+    db.navigationMenus.push({
+      id: 'menu-sys-permissions',
+      parent_id: null,
+      pillar_group: 'SYSTEM',
+      title_th: 'จัดการสิทธิ์ครู & รหัสคำเชิญ',
+      title_en: 'Teacher RBAC & Invite Codes',
+      slug: 'system-permissions',
+      route_path: '/system/permissions',
+      icon_name: 'KeyRound',
+      sort_order: 66,
+      is_visible: true,
+      is_system_locked: true,
+      allowed_role_codes: ['SUPER_ADMIN'],
+      menu_type: 'INTERNAL',
+      menu_scope: 'ADMIN',
+      config_json: {
+        subtitle: 'สร้างรหัสคำเชิญครูและกำหนดสิทธิ์เข้าใช้งานเมนูรายบุคคลแบบ Real-time',
+        badgeText: 'RBAC',
+        iconGradient: 'indigo',
+        fields: [],
+      },
+      updatedAt: nowIso,
+    });
+  }
+
+  // Ensure Super Admin-Only Menu: Database & Schema Backup (/system/backup)
+  if (
+    !db.navigationMenus.some(
+      (m) => m.id === 'menu-sys-backup' || m.route_path === '/system/backup'
+    )
+  ) {
+    db.navigationMenus.push({
+      id: 'menu-sys-backup',
+      parent_id: null,
+      pillar_group: 'SYSTEM',
+      title_th: 'สำรองข้อมูลระบบ (DB & Schema Backup)',
+      title_en: 'Super Admin Database Backup',
+      slug: 'system-backup',
+      route_path: '/system/backup',
+      icon_name: 'HardDriveDownload',
+      sort_order: 67,
+      is_visible: true,
+      is_system_locked: true,
+      allowed_role_codes: ['SUPER_ADMIN'],
+      menu_type: 'INTERNAL',
+      menu_scope: 'ADMIN',
+      config_json: {
+        subtitle: 'สำรองฐานข้อมูล + โครงสร้าง Schema ไปยัง Google Drive และดาวน์โหลดลงเครื่อง (เฉพาะ Super Admin)',
+        badgeText: 'BACKUP',
+        iconGradient: 'emerald',
+        fields: [],
+      },
+      updatedAt: nowIso,
+    });
+  }
+}

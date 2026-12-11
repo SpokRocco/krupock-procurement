@@ -1,4 +1,5 @@
 import { THAI_MONTHS } from './HomeroomSetupBar';
+import { OFFICIAL_TH_SARABUN_FONT_CSS } from '../../lib/pdfGenerator';
 import { renderInlineSpiderSvg } from '../../pages/PublicSharedSavingsInfographicPage';
 
 export interface BookCoverOptions {
@@ -188,10 +189,10 @@ export function buildSavingsFullBoundBookA4Html(params: {
   return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"/>
   <title>${esc(cover.titleTh)} ชั้น ${esc(gradeLabel)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap');
+    ${OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 landscape; margin: 0; }
     * { box-sizing: border-box; }
-    body { font-family: "TH SarabunPSK","Sarabun",sans-serif; margin: 0; padding: 12px; background: #cbd5e1; color: #0f172a; }
+    body { font-family: "TH Sarabun New","TH SarabunPSK",sans-serif; font-size: 16pt; margin: 0; padding: 12px; background: #cbd5e1; color: #0f172a; }
     .a4-page {
       width: 297mm; height: 210mm; margin: 0 auto 14px; background: #fff;
       box-shadow: 0 10px 30px rgba(15,23,42,0.22); page-break-after: always; overflow: hidden;
@@ -378,10 +379,10 @@ export function buildSavingsComparisonOverviewA4LandscapeHtml(params: {
   return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"/>
   <title>รายงานเปรียบเทียบการออมเงินภาพรวม ${esc(termRangeLabel)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap');
+    ${OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 landscape; margin: 7mm 9mm; }
     * { box-sizing: border-box; }
-    body { font-family: "TH SarabunPSK","Sarabun",sans-serif; margin: 0; padding: 10px; background: #cbd5e1; color: #0f172a; font-size: 13.5pt; }
+    body { font-family: "TH Sarabun New","TH SarabunPSK",sans-serif; margin: 0; padding: 10px; background: #cbd5e1; color: #0f172a; font-size: 14pt; }
     .a4-page { width: 297mm; height: 210mm; margin: 0 auto; background: #fff; padding: 7mm 9mm; box-shadow: 0 8px 28px rgba(0,0,0,0.18); display: flex; flex-direction: column; justify-content: space-between; }
     .hdr { text-align: center; border-bottom: 1.5pt solid #0f172a; padding-bottom: 4pt; }
     .h1 { font-size: 18pt; font-weight: 800; }
@@ -543,10 +544,10 @@ export function buildSavingsPortraitInfographicA4Html(params: {
   return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"/>
   <title>อินโฟกราฟิกสรุปการออมเงิน A4 แนวตั้ง (${esc(reportCode)})</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap');
+    ${OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 portrait; margin: 0; }
     * { box-sizing: border-box; }
-    body { font-family: "TH SarabunPSK","Sarabun",sans-serif; margin: 0; padding: 12px; background: #cbd5e1; color: #0f172a; }
+    body { font-family: "TH Sarabun New","TH SarabunPSK",sans-serif; font-size: 16pt; margin: 0; padding: 12px; background: #cbd5e1; color: #0f172a; }
     .a4-page {
       width: 210mm; height: 297mm; margin: 0 auto; background: #ffffff;
       box-shadow: 0 12px 34px rgba(15,23,42,0.22); overflow: hidden;

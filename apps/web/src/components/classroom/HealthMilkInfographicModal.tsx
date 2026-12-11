@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { FileDown, FileText, Loader2, Printer, X } from 'lucide-react';
-import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
+import { generateA4PdfFromIframe, OFFICIAL_TH_SARABUN_FONT_CSS, triggerBlobDownload } from '../../lib/pdfGenerator';
 import { downloadGenuineDocxFromHtml } from '../../lib/apiClient';
 import { formatThaiMonthKey } from './HomeroomSetupBar';
 
@@ -154,13 +154,13 @@ function buildHealthInfographicA4Html(params: {
   <meta charset="utf-8" />
   <title>รายงานอินโฟกราฟิกสุขภาพและการดื่มนม ${esc(data.scopeTitle)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+    ${forWord ? '' : OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 landscape; margin: 6mm 8mm; }
     @page WordSection1 { size: 841.9pt 595.3pt; mso-page-orientation: landscape; margin: 0.6cm 0.8cm; }
     div.WordSection1 { page: WordSection1; }
     * { box-sizing: border-box; }
     body {
-      font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
+      font-family: "TH Sarabun New", "TH SarabunPSK", sans-serif;
       font-size: 14pt;
       color: #0f172a;
       margin: 0;

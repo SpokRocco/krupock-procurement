@@ -23,6 +23,7 @@ import type {
   SiteHeaderConfig,
   SiteSeoConfig,
   SiteThemeConfig,
+  SiteWelcomePopupConfig,
   SpecificScoringResult,
 } from '@obec/shared';
 
@@ -45,14 +46,53 @@ export interface UserEntity {
   academicStanding: string;
   role: RoleCode;
   assignedPillars: string[];
+  /** When true, user's sidebar & API module access are governed dynamically by allowedMenuIds */
+  useCustomMenuPermissions?: boolean;
+  /** Explicit menu IDs granted by Super Admin via Admin Permission Matrix */
+  allowedMenuIds?: string[];
+  learningArea?: string;
+  phone?: string;
   homeroomGradeLevel?: string;
   homeroomRoomNumber?: string;
   homeroomLevelGroup?: string;
   homeroomConfigured?: boolean;
   signatureUrl?: string;
   avatarUrl?: string;
+  invitedByCode?: string;
   isActive: boolean;
+  createdAt?: string;
   lastLoginAt?: string;
+}
+
+export interface InviteCodeEntity {
+  id: string;
+  code: string;
+  label: string;
+  default_role: RoleCode;
+  max_uses: number;
+  used_count: number;
+  expires_at: string | null;
+  is_active: boolean;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BackupLogEntity {
+  id: string;
+  backup_target: 'GOOGLE_DRIVE' | 'LOCAL_JSON' | 'LOCAL_SQL';
+  file_name: string;
+  drive_file_id: string | null;
+  drive_file_url: string | null;
+  tables_count: number;
+  total_records: number;
+  size_bytes: number;
+  status: 'SUCCESS' | 'FAILED';
+  error_message: string | null;
+  performed_by: string;
+  performed_by_id: string | null;
+  note: string;
+  created_at: string;
 }
 
 export interface MenuEntity {
@@ -90,6 +130,7 @@ export interface SiteSettingsEntity {
   header_config: SiteHeaderConfig;
   footer_config: SiteFooterConfig;
   seo_config: SiteSeoConfig;
+  welcome_popup?: SiteWelcomePopupConfig;
   updated_by: string | null;
   updated_at: string;
 }
@@ -845,6 +886,8 @@ export interface PlatformDatabase {
     procurementHeadName: string;
   };
   users: UserEntity[];
+  inviteCodes?: InviteCodeEntity[];
+  backupLogs?: BackupLogEntity[];
   revokedRefreshTokens: string[];
   navigationMenus: MenuEntity[];
   classrooms: Array<{

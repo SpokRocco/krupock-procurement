@@ -1,7 +1,13 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import { LoginSchema, RefreshTokenSchema, RegisterTeacherSchema } from '@obec/shared';
+import {
+  LoginSchema,
+  RefreshTokenSchema,
+  RegisterTeacherSchema,
+  VerifyInviteCodeSchema,
+} from '@obec/shared';
 import { getDb, logAudit, saveDb } from '../store/dataStore.js';
+import { syncRelationalTableToSupabase } from '../store/supabaseAdapter.js';
 import {
   AuthenticatedRequest,
   authenticateJwt,
@@ -9,8 +15,105 @@ import {
   signRefreshToken,
   verifyRefreshToken,
 } from '../middleware/authRbac.js';
+import type { InviteCodeEntity, PlatformDatabase, UserEntity } from '../types/storeTypes.js';
 
 export const authRouter = Router();
+
+function serializeAuthUser(user: UserEntity) {
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    fullName: user.fullName,
+    position: user.position,
+    academicStanding: user.academicStanding,
+    learningArea: user.learningArea || '',
+    phone: user.phone || '',
+    avatarUrl: user.avatarUrl || '',
+    role: user.role,
+    assignedPillars: user.assignedPillars,
+    useCustomMenuPermissions: Boolean(user.useCustomMenuPermissions),
+    allowedMenuIds: Array.isArray(user.allowedMenuIds) ? user.allowedMenuIds : [],
+    homeroomGradeLevel: user.homeroomGradeLevel || 'ป.4',
+    homeroomRoomNumber: user.homeroomRoomNumber || '1',
+    homeroomLevelGroup: user.homeroomLevelGroup || 'UPPER_PRIMARY',
+    homeroomConfigured: Boolean(user.homeroomConfigured),
+  };
+}
+
+function resolveLevelGroupForGrade(grade: string): string {
+  if (grade.startsWith('อ.')) return 'EARLY_CHILDHOOD';
+  if (['ป.1', 'ป.2', 'ป.3'].includes(grade)) return 'LOWER_PRIMARY';
+  if (['ป.4', 'ป.5', 'ป.6'].includes(grade)) return 'UPPER_PRIMARY';
+  return 'LOWER_SECONDARY';
+}
+
+function validateInviteCode(
+  db: PlatformDatabase,
+  rawCode: string
+): { valid: true; invite: InviteCodeEntity | null; viaLegacyConfig?: boolean } | { valid: false; error: string } {
+  const clean = rawCode.trim().toUpperCase();
+  if (!clean) {
+    return { valid: false, error: 'กรุณากรอกรหัสคำเชิญจากผู้ดูแลระบบก่อนดำเนินการต่อ' };
+  }
+
+  const invites = db.inviteCodes || [];
+  const matched = invites.find((i) => i.code.trim().toUpperCase() === clean);
+  if (matched) {
+    if (!matched.is_active) {
+      return { valid: false, error: 'รหัสคำเชิญนี้ถูกปิดการใช้งานแล้ว กรุณาติดต่อผู้ดูแลระบบ' };
+    }
+    if (matched.expires_at && new Date(matched.expires_at).getTime() < Date.now()) {
+      return { valid: false, error: 'รหัสคำเชิญนี้หมดอายุแล้ว กรุณาขอรหัสใหม่จากผู้ดูแลระบบ' };
+    }
+    if (matched.used_count >= matched.max_uses) {
+      return {
+        valid: false,
+        error: `รหัสคำเชิญนี้ถูกใช้งานครบตามโควตาแล้ว (${matched.used_count}/${matched.max_uses} สิทธิ์)`,
+      };
+    }
+    return { valid: true, invite: matched };
+  }
+
+  // Fallback compatibility with legacy single invite code in school config
+  const legacyCode = (db.academicSchoolConfig?.signup_invite_code || '').trim().toUpperCase();
+  if (legacyCode && clean === legacyCode) {
+    return { valid: true, invite: null, viaLegacyConfig: true };
+  }
+
+  return {
+    valid: false,
+    error: 'ไม่พบรหัสคำเชิญนี้ในระบบ หรือรหัสไม่ถูกต้อง กรุณาสอบถามผู้ดูแลระบบโรงเรียนบ้านหาดเค็ด',
+  };
+}
+
+function getDefaultClassroomMenuIds(db: PlatformDatabase): string[] {
+  return db.navigationMenus
+    .filter((m) => m.is_visible && m.pillar_group === 'CLASSROOM')
+    .map((m) => m.id);
+}
+
+function splitThaiFullName(fullName: string): { prefix: string; firstName: string; lastName: string } {
+  const trimmed = fullName.trim();
+  const prefixes = ['ว่าที่ร้อยตรี', 'ว่าที่ ร.ต.', 'นางสาว', 'นาง', 'นาย', 'ดร.', 'ครู'];
+  for (const p of prefixes) {
+    if (trimmed.startsWith(p)) {
+      const rest = trimmed.slice(p.length).trim();
+      const parts = rest.split(/\s+/);
+      return {
+        prefix: p,
+        firstName: parts[0] || rest,
+        lastName: parts.slice(1).join(' ') || '',
+      };
+    }
+  }
+  const parts = trimmed.split(/\s+/);
+  return {
+    prefix: '',
+    firstName: parts[0] || trimmed,
+    lastName: parts.slice(1).join(' ') || '',
+  };
+}
 
 authRouter.post('/login', async (req, res) => {
   const parsed = LoginSchema.safeParse(req.body);
@@ -52,32 +155,73 @@ authRouter.post('/login', async (req, res) => {
     ok: true,
     accessToken,
     refreshToken,
-    user: {
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      fullName: user.fullName,
-      position: user.position,
-      academicStanding: user.academicStanding,
-      role: user.role,
-      assignedPillars: user.assignedPillars,
-      homeroomGradeLevel: user.homeroomGradeLevel || 'ม.1',
-      homeroomRoomNumber: user.homeroomRoomNumber || '1',
-      homeroomLevelGroup: user.homeroomLevelGroup || 'LOWER_SECONDARY',
-      homeroomConfigured: Boolean(user.homeroomConfigured),
-    },
+    user: serializeAuthUser(user),
   });
 });
 
 authRouter.get('/signup-config', (_req, res) => {
   const db = getDb();
   const cfg = db.academicSchoolConfig;
+  const activeInvitesCount = (db.inviteCodes || []).filter((i) => i.is_active).length;
   res.json({
     ok: true,
     allowTeacherSelfSignup: cfg?.allow_teacher_self_signup ?? true,
-    requireInviteCode: Boolean(cfg?.signup_invite_code?.trim()),
+    requireInviteCode: true,
+    activeInvitesCount,
     schoolName: cfg?.school_name || db.settings.schoolName,
     affiliation: cfg?.affiliation || db.settings.affiliation,
+  });
+});
+
+// Step 1 of Invite-Only Registration: Verify Invite Code before displaying teacher profile form
+authRouter.post('/verify-invite', (req, res) => {
+  const db = getDb();
+  const cfg = db.academicSchoolConfig;
+  if (cfg && !cfg.allow_teacher_self_signup) {
+    res.status(403).json({
+      ok: false,
+      error: 'ขณะนี้ผู้ดูแลระบบปิดรับการสมัครสมาชิกครูชั่วคราว กรุณาติดต่อผู้ดูแลระบบโรงเรียน',
+    });
+    return;
+  }
+
+  const parsed = VerifyInviteCodeSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    res.status(400).json({
+      ok: false,
+      error: parsed.error.issues[0]?.message || 'กรุณากรอกรหัสคำเชิญให้ถูกต้อง',
+    });
+    return;
+  }
+
+  const check = validateInviteCode(db, parsed.data.code);
+  if (!check.valid) {
+    res.status(403).json({ ok: false, error: check.error });
+    return;
+  }
+
+  res.json({
+    ok: true,
+    invite: check.invite
+      ? {
+          code: check.invite.code,
+          label: check.invite.label,
+          defaultRole: check.invite.default_role,
+          maxUses: check.invite.max_uses,
+          usedCount: check.invite.used_count,
+          remainingUses: Math.max(0, check.invite.max_uses - check.invite.used_count),
+          expiresAt: check.invite.expires_at,
+        }
+      : {
+          code: parsed.data.code.trim().toUpperCase(),
+          label: 'รหัสคำเชิญครูโรงเรียนบ้านหาดเค็ด',
+          defaultRole: 'TEACHER_STAFF',
+          maxUses: 100,
+          usedCount: 0,
+          remainingUses: 100,
+          expiresAt: null,
+        },
+    schoolName: cfg?.school_name || db.settings.schoolName,
   });
 });
 
@@ -101,12 +245,10 @@ authRouter.post('/register-teacher', async (req, res) => {
     return;
   }
 
-  const expectedCode = (cfg?.signup_invite_code || '').trim();
-  if (expectedCode && parsed.data.inviteCode.trim().toUpperCase() !== expectedCode.toUpperCase()) {
-    res.status(403).json({
-      ok: false,
-      error: 'รหัสเชิญครูประจำโรงเรียน (Invite Code) ไม่ถูกต้อง กรุณาสอบถามผู้ดูแลระบบ',
-    });
+  // Strictly enforce Invite-Only Registration
+  const inviteCheck = validateInviteCode(db, parsed.data.inviteCode);
+  if (!inviteCheck.valid) {
+    res.status(403).json({ ok: false, error: inviteCheck.error });
     return;
   }
 
@@ -121,7 +263,11 @@ authRouter.post('/register-teacher', async (req, res) => {
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 10);
   const nowIso = new Date().toISOString();
-  const newUser = {
+  const defaultClassroomMenuIds = getDefaultClassroomMenuIds(db);
+  const grade = (parsed.data.homeroomGradeLevel || 'ป.4').trim() || 'ป.4';
+  const assignedRole = inviteCheck.invite?.default_role || 'TEACHER_STAFF';
+
+  const newUser: UserEntity = {
     id: `usr-teacher-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     username: usernameClean,
     email: parsed.data.email?.trim() || `${usernameClean}@hadket.ac.th`,
@@ -129,13 +275,106 @@ authRouter.post('/register-teacher', async (req, res) => {
     fullName: parsed.data.fullName.trim(),
     position: parsed.data.position.trim() || 'ครูผู้สอน',
     academicStanding: parsed.data.academicStanding.trim() || 'ครู',
-    role: 'TEACHER_STAFF' as const,
-    assignedPillars: ['CLASSROOM', 'INNOVATION'] as Array<'CLASSROOM' | 'INNOVATION' | 'PROCUREMENT' | 'GENERAL'>,
+    learningArea: parsed.data.learningArea?.trim() || '',
+    phone: parsed.data.phone?.trim() || '',
+    avatarUrl: parsed.data.avatarUrl?.trim() || '',
+    role: assignedRole,
+    // Default Teacher Mode grants full "งานธุรการชั้นเรียน" access immediately
+    assignedPillars: assignedRole === 'SUPER_ADMIN'
+      ? ['CLASSROOM', 'INNOVATION', 'PROCUREMENT', 'GENERAL']
+      : ['CLASSROOM'],
+    useCustomMenuPermissions: assignedRole !== 'SUPER_ADMIN',
+    allowedMenuIds: assignedRole === 'SUPER_ADMIN' ? [] : defaultClassroomMenuIds,
+    homeroomGradeLevel: grade,
+    homeroomRoomNumber: '1',
+    homeroomLevelGroup: resolveLevelGroupForGrade(grade),
+    homeroomConfigured: true,
+    invitedByCode: parsed.data.inviteCode.trim().toUpperCase(),
     isActive: true,
+    createdAt: nowIso,
     lastLoginAt: nowIso,
   };
 
   db.users.push(newUser);
+
+  // Increment invite code usage counter
+  if (inviteCheck.invite) {
+    inviteCheck.invite.used_count += 1;
+    inviteCheck.invite.updated_at = nowIso;
+    void syncRelationalTableToSupabase('invite_codes', [
+      {
+        id: inviteCheck.invite.id,
+        code: inviteCheck.invite.code,
+        label: inviteCheck.invite.label,
+        default_role: inviteCheck.invite.default_role,
+        max_uses: inviteCheck.invite.max_uses,
+        used_count: inviteCheck.invite.used_count,
+        expires_at: inviteCheck.invite.expires_at,
+        is_active: inviteCheck.invite.is_active,
+        created_by: inviteCheck.invite.created_by,
+        updated_at: nowIso,
+      },
+    ]);
+  }
+
+  // Auto-link teacher profile into Master Teacher Directory so roster & homeroom stay synced
+  if (!Array.isArray(db.schoolMasterTeachers)) {
+    db.schoolMasterTeachers = [];
+  }
+  const existingMasterTeacher = db.schoolMasterTeachers.find(
+    (t) =>
+      t.linked_user_id === newUser.id ||
+      t.full_name.trim().toLowerCase() === newUser.fullName.trim().toLowerCase()
+  );
+  if (existingMasterTeacher) {
+    existingMasterTeacher.linked_user_id = newUser.id;
+    if (newUser.avatarUrl) existingMasterTeacher.photo_url = newUser.avatarUrl;
+    if (newUser.phone) existingMasterTeacher.phone = newUser.phone;
+    if (newUser.learningArea) existingMasterTeacher.subject_group = newUser.learningArea;
+    existingMasterTeacher.updated_at = nowIso;
+  } else {
+    const split = splitThaiFullName(newUser.fullName);
+    db.schoolMasterTeachers.push({
+      id: `mt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      prefix: split.prefix,
+      first_name: split.firstName,
+      last_name: split.lastName,
+      full_name: newUser.fullName,
+      assigned_grades: [grade],
+      role_mode: assignedRole === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'HOMEROOM_TEACHER',
+      position: `${newUser.position}${newUser.academicStanding ? ` (${newUser.academicStanding})` : ''}`,
+      subject_group: newUser.learningArea || '',
+      phone: newUser.phone || '',
+      email: newUser.email,
+      line_id: '',
+      employee_code: '',
+      note: `สมัครผ่านรหัสคำเชิญ ${newUser.invitedByCode || ''}`.trim(),
+      photo_url: newUser.avatarUrl || '',
+      linked_user_id: newUser.id,
+      status: 'ACTIVE',
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+  }
+
+  // Mirror default menu permissions to Supabase relational table
+  if (newUser.useCustomMenuPermissions && defaultClassroomMenuIds.length > 0) {
+    const menuMap = new Map(db.navigationMenus.map((m) => [m.id, m.slug]));
+    void syncRelationalTableToSupabase(
+      'user_menu_permissions',
+      defaultClassroomMenuIds.map((mid) => ({
+        id: `${newUser.id}__${mid}`,
+        user_id: newUser.id,
+        username: newUser.username,
+        menu_id: mid,
+        menu_slug: menuMap.get(mid) || mid,
+        can_access: true,
+        granted_by: `invite:${newUser.invitedByCode || 'system'}`,
+        updated_at: nowIso,
+      }))
+    );
+  }
+
   saveDb(db);
 
   const payload = { sub: newUser.id, username: newUser.username, role: newUser.role };
@@ -147,7 +386,7 @@ authRouter.post('/register-teacher', async (req, res) => {
     'CREATE',
     'AUTH',
     'UserAccount',
-    `ครูผู้สอนสมัครใช้งานระบบต้นแบบ KRUPOCK.COM: ${newUser.fullName} (@${newUser.username})`,
+    `ครูผู้สอนสมัครสมาชิกผ่าน Invite Code (${newUser.invitedByCode}): ${newUser.fullName} (@${newUser.username}) · สิทธิ์เริ่มต้นงานธุรการ (${defaultClassroomMenuIds.length} เมนู)`,
     newUser.id
   );
 
@@ -155,16 +394,7 @@ authRouter.post('/register-teacher', async (req, res) => {
     ok: true,
     accessToken,
     refreshToken,
-    user: {
-      id: newUser.id,
-      username: newUser.username,
-      email: newUser.email,
-      fullName: newUser.fullName,
-      position: newUser.position,
-      academicStanding: newUser.academicStanding,
-      role: newUser.role,
-      assignedPillars: newUser.assignedPillars,
-    },
+    user: serializeAuthUser(newUser),
   });
 });
 
@@ -218,20 +448,7 @@ authRouter.get('/me', authenticateJwt, (req: AuthenticatedRequest, res) => {
   }
   res.json({
     ok: true,
-    user: {
-      id: fullUser.id,
-      username: fullUser.username,
-      email: fullUser.email,
-      fullName: fullUser.fullName,
-      position: fullUser.position,
-      academicStanding: fullUser.academicStanding,
-      role: fullUser.role,
-      assignedPillars: fullUser.assignedPillars,
-      homeroomGradeLevel: fullUser.homeroomGradeLevel || 'ม.1',
-      homeroomRoomNumber: fullUser.homeroomRoomNumber || '1',
-      homeroomLevelGroup: fullUser.homeroomLevelGroup || 'LOWER_SECONDARY',
-      homeroomConfigured: Boolean(fullUser.homeroomConfigured),
-    },
+    user: serializeAuthUser(fullUser),
     settings: db.settings,
   });
 });

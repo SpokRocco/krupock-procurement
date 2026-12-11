@@ -49,6 +49,10 @@ interface AuthContextValue {
     email?: string;
     position?: string;
     academicStanding?: string;
+    learningArea?: string;
+    phone?: string;
+    homeroomGradeLevel?: string;
+    avatarUrl?: string;
     inviteCode: string;
   }) => Promise<void>;
   logout: () => void;
@@ -146,6 +150,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email?: string;
     position?: string;
     academicStanding?: string;
+    learningArea?: string;
+    phone?: string;
+    homeroomGradeLevel?: string;
+    avatarUrl?: string;
     inviteCode: string;
   }) => {
     const res = await apiRequest<{

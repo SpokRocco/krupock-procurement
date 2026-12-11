@@ -801,12 +801,17 @@ export function renderProcurementA4DocumentHtml(
 <head>
   <meta charset="utf-8" />
   <title>KRUPOCK.COM — ${esc(procurement.title)}</title>
-  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
+    @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 100 500; font-style: normal; }
+    @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }
+    @font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 100 500; font-style: normal; }
+    @font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }
+    @font-face { font-family: "TH SarabunIT๙"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 100 500; font-style: normal; }
+    @font-face { font-family: "TH SarabunIT๙"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }
     @page { size: A4 portrait; margin: 18mm 18mm 18mm 22mm; }
     * { box-sizing: border-box; }
     body {
-      font-family: 'TH SarabunIT๙', 'TH SarabunPSK', 'Sarabun', serif;
+      font-family: 'TH Sarabun New', 'TH SarabunPSK', 'TH SarabunIT๙', sans-serif;
       font-size: 16pt;
       line-height: 1.45;
       color: #000;

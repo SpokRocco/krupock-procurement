@@ -29,6 +29,8 @@ export interface AuthenticatedRequest extends Request {
     effectiveRole: RoleCode;
     previewGrade?: string;
     assignedPillars: string[];
+    useCustomMenuPermissions?: boolean;
+    allowedMenuIds?: string[];
   };
 }
 
@@ -108,6 +110,8 @@ export function authenticateJwt(
       effectiveRole,
       previewGrade,
       assignedPillars: user.assignedPillars,
+      useCustomMenuPermissions: Boolean(user.useCustomMenuPermissions),
+      allowedMenuIds: Array.isArray(user.allowedMenuIds) ? user.allowedMenuIds : [],
     };
     next();
   } catch {
@@ -151,6 +155,27 @@ export function requirePermission(module: PermissionModule, action: PermissionAc
       });
       return;
     }
+
+    // Dynamic Per-Teacher Menu Permission Guard (enforced server-side for non-SuperAdmin users)
+    if (
+      req.authUser.role !== 'SUPER_ADMIN' &&
+      req.authUser.useCustomMenuPermissions &&
+      ['CLASSROOM', 'INNOVATION', 'PROCUREMENT', 'GENERAL'].includes(module)
+    ) {
+      const db = getDb();
+      const allowedSet = new Set(req.authUser.allowedMenuIds || []);
+      const hasMenuInPillar = db.navigationMenus.some(
+        (m) => m.pillar_group === module && allowedSet.has(m.id)
+      );
+      if (!hasMenuInPillar) {
+        res.status(403).json({
+          ok: false,
+          error: `บัญชีของคุณยังไม่ได้รับสิทธิ์เข้าถึงกลุ่มงาน ${module} — กรุณาติดต่อผู้ดูแลระบบโรงเรียนเพื่อเปิดสิทธิ์เมนู`,
+        });
+        return;
+      }
+    }
+
     next();
   };
 }

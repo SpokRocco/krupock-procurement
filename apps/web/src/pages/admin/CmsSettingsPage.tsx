@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   Layout,
+  Loader2,
   Megaphone,
   Newspaper,
   Palette,
@@ -31,6 +32,10 @@ import {
 } from '../../lib/apiClient';
 import { SiteFooter } from '../../components/SiteFooter';
 import { AiVoiceSettingsPanel } from '../../components/admin/AiVoiceSettingsPanel';
+import {
+  uploadImageToGoogleDrive,
+  type GoogleDriveImageSubFolder,
+} from '../../services/googleDriveUpload';
 
 type CmsTab = 'SITE' | 'THEME_HEADER' | 'FOOTER' | 'SEO' | 'CONTENTS' | 'AI_VOICE';
 
@@ -83,13 +88,17 @@ const CONTENT_TYPE_META: Record<
   },
 };
 
-function readImageAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
-    reader.readAsDataURL(file);
+async function uploadCmsImageViaDrive(
+  file: File,
+  subFolder: GoogleDriveImageSubFolder
+): Promise<string> {
+  const res = await uploadImageToGoogleDrive(file, {
+    subFolder,
+    maxWidth: 1200,
+    maxHeight: 1200,
+    quality: 0.8,
   });
+  return res.directUrl;
 }
 
 interface ContentFormState {
@@ -188,6 +197,7 @@ export const CmsSettingsPage: React.FC<{
           header_config: draft.header_config,
           footer_config: draft.footer_config,
           seo_config: draft.seo_config,
+          welcome_popup: draft.welcome_popup,
         }),
       }),
     onSuccess: async (res) => {
@@ -260,14 +270,56 @@ export const CmsSettingsPage: React.FC<{
     },
   });
 
+  const [uploadingField, setUploadingField] = useState<string | null>(null);
+
   const handleAssetUpload = async (
     field: 'logo_light_url' | 'logo_dark_url' | 'favicon_url' | 'og_image_url',
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const dataUrl = await readImageAsDataUrl(file);
-    setDraft((prev) => ({ ...prev, [field]: dataUrl }));
+    setUploadingField(field);
+    try {
+      const directUrl = await uploadCmsImageViaDrive(file, 'branding');
+      setDraft((prev) => ({ ...prev, [field]: directUrl }));
+      showSuccessToast('อัปโหลดรูปภาพไปยัง Google Drive เรียบร้อยแล้ว (กดบันทึกการตั้งค่าเพื่อใช้งาน)');
+    } catch (err) {
+      showSuccessToast(err instanceof Error ? err.message : 'อัปโหลดรูปภาพไม่สำเร็จ');
+    } finally {
+      setUploadingField(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleWelcomePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingField('welcome_popup_photo');
+    try {
+      const directUrl = await uploadCmsImageViaDrive(file, 'welcome_popup');
+      setDraft((prev) => ({
+        ...prev,
+        welcome_popup: {
+          enabled: true,
+          badgeText: 'KRUPOCK.COM · SMART SCHOOL PLATFORM',
+          titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
+          subtitleTh: 'แพลตฟอร์มบริหารจัดการงานโรงเรียนและนวัตกรรมการศึกษา โรงเรียนบ้านหาดเค็ด (สพฐ.)',
+          descriptionTh: '',
+          creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
+          creatorPositionTh: 'ครู วิทยฐานะครูชำนาญการ · โรงเรียนบ้านหาดเค็ด สพป.น่าน เขต 1',
+          primaryCtaLabel: 'เข้าสู่เว็บไซต์',
+          secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+          ...(prev.welcome_popup || {}),
+          creatorPhotoUrl: directUrl,
+        },
+      }));
+      showSuccessToast('อัปโหลดรูปภาพหน้า Welcome Popup ไปยัง Google Drive เรียบร้อยแล้ว!');
+    } catch (err) {
+      showSuccessToast(err instanceof Error ? err.message : 'อัปโหลดรูปภาพไม่สำเร็จ');
+    } finally {
+      setUploadingField(null);
+      e.target.value = '';
+    }
   };
 
   const allContents = contentsQuery.data?.items || [];
@@ -477,11 +529,16 @@ export const CmsSettingsPage: React.FC<{
                   <input
                     value={draft[asset.key] || ''}
                     onChange={(e) => setDraft({ ...draft, [asset.key]: e.target.value })}
-                    placeholder="วาง URL จาก Supabase Storage 'school-images' หรืออัปโหลด"
+                    placeholder="วางลิงก์รูป Google Drive (lh3.googleusercontent.com/d/...) หรือกดอัปโหลด"
                     className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-[11px]"
                   />
                   <label className="px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold cursor-pointer hover:bg-indigo-100 flex items-center gap-1 shrink-0">
-                    <Upload className="w-3.5 h-3.5" /> อัปโหลด
+                    {uploadingField === asset.key ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    {uploadingField === asset.key ? 'กำลังอัปโหลด...' : 'อัปโหลด'}
                     <input
                       type="file"
                       accept="image/*"
@@ -508,6 +565,282 @@ export const CmsSettingsPage: React.FC<{
                 )}
               </div>
             ))}
+          </div>
+
+          {/* Welcome Intro Popup Modal Configurator */}
+          <div className="pt-5 border-t border-slate-100 dark:border-slate-800 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  ตั้งค่าป๊อปอัปต้อนรับก่อนเข้าสู่เว็บไซต์ (Welcome Intro Popup Modal)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  ปรับแต่งรูปภาพผู้จัดทำ ข้อความแนะนำเว็บไซต์ krupock.com และปุ่ม Call-to-Action ที่เด้งต้อนรับผู้เข้าชมครั้งแรก
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 cursor-pointer font-black text-indigo-800 dark:text-indigo-200">
+                <input
+                  type="checkbox"
+                  checked={draft.welcome_popup?.enabled ?? true}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      welcome_popup: {
+                        badgeText: 'KRUPOCK.COM · SMART SCHOOL PLATFORM',
+                        titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
+                        subtitleTh: 'แพลตฟอร์มบริหารจัดการงานโรงเรียนและนวัตกรรมการศึกษา โรงเรียนบ้านหาดเค็ด (สพฐ.)',
+                        descriptionTh: '',
+                        creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
+                        creatorPositionTh: 'ครู วิทยฐานะครูชำนาญการ · โรงเรียนบ้านหาดเค็ด สพป.น่าน เขต 1',
+                        creatorPhotoUrl: '',
+                        primaryCtaLabel: 'เข้าสู่เว็บไซต์',
+                        secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+                        ...(prev.welcome_popup || {}),
+                        enabled: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="w-4 h-4 accent-indigo-600"
+                />
+                <span>เปิดแสดงป๊อปอัปต้อนรับ</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 rounded-2xl border border-indigo-200/70 dark:border-indigo-900/60 bg-gradient-to-br from-indigo-50/50 via-white to-amber-50/40 dark:from-slate-950 dark:to-slate-900 p-4">
+              {/* Creator Portrait Upload Box */}
+              <div className="lg:col-span-4 flex flex-col items-center justify-center gap-3 text-center">
+                {draft.welcome_popup?.creatorPhotoUrl ? (
+                  <img
+                    src={draft.welcome_popup.creatorPhotoUrl}
+                    alt="รูปภาพผู้จัดทำ Welcome Popup"
+                    className="w-36 h-36 rounded-3xl object-cover border-4 border-white shadow-lg ring-2 ring-indigo-300"
+                  />
+                ) : (
+                  <div className="w-36 h-36 rounded-3xl bg-gradient-to-br from-indigo-600 via-violet-600 to-orange-500 text-white flex flex-col items-center justify-center shadow-lg border-4 border-white">
+                    <span className="text-3xl font-black">KP</span>
+                    <span className="text-[10px] font-bold opacity-90 mt-1">อัปโหลดรูปของคุณ</span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <label className="px-3.5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[11px] inline-flex items-center gap-1.5 cursor-pointer shadow-sm">
+                    {uploadingField === 'welcome_popup_photo' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {uploadingField === 'welcome_popup_photo'
+                        ? 'กำลังอัปโหลด...'
+                        : 'อัปโหลดรูปผู้จัดทำ (Google Drive)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => void handleWelcomePhotoUpload(e)}
+                    />
+                  </label>
+                  {draft.welcome_popup?.creatorPhotoUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          welcome_popup: {
+                            ...(prev.welcome_popup || {
+                              enabled: true,
+                              badgeText: '',
+                              titleTh: '',
+                              subtitleTh: '',
+                              descriptionTh: '',
+                              creatorNameTh: '',
+                              creatorPositionTh: '',
+                              primaryCtaLabel: 'เข้าสู่เว็บไซต์',
+                              secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+                            }),
+                            creatorPhotoUrl: '',
+                          },
+                        }))
+                      }
+                      className="text-rose-600 font-bold text-[11px] hover:underline cursor-pointer"
+                    >
+                      ลบรูป
+                    </button>
+                  )}
+                </div>
+                <span className="text-[10px] text-slate-500">
+                  เก็บอัตโนมัติในโฟลเดอร์ Google Drive: <code>welcome_popup</code>
+                </span>
+              </div>
+
+              {/* Welcome Copy Fields */}
+              <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">หัวข้อหลัก (Welcome Title)</span>
+                  <input
+                    value={draft.welcome_popup?.titleTh || ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        welcome_popup: {
+                          ...(prev.welcome_popup || {
+                            enabled: true,
+                            badgeText: 'KRUPOCK.COM',
+                            subtitleTh: '',
+                            descriptionTh: '',
+                            creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
+                            creatorPositionTh: '',
+                            creatorPhotoUrl: '',
+                            primaryCtaLabel: 'เข้าสู่เว็บไซต์',
+                            secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+                          }),
+                          titleTh: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">ชื่อผู้จัดทำบนป๊อปอัป</span>
+                  <input
+                    value={draft.welcome_popup?.creatorNameTh || ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        welcome_popup: {
+                          ...(prev.welcome_popup || {
+                            enabled: true,
+                            badgeText: 'KRUPOCK.COM',
+                            titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
+                            subtitleTh: '',
+                            descriptionTh: '',
+                            creatorPositionTh: '',
+                            creatorPhotoUrl: '',
+                            primaryCtaLabel: 'เข้าสู่เว็บไซต์',
+                            secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+                          }),
+                          creatorNameTh: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
+                  />
+                </label>
+
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">ตำแหน่ง/สังกัดผู้จัดทำ</span>
+                  <input
+                    value={draft.welcome_popup?.creatorPositionTh || ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        welcome_popup: {
+                          ...(prev.welcome_popup || {
+                            enabled: true,
+                            badgeText: 'KRUPOCK.COM',
+                            titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
+                            subtitleTh: '',
+                            descriptionTh: '',
+                            creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
+                            creatorPhotoUrl: '',
+                            primaryCtaLabel: 'เข้าสู่เว็บไซต์',
+                            secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+                          }),
+                          creatorPositionTh: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </label>
+
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">ข้อความแนะนำเว็บไซต์ krupock.com</span>
+                  <textarea
+                    rows={2}
+                    value={draft.welcome_popup?.descriptionTh || ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        welcome_popup: {
+                          ...(prev.welcome_popup || {
+                            enabled: true,
+                            badgeText: 'KRUPOCK.COM',
+                            titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
+                            subtitleTh: '',
+                            creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
+                            creatorPositionTh: '',
+                            creatorPhotoUrl: '',
+                            primaryCtaLabel: 'เข้าสู่เว็บไซต์',
+                            secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+                          }),
+                          descriptionTh: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">ปุ่ม CTA ที่ 1</span>
+                  <input
+                    value={draft.welcome_popup?.primaryCtaLabel || 'เข้าสู่เว็บไซต์'}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        welcome_popup: {
+                          ...(prev.welcome_popup || {
+                            enabled: true,
+                            badgeText: 'KRUPOCK.COM',
+                            titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
+                            subtitleTh: '',
+                            descriptionTh: '',
+                            creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
+                            creatorPositionTh: '',
+                            creatorPhotoUrl: '',
+                            secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+                          }),
+                          primaryCtaLabel: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-300">ปุ่ม CTA ที่ 2 (ไปหน้าล็อกอิน)</span>
+                  <input
+                    value={draft.welcome_popup?.secondaryCtaLabel || 'เข้าสู่ระบบสำหรับคุณครู'}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        welcome_popup: {
+                          ...(prev.welcome_popup || {
+                            enabled: true,
+                            badgeText: 'KRUPOCK.COM',
+                            titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
+                            subtitleTh: '',
+                            descriptionTh: '',
+                            creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
+                            creatorPositionTh: '',
+                            creatorPhotoUrl: '',
+                            primaryCtaLabel: 'เข้าสู่เว็บไซต์',
+                          }),
+                          secondaryCtaLabel: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </label>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1489,8 +1822,19 @@ export const CmsSettingsPage: React.FC<{
                         onChange={async (e) => {
                           const f = e.target.files?.[0];
                           if (!f) return;
-                          const url = await readImageAsDataUrl(f);
-                          setContentForm((prev) => ({ ...prev, cover_image_url: url }));
+                          setUploadingField('cms_content_cover');
+                          try {
+                            const url = await uploadCmsImageViaDrive(f, 'news');
+                            setContentForm((prev) => ({ ...prev, cover_image_url: url }));
+                            showSuccessToast('อัปโหลดภาพปกข่าวไปยัง Google Drive เรียบร้อย!');
+                          } catch (err) {
+                            showSuccessToast(
+                              err instanceof Error ? err.message : 'อัปโหลดภาพปกไม่สำเร็จ'
+                            );
+                          } finally {
+                            setUploadingField(null);
+                            e.target.value = '';
+                          }
                         }}
                       />
                     </label>

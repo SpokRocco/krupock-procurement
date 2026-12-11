@@ -7,6 +7,7 @@ import {
   openAuthorizedPrintWindow,
 } from '../../lib/apiClient';
 import type { A4PageDto } from './procurementTypes';
+import { OFFICIAL_TH_SARABUN_FONT_CSS } from '../../lib/pdfGenerator';
 
 interface A4DocumentPreviewModalProps {
   projectId: string | null;
@@ -58,9 +59,9 @@ export const A4DocumentPreviewModal: React.FC<A4DocumentPreviewModalProps> = ({
 
   const wrapSinglePageHtml = (innerHtml: string) => `
     <!DOCTYPE html><html lang="th"><head><meta charset="utf-8"/>
-    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet"/>
     <style>
-      body{font-family:'TH SarabunIT๙','TH SarabunPSK','Sarabun',serif;font-size:16pt;line-height:1.45;color:#000;margin:0;padding:18mm 18mm 18mm 22mm;background:#fff;}
+      ${OFFICIAL_TH_SARABUN_FONT_CSS}
+      body{font-family:'TH Sarabun New','TH SarabunPSK',sans-serif;font-size:16pt;line-height:1.45;color:#000;margin:0;padding:18mm 18mm 18mm 22mm;background:#fff;}
       .ref-strip{display:flex;justify-content:space-between;font-size:11.5pt;border-bottom:1px solid #94a3b8;padding-bottom:4px;margin-bottom:10px;color:#334155;}
       .doc-heading{font-size:18pt;font-weight:700;text-align:center;margin:6px 0 10px 0;}
       .obec-table{width:100%;border-collapse:collapse;margin:8px 0;font-size:14pt;}

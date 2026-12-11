@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BRAND_CREATOR_INFO,
   getObecTalentQuestions,
   OBEC_ETHICAL_CAUTION_TH,
   OBEC_TALENT_DOMAIN_MAP,
@@ -28,6 +29,7 @@ import {
   type PrelimScoringResult,
   type SpecificScoringResult,
 } from '@obec/shared';
+import { useSiteSettings } from '../../context/SiteSettingsContext';
 import { TalentSpiderWebChart } from './TalentSpiderWebChart';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
@@ -124,6 +126,14 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
   onCompleted,
   onExitStandalone,
 }) => {
+  const { siteSettings } = useSiteSettings();
+  const creatorCredit = siteSettings.footer_config?.authorCredit;
+  const creatorName = creatorCredit?.authorName || BRAND_CREATOR_INFO.creatorName;
+  const creatorRole =
+    creatorCredit?.authorRole ||
+    'ครูชำนาญการ โรงเรียนบ้านหาดเค็ด · ผู้วิจัยและพัฒนาระบบวัดแววความสามารถพิเศษ สพฐ.';
+  const creatorOrg = siteSettings.organization_name_th || 'โรงเรียนบ้านหาดเค็ด สพป.น่าน เขต 1 (สพฐ.)';
+
   const [stage, setStage] = useState<'pick_student' | 'choose_form' | 'quiz' | 'result'>(
     'pick_student'
   );
@@ -133,6 +143,9 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
   const [formKind, setFormKind] = useState<ObecTalentFormKind>('PRELIMINARY');
   const [specificDomain, setSpecificDomain] = useState<ObecTalentDomainKey | undefined>(undefined);
   const [partialDomain, setPartialDomain] = useState<ObecTalentDomainKey | undefined>(undefined);
+  const activeDomainMeta =
+    (formKind === 'SPECIFIC' && specificDomain ? OBEC_TALENT_DOMAIN_MAP[specificDomain] : null) ||
+    (formKind === 'PRELIMINARY' && partialDomain ? OBEC_TALENT_DOMAIN_MAP[partialDomain] : null);
 
   // Interactive audio reader state (ON by default so non-fluent readers hear every question automatically!)
   const [audioEnabled, setAudioEnabled] = useState<boolean>(true);
@@ -1179,6 +1192,58 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
             </div>
           </div>
         )}
+
+        {/* ================================================================= */}
+        {/* CREATOR / RESEARCHER ATTRIBUTION FOOTER (ALL STAGES & DOMAINS)    */}
+        {/* ================================================================= */}
+        <footer
+          data-testid="talent-kiosk-creator-footer"
+          className="rounded-[24px] border border-indigo-200/80 dark:border-slate-800 bg-white/92 dark:bg-slate-900/92 backdrop-blur-md px-5 py-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {siteSettings.logo_light_url ? (
+                <img
+                  src={siteSettings.logo_light_url}
+                  alt={creatorName}
+                  className="w-11 h-11 rounded-2xl object-cover border-2 border-indigo-200 dark:border-indigo-800 shrink-0 shadow-xs"
+                />
+              ) : (
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-sm">
+                  KP
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 text-[10px] font-black">
+                    ข้อมูลผู้จัดทำ / ผู้วิจัยพัฒนาแพลตฟอร์ม
+                  </span>
+                  {activeDomainMeta && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 text-[10px] font-black">
+                      {activeDomainMeta.emoji} แบบประเมิน{activeDomainMeta.nameTh}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white mt-0.5">
+                  ผู้จัดทำ: {creatorName}
+                </div>
+                <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  {creatorRole} · {creatorOrg}
+                </div>
+              </div>
+            </div>
+
+            <div className="text-left sm:text-right text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
+              <div className="font-black text-indigo-700 dark:text-indigo-300">
+                {BRAND_CREATOR_INFO.brandName} · นวัตกรรมระบบวัดแววความสามารถพิเศษ สพฐ. 8 ด้าน (รวมด้านดนตรี)
+              </div>
+              <div>
+                อ้างอิงคู่มือและแบบสำรวจแววความสามารถพิเศษ สำนักงานคณะกรรมการการศึกษาขั้นพื้นฐาน (สพฐ.) ·{' '}
+                {creatorCredit?.copyrightText || `© ${new Date().getFullYear() + 543} KRUPOCK.COM`}
+              </div>
+            </div>
+          </div>
+        </footer>
       </div>
     </div>
   );

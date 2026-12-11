@@ -406,3 +406,112 @@ export async function triggerSupabaseKeepAlive(params?: {
     };
   }
 }
+
+// ============================================================================
+// Relational Mirror Helpers for invite_codes, system_menus, user_menu_permissions, backup_logs
+// & Live Postgres Schema Introspection via RPC `get_krupock_schema_snapshot`
+// ============================================================================
+export async function syncRelationalTableToSupabase(
+  table: 'invite_codes' | 'system_menus' | 'user_menu_permissions' | 'backup_logs',
+  rows: Array<Record<string, unknown>>
+): Promise<boolean> {
+  const { url, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !serviceRoleKey || rows.length === 0) return false;
+  try {
+    const res = await fetch(`${url}/rest/v1/${table}`, {
+      method: 'POST',
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal',
+      },
+      body: JSON.stringify(rows),
+      signal: AbortSignal.timeout(8000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteRelationalRowFromSupabase(
+  table: 'invite_codes' | 'user_menu_permissions',
+  filterQuery: string
+): Promise<boolean> {
+  const { url, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !serviceRoleKey) return false;
+  try {
+    const res = await fetch(`${url}/rest/v1/${table}?${filterQuery}`, {
+      method: 'DELETE',
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export interface PostgresTableSchemaColumn {
+  column_name: string;
+  ordinal_position: number;
+  data_type: string;
+  udt_name: string;
+  is_nullable: string;
+  column_default: string | null;
+}
+
+export interface PostgresTableSchemaItem {
+  table_name: string;
+  table_type: string;
+  columns: PostgresTableSchemaColumn[];
+}
+
+export async function fetchSupabaseSchemaSnapshot(): Promise<PostgresTableSchemaItem[]> {
+  const { url, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !serviceRoleKey) return [];
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/get_krupock_schema_snapshot`, {
+      method: 'POST',
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as unknown;
+    return Array.isArray(data) ? (data as PostgresTableSchemaItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchSupabaseTableRows(
+  tableName: string,
+  limit = 2000
+): Promise<Array<Record<string, unknown>>> {
+  const { url, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !serviceRoleKey) return [];
+  if (!/^[a-z0-9_]+$/.test(tableName)) return [];
+  try {
+    const res = await fetch(`${url}/rest/v1/${tableName}?select=*&limit=${limit}`, {
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return [];
+    const rows = (await res.json()) as unknown;
+    return Array.isArray(rows) ? (rows as Array<Record<string, unknown>>) : [];
+  } catch {
+    return [];
+  }
+}

@@ -16,6 +16,7 @@
     "@obec/shared": "*",
     "@tanstack/react-query": "^5.66.0",
     "@types/qrcode": "^1.5.6",
+    "framer-motion": "^15.0.2",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.475.0",

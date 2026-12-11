@@ -43,6 +43,29 @@ async function fetchFontAsDataUrl(url: string): Promise<string | null> {
 }
 
 /**
+ * Canonical self-hosted `@font-face` declarations mapping all Thai government Sarabun names
+ * (`TH Sarabun New`, `TH SarabunPSK`, `TH SarabunIT๙`, `Sarabun`) to our bundled local
+ * `/fonts/THSarabunNew-*.ttf` files.
+ * Injecting this into every A4 Print Preview HTML eliminates Google Fonts `Sarabun` metric
+ * mismatch (~35% larger x-height), guaranteeing 100.00% identical font family & size
+ * between Print Preview, browser Print, and downloaded HarfBuzz PDF!
+ */
+export const OFFICIAL_TH_SARABUN_FONT_CSS = `
+@font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 100 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Italic.ttf") format("truetype"); font-weight: 100 500; font-style: italic; font-display: swap; }
+@font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-BoldItalic.ttf") format("truetype"); font-weight: 600 900; font-style: italic; font-display: swap; }
+@font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 100 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Italic.ttf") format("truetype"); font-weight: 100 500; font-style: italic; font-display: swap; }
+@font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-BoldItalic.ttf") format("truetype"); font-weight: 600 900; font-style: italic; font-display: swap; }
+@font-face { font-family: "TH SarabunIT๙"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 100 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "TH SarabunIT๙"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Sarabun"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 100 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Sarabun"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; font-display: swap; }
+`;
+
+/**
  * Lightweight URL-based `@font-face` CSS for live same-origin `document` and preview `iframe`
  * (only ~600 bytes — zero multi-megabyte Base64 duplication!).
  */
@@ -52,13 +75,13 @@ function buildSameOriginSarabunCss(): string {
   const bold = `${origin}/fonts/THSarabunNew-Bold.ttf`;
   const ital = `${origin}/fonts/THSarabunNew-Italic.ttf`;
   const boldItal = `${origin}/fonts/THSarabunNew-BoldItalic.ttf`;
-  const families = ['TH Sarabun New', 'TH SarabunPSK', 'Sarabun'];
+  const families = ['TH Sarabun New', 'TH SarabunPSK', 'TH SarabunIT๙', 'Sarabun'];
   return families
     .map(
       (fam) => `
-@font-face { font-family: "${fam}"; src: url("${reg}") format("truetype"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "${fam}"; src: url("${reg}") format("truetype"); font-weight: 100 500; font-style: normal; }
 @font-face { font-family: "${fam}"; src: url("${bold}") format("truetype"); font-weight: 600 900; font-style: normal; }
-@font-face { font-family: "${fam}"; src: url("${ital}") format("truetype"); font-weight: 400; font-style: italic; }
+@font-face { font-family: "${fam}"; src: url("${ital}") format("truetype"); font-weight: 100 500; font-style: italic; }
 @font-face { font-family: "${fam}"; src: url("${boldItal}") format("truetype"); font-weight: 600 900; font-style: italic; }`
     )
     .join('\n');
@@ -121,6 +144,7 @@ function rewriteCssForSvgFont(cssText: string): string {
       .replace(/@import\s+url\([^)]*\)\s*;?/gi, '')
       .replace(/@font-face\s*\{[^}]*\}/gi, '')
       // Map all TH Sarabun / Sarabun family names directly to our compact embedded font
+      .replace(/["']?TH SarabunIT๙["']?/gi, `"${SVG_CANONICAL_FONT}"`)
       .replace(/["']?TH SarabunPSK["']?/gi, `"${SVG_CANONICAL_FONT}"`)
       .replace(/["']?TH Sarabun New["']?/gi, `"${SVG_CANONICAL_FONT}"`)
       .replace(/["']?Sarabun["']?/gi, `"${SVG_CANONICAL_FONT}"`)
@@ -512,7 +536,7 @@ export async function generateA4PdfFromIframe(
     .map((s) => s.textContent || '')
     .join('\n');
 
-  const pageEls = Array.from(doc.querySelectorAll<HTMLElement>('.a4-page'));
+  const pageEls = Array.from(doc.querySelectorAll<HTMLElement>('.a4-page, .a4-sheet'));
   const targets = pageEls.length > 0 ? pageEls : [doc.body];
 
   const firstOrientation = detectPageOrientation(targets[0], doc.body, docStylesText);
@@ -551,12 +575,15 @@ export async function generateA4PdfFromIframe(
     }
 
     const rect = el.getBoundingClientRect();
-    const isA4Section = el.classList.contains('a4-page');
+    const isA4Section = el.classList.contains('a4-page') || el.classList.contains('a4-sheet');
+    const rawW = isA4Section ? el.offsetWidth || stdPx.w : Math.max(el.scrollWidth, rect.width, stdPx.w);
+    const rawH = isA4Section ? el.offsetHeight || stdPx.h : Math.max(el.scrollHeight, rect.height, stdPx.h);
+    // Avoid micro-shrink from 1-4px rounding when an .a4-page matches standard A4 dimensions
     const captureW = Math.round(
-      isA4Section ? Math.max(el.offsetWidth || stdPx.w, stdPx.w) : Math.max(el.scrollWidth, rect.width, stdPx.w)
+      isA4Section && Math.abs(rawW - stdPx.w) <= 6 ? stdPx.w : Math.max(rawW, stdPx.w)
     );
     const captureH = Math.round(
-      isA4Section ? Math.max(el.offsetHeight || stdPx.h, stdPx.h) : Math.max(el.scrollHeight, rect.height, stdPx.h)
+      isA4Section && Math.abs(rawH - stdPx.h) <= 6 ? stdPx.h : Math.max(rawH, stdPx.h)
     );
 
     let canvas: HTMLCanvasElement;

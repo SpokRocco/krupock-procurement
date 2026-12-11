@@ -273,10 +273,13 @@ export async function generateObecReportHtml(
   <head>
     <meta charset="utf-8" />
     <title>${escapeHtml(options.templateCode)} — KRUPOCK.COM</title>
-    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet" />
     <style>
+      @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 100 500; font-style: normal; }
+      @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }
+      @font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 100 500; font-style: normal; }
+      @font-face { font-family: "TH SarabunPSK"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }
       @page { size: A4 portrait; margin: 2.5cm 2cm 2cm 3cm; }
-      body { font-family: 'Sarabun', 'TH Sarabun New', serif; font-size: 15pt; line-height: 1.5; color: #000; margin: 0; padding: 24px; background: #fff; }
+      body { font-family: 'TH Sarabun New', 'TH SarabunPSK', sans-serif; font-size: 16pt; line-height: 1.5; color: #000; margin: 0; padding: 24px; background: #fff; }
       @media print { body { padding: 0; } }
     </style>
   </head>

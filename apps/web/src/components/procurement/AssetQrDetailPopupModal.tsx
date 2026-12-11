@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { AssetRegistryItemDto } from './AssetReportA4PortraitModal';
 import { resizeImageFileToDataUrl } from '../../lib/imageResizeHelper';
+import { OFFICIAL_TH_SARABUN_FONT_CSS } from '../../lib/pdfGenerator';
 
 export function buildAssetQrPublicUrl(assetCode: string): string {
   const origin =
@@ -103,8 +104,8 @@ export const AssetQrDetailPopupModal: React.FC<AssetQrDetailPopupModalProps> = (
     w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8" />
       <title>สติกเกอร์ QR ${asset.assetCode}</title>
       <style>
-        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap');
-        body { font-family: "TH SarabunPSK", "Sarabun", sans-serif; margin: 16px; display: flex; justify-content: center; }
+        ${OFFICIAL_TH_SARABUN_FONT_CSS}
+        body { font-family: "TH Sarabun New", "TH SarabunPSK", sans-serif; margin: 16px; display: flex; justify-content: center; }
         .sticker { width: 82mm; border: 2px solid #0f172a; border-radius: 10px; padding: 10px; text-align: center; }
         .hdr { font-size: 16pt; font-weight: 700; color: #1e3a8a; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; }
         .code { font-size: 15pt; font-weight: 700; margin-top: 4px; color: #0f172a; }
@@ -245,7 +246,7 @@ export const AssetQrDetailPopupModal: React.FC<AssetQrDetailPopupModalProps> = (
                         if (!f) return;
                         setUploadingPhoto(true);
                         try {
-                          const dataUrl = await resizeImageFileToDataUrl(f, 960, 960, 0.84);
+                          const dataUrl = await resizeImageFileToDataUrl(f, 1200, 1200, 0.8, 'assets');
                           await onAddPhoto(asset, dataUrl);
                           setPhotoIdx(photos.length);
                         } finally {

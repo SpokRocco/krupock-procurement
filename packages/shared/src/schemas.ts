@@ -374,6 +374,33 @@ export const SiteSeoConfigSchema = z.object({
   keywords: z.array(z.string().max(80)).default([]),
 });
 
+export const SiteWelcomePopupConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  badgeText: z.string().max(120).default('KRUPOCK.COM · SMART SCHOOL PLATFORM'),
+  titleTh: z
+    .string()
+    .max(200)
+    .default('ยินดีต้อนรับสู่ KRUPOCK.COM'),
+  subtitleTh: z
+    .string()
+    .max(260)
+    .default('แพลตฟอร์มบริหารจัดการงานโรงเรียนและนวัตกรรมการศึกษา โรงเรียนบ้านหาดเค็ด (สพฐ.)'),
+  descriptionTh: z
+    .string()
+    .max(1200)
+    .default(
+      'บูรณาการงานธุรการชั้นเรียน ปพ.5 บันทึกออมเงิน ดื่มนม-สุขภาพ เยี่ยมบ้าน GIS นวัตกรรมวัดแววความสามารถพิเศษ น้องลิ้นจี่ AI และงานพัสดุ e-GP ครบจบในระบบเดียว'
+    ),
+  creatorNameTh: z.string().max(160).default('นายปิยะพันธุ์ ขันไร่'),
+  creatorPositionTh: z
+    .string()
+    .max(220)
+    .default('ครู วิทยฐานะครูชำนาญการ · โรงเรียนบ้านหาดเค็ด สพป.น่าน เขต 1'),
+  creatorPhotoUrl: z.string().max(2_000_000).default(''),
+  primaryCtaLabel: z.string().max(80).default('เข้าสู่เว็บไซต์'),
+  secondaryCtaLabel: z.string().max(80).default('เข้าสู่ระบบสำหรับคุณครู'),
+});
+
 export const UpdateSiteSettingsSchema = z.object({
   site_name_th: z.string().min(1).max(200).optional(),
   site_name_en: z.string().max(200).optional(),
@@ -389,6 +416,7 @@ export const UpdateSiteSettingsSchema = z.object({
   header_config: SiteHeaderConfigSchema.partial().optional(),
   footer_config: SiteFooterConfigSchema.partial().optional(),
   seo_config: SiteSeoConfigSchema.partial().optional(),
+  welcome_popup: SiteWelcomePopupConfigSchema.partial().optional(),
 });
 
 export const CreateCmsContentSchema = z.object({
@@ -644,7 +672,49 @@ export const RegisterTeacherSchema = z.object({
   email: z.string().email('รูปแบบอีเมลไม่ถูกต้อง').optional().or(z.literal('')),
   position: z.string().max(150).default('ครูผู้สอน'),
   academicStanding: z.string().max(80).default('ครู'),
-  inviteCode: z.string().max(40).default(''),
+  learningArea: z.string().max(160).optional().default(''),
+  phone: z.string().max(40).optional().default(''),
+  homeroomGradeLevel: z.string().max(20).optional().default('ป.4'),
+  avatarUrl: z.string().max(2_000_000).optional().default(''),
+  inviteCode: z.string().min(2, 'กรุณากรอกรหัสคำเชิญจากผู้ดูแลระบบ').max(60),
+});
+
+export const VerifyInviteCodeSchema = z.object({
+  code: z.string().min(2, 'กรุณากรอกรหัสคำเชิญ').max(60),
+});
+
+export const CreateInviteCodeSchema = z.object({
+  code: z
+    .string()
+    .max(40)
+    .regex(/^[A-Za-z0-9_-]*$/, 'รหัสคำเชิญใช้ได้เฉพาะ A-Z, 0-9, _ หรือ -')
+    .optional()
+    .default(''),
+  label: z.string().max(200).optional().default('รหัสคำเชิญคณะครูโรงเรียนบ้านหาดเค็ด'),
+  defaultRole: RoleCodeSchema.optional().default('TEACHER_STAFF'),
+  maxUses: z.number().int().min(1).max(500).default(30),
+  expiresAt: z.string().nullable().optional(),
+  isActive: z.boolean().optional().default(true),
+});
+
+export const UpdateInviteCodeSchema = z.object({
+  label: z.string().max(200).optional(),
+  maxUses: z.number().int().min(1).max(500).optional(),
+  expiresAt: z.string().nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const UpdateUserPermissionsSchema = z.object({
+  role: RoleCodeSchema.optional(),
+  isActive: z.boolean().optional(),
+  useCustomMenuPermissions: z.boolean().optional(),
+  allowedMenuIds: z.array(z.string()).optional(),
+  assignedPillars: z.array(z.string()).optional(),
+  homeroomGradeLevel: z.string().max(20).optional(),
+  learningArea: z.string().max(160).optional(),
+  phone: z.string().max(40).optional(),
+  position: z.string().max(160).optional(),
+  academicStanding: z.string().max(100).optional(),
 });
 
 export const UpsertCurriculumSubjectSchema = z.object({
@@ -672,6 +742,7 @@ export type SiteThemeConfig = z.infer<typeof SiteThemeConfigSchema>;
 export type SiteHeaderConfig = z.infer<typeof SiteHeaderConfigSchema>;
 export type SiteFooterConfig = z.infer<typeof SiteFooterConfigSchema>;
 export type SiteSeoConfig = z.infer<typeof SiteSeoConfigSchema>;
+export type SiteWelcomePopupConfig = z.infer<typeof SiteWelcomePopupConfigSchema>;
 export type UpdateSiteSettingsInput = z.infer<typeof UpdateSiteSettingsSchema>;
 export type CreateCmsContentInput = z.infer<typeof CreateCmsContentSchema>;
 export type UpdateCmsContentInput = z.infer<typeof UpdateCmsContentSchema>;

@@ -1826,7 +1826,7 @@ const StudentHomeVisitDrawer: React.FC<{
                   className="hidden"
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
-                    if (f) setHousePhoto(await resizeImageFileToDataUrl(f, 960, 720, 0.82));
+                    if (f) setHousePhoto(await resizeImageFileToDataUrl(f, 1200, 900, 0.8, 'home_visits'));
                   }}
                 />
               </label>
@@ -1839,7 +1839,7 @@ const StudentHomeVisitDrawer: React.FC<{
                   className="hidden"
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
-                    if (f) setStudentPhoto(await resizeImageFileToDataUrl(f, 320, 400, 0.85));
+                    if (f) setStudentPhoto(await resizeImageFileToDataUrl(f, 600, 750, 0.8, 'students'));
                   }}
                 />
               </label>

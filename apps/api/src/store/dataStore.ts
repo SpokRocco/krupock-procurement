@@ -21,6 +21,7 @@ import { ensureTalentScreeningDefaults } from './talentScreeningDefaults.js';
 import { ensureAiVoicePlatformDefaults } from '../services/aiVoicePlatformService.js';
 import { ensureMasterDirectoryDefaults } from './masterDirectoryDefaults.js';
 import { ensureHomeVisitGisDefaults } from './homeVisitGisDefaults.js';
+import { ensureRbacBackupDefaults } from './rbacBackupDefaults.js';
 import {
   deduplicatePp5DocumentsInPlace,
   ensureTimetableTermSnapshotsSync,
@@ -855,6 +856,7 @@ function runAllDefaults(target: PlatformDatabase): boolean {
   ensureTalentScreeningDefaults(target);
   ensureAiVoicePlatformDefaults(target);
   ensureHomeVisitGisDefaults(target);
+  ensureRbacBackupDefaults(target);
   const dedup = deduplicatePp5DocumentsInPlace(target);
   ensureTimetableTermSnapshotsSync(target);
   return dedup.mergedGroupsCount > 0;

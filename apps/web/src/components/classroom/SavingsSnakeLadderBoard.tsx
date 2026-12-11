@@ -21,6 +21,7 @@ import {
   generateA4PdfFromIframe,
   triggerBlobDownload,
 } from '../../lib/pdfGenerator';
+import { uploadImageToGoogleDrive } from '../../services/googleDriveUpload';
 import { formatThaiMonthKey } from './HomeroomSetupBar';
 
 export interface SnakeLadderStudentItem {
@@ -124,34 +125,14 @@ function getInitials(fullName: string): string {
   return clean.slice(0, 2) || 'นร';
 }
 
-function compressUploadedBg(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 1600;
-        const maxH = 1130;
-        const scale = Math.min(1, maxW / img.width, maxH / img.height);
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(String(reader.result || ''));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
-      };
-      img.onerror = () => resolve(String(reader.result || ''));
-      img.src = String(reader.result || '');
-    };
-    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปพื้นหลังได้'));
-    reader.readAsDataURL(file);
+async function compressUploadedBg(file: File): Promise<string> {
+  const res = await uploadImageToGoogleDrive(file, {
+    subFolder: 'savings_bg',
+    maxWidth: 1200,
+    maxHeight: 900,
+    quality: 0.8,
   });
+  return res.directUrl;
 }
 
 /**

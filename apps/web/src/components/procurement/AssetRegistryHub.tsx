@@ -1318,7 +1318,7 @@ export const AssetRegistryHub: React.FC = () => {
                 />
               </label>
               <label className="space-y-1 col-span-2">
-                <span className="font-bold">อัปโหลดรูปภาพครุภัณฑ์ (รองรับหลายรูป · เก็บในฐานข้อมูล KRUPOCK.COM)</span>
+                <span className="font-bold">อัปโหลดรูปภาพครุภัณฑ์ (รองรับหลายรูป · ส่งเก็บ Google Drive อัตโนมัติ)</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -1328,7 +1328,7 @@ export const AssetRegistryHub: React.FC = () => {
                     if (files.length === 0) return;
                     const urls: string[] = [];
                     for (const f of files.slice(0, 6)) {
-                      urls.push(await resizeImageFileToDataUrl(f, 960, 960, 0.84));
+                      urls.push(await resizeImageFileToDataUrl(f, 1200, 1200, 0.8, 'assets'));
                     }
                     setNewAsset((prev) => ({ ...prev, images: [...prev.images, ...urls] }));
                     e.target.value = '';

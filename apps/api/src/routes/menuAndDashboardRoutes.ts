@@ -20,6 +20,40 @@ interface MenuTreeNode extends MenuEntity {
   children: MenuTreeNode[];
 }
 
+function filterMenusForUser(
+  allMenus: MenuEntity[],
+  authUser: AuthenticatedRequest['authUser']
+): MenuEntity[] {
+  const effectiveRole: RoleCode = authUser!.effectiveRole;
+  // First pass: role & visibility gate
+  const roleAllowed = allMenus.filter(
+    (m) => m.is_visible && m.allowed_role_codes.includes(effectiveRole)
+  );
+
+  // Super Admin in real mode sees all menus for SUPER_ADMIN
+  if (effectiveRole === 'SUPER_ADMIN') {
+    return roleAllowed;
+  }
+
+  // If teacher uses granular per-menu RBAC permissions, strictly show ONLY granted menus (+ their parent folders!)
+  if (authUser?.useCustomMenuPermissions && authUser.role !== 'SUPER_ADMIN') {
+    const allowedSet = new Set(authUser.allowedMenuIds || []);
+    const parentIdsNeeded = new Set<string>();
+    for (const m of allMenus) {
+      if (allowedSet.has(m.id) && m.parent_id) {
+        parentIdsNeeded.add(m.parent_id);
+      }
+    }
+    return allMenus.filter(
+      (m) =>
+        m.is_visible &&
+        m.pillar_group !== 'SYSTEM' &&
+        (allowedSet.has(m.id) || parentIdsNeeded.has(m.id))
+    );
+  }
+
+  return roleAllowed;
+}
 function buildMenuTree(flat: MenuEntity[]): MenuTreeNode[] {
   const sorted = [...flat].sort((a, b) => a.sort_order - b.sort_order);
   const byId = new Map<string, MenuTreeNode>();
@@ -165,12 +199,13 @@ dashboardAndMenuRouter.get('/search', authenticateJwt, (req: AuthenticatedReques
   const db = getDb();
   const role = req.authUser!.effectiveRole;
 
-  const menus = db.navigationMenus
+  const menus = filterMenusForUser(db.navigationMenus, req.authUser)
     .filter(
       (m) =>
-        m.is_visible &&
-        m.allowed_role_codes.includes(role) &&
-        (!q || m.title_th.toLowerCase().includes(q) || m.title_en.toLowerCase().includes(q) || m.slug.includes(q))
+        !q ||
+        m.title_th.toLowerCase().includes(q) ||
+        m.title_en.toLowerCase().includes(q) ||
+        m.slug.includes(q)
     )
     .slice(0, 6);
 
@@ -224,8 +259,8 @@ dashboardAndMenuRouter.get('/menus/tree', authenticateJwt, (req: AuthenticatedRe
   const db = getDb();
   const effectiveRole: RoleCode = req.authUser!.effectiveRole;
   const scopeFilter = typeof req.query.scope === 'string' ? req.query.scope.toUpperCase() : 'ADMIN';
-  const allowed = db.navigationMenus.filter((m) => {
-    if (!m.is_visible || !m.allowed_role_codes.includes(effectiveRole)) return false;
+  const userMenus = filterMenusForUser(db.navigationMenus, req.authUser);
+  const allowed = userMenus.filter((m) => {
     const scope = m.menu_scope || 'ADMIN';
     if (scopeFilter === 'ALL') return true;
     if (scopeFilter === 'PUBLIC') return scope === 'PUBLIC' || scope === 'BOTH';
@@ -234,6 +269,7 @@ dashboardAndMenuRouter.get('/menus/tree', authenticateJwt, (req: AuthenticatedRe
   res.json({
     ok: true,
     effectiveRole,
+    useCustomMenuPermissions: Boolean(req.authUser?.useCustomMenuPermissions),
     tree: buildMenuTree(allowed),
     flat: [...allowed].sort((a, b) => a.sort_order - b.sort_order),
   });

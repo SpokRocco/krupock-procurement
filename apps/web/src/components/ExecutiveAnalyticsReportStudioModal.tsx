@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, downloadGenuineDocxFromHtml } from '../lib/apiClient';
-import { generateA4PdfFromIframe, triggerBlobDownload } from '../lib/pdfGenerator';
+import { generateA4PdfFromIframe, OFFICIAL_TH_SARABUN_FONT_CSS, triggerBlobDownload } from '../lib/pdfGenerator';
 import { formatThaiMonthKey, ThaiMonthYearPicker } from './classroom/HomeroomSetupBar';
 
 export type ExecutiveReportMode = 'SEPARATE' | 'WITH_MONTHLY' | 'FULL_BOUND_BOOK';
@@ -247,13 +247,13 @@ function buildExecutiveAnalyticsBookHtml(params: {
       : `รายงานสถิติการวิเคราะห์และ Dashboard เฉพาะด้าน`;
 
   const baseCss = `
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+    ${forWord ? '' : OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 portrait; margin: 12mm 12mm 12mm 14mm; }
     @page WordSection1 { size: 595.3pt 841.9pt; mso-page-orientation: portrait; margin: 1.2cm 1.2cm 1.2cm 1.4cm; }
     div.WordSection1 { page: WordSection1; }
     * { box-sizing: border-box; }
     body {
-      font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
+      font-family: "TH Sarabun New", "TH SarabunPSK", sans-serif;
       font-size: 16pt;
       font-weight: 400;
       line-height: 1.28;

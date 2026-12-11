@@ -17,6 +17,7 @@ import type {
   SiteHeaderConfig,
   SiteSeoConfig,
   SiteThemeConfig,
+  SiteWelcomePopupConfig,
 } from '@obec/shared';
 
 export interface AuthUser {
@@ -26,8 +27,13 @@ export interface AuthUser {
   fullName: string;
   position: string;
   academicStanding: string;
+  learningArea?: string;
+  phone?: string;
+  avatarUrl?: string;
   role: RoleCode;
   assignedPillars: string[];
+  useCustomMenuPermissions?: boolean;
+  allowedMenuIds?: string[];
   homeroomGradeLevel?: string;
   homeroomRoomNumber?: string;
   homeroomLevelGroup?: string;
@@ -85,6 +91,7 @@ export interface SiteSettingsDto {
   header_config: SiteHeaderConfig;
   footer_config: SiteFooterConfig;
   seo_config: SiteSeoConfig;
+  welcome_popup?: SiteWelcomePopupConfig;
   updated_by: string | null;
   updated_at: string;
 }

@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { FileDown, FileText, Loader2, Printer, X } from 'lucide-react';
-import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
+import { generateA4PdfFromIframe, OFFICIAL_TH_SARABUN_FONT_CSS, triggerBlobDownload } from '../../lib/pdfGenerator';
 import { downloadGenuineDocxFromHtml } from '../../lib/apiClient';
 import { formatThaiMonthKey, THAI_MONTHS } from './HomeroomSetupBar';
 
@@ -160,13 +160,13 @@ export function buildHadketBookFormA4LandscapeHtml(params: {
   <meta charset="utf-8" />
   <title>แบบบันทึกการออมทรัพย์ ${esc(gradeLevel)} ประจำเดือน${esc(monthName)} ${esc(beYear)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+    ${forWord ? '' : OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 landscape; margin: 9mm 10mm 8mm 10mm; }
     @page WordSection1 { size: 841.9pt 595.3pt; mso-page-orientation: landscape; margin: 0.9cm 1cm 0.8cm 1cm; }
     div.WordSection1 { page: WordSection1; }
     * { box-sizing: border-box; }
     body {
-      font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
+      font-family: "TH Sarabun New", "TH SarabunPSK", sans-serif;
       font-size: 16pt;
       color: #000000;
       margin: 0;
@@ -400,13 +400,13 @@ export function buildSavingsMonthlyA4LandscapeHtml(params: {
   <meta charset="utf-8" />
   <title>ทะเบียนบันทึกการออมเงินนักเรียน ${esc(gradeDisp)} ${esc(thaiMonthLabel)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+    ${forWord ? '' : OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 landscape; margin: 6mm 7mm; }
     @page WordSection1 { size: 841.9pt 595.3pt; mso-page-orientation: landscape; margin: 0.6cm 0.7cm; }
     div.WordSection1 { page: WordSection1; }
     * { box-sizing: border-box; }
     body {
-      font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
+      font-family: "TH Sarabun New", "TH SarabunPSK", sans-serif;
       font-size: 14pt;
       color: #111827;
       margin: 0;
@@ -626,11 +626,11 @@ export function buildSavingsInfographicA4Html(params: {
   <meta charset="utf-8" />
   <title>รายงานอินโฟกราฟิกการออมเงินนักเรียน ${esc(gradeLevel)}/${esc(roomNumber)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+    ${forWord ? '' : OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 landscape; margin: 6mm 8mm; }
     * { box-sizing: border-box; }
     body {
-      font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
+      font-family: "TH Sarabun New", "TH SarabunPSK", sans-serif;
       font-size: 14pt;
       color: #0f172a;
       margin: 0;

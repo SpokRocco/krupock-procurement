@@ -20,8 +20,10 @@ import {
   exportInfographicPngFromIframe,
   generateA4PdfFromIframe,
   generateSingleSheetInfographicPdfFromIframe,
+  OFFICIAL_TH_SARABUN_FONT_CSS,
   triggerBlobDownload,
 } from '../../lib/pdfGenerator';
+import { uploadImageToGoogleDrive } from '../../services/googleDriveUpload';
 import { downloadGenuineDocxFromHtml } from '../../lib/apiClient';
 
 interface TimetableA4ExportModalProps {
@@ -211,37 +213,14 @@ function esc(val: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
-async function readImageFileToDataUrl(file: File, maxDim = 2000): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const raw = String(reader.result || '');
-      const img = new Image();
-      img.onload = () => {
-        let w = img.naturalWidth || maxDim;
-        let h = img.naturalHeight || maxDim;
-        if (w > maxDim || h > maxDim) {
-          const ratio = Math.min(maxDim / w, maxDim / h);
-          w = Math.round(w * ratio);
-          h = Math.round(h * ratio);
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(raw);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.9));
-      };
-      img.onerror = () => resolve(raw);
-      img.src = raw;
-    };
-    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์ภาพพื้นหลังได้'));
-    reader.readAsDataURL(file);
+async function readImageFileToDataUrl(file: File, maxDim = 1200): Promise<string> {
+  const res = await uploadImageToGoogleDrive(file, {
+    subFolder: 'timetable_bg',
+    maxWidth: Math.min(maxDim, 1200),
+    maxHeight: Math.min(maxDim, 1200),
+    quality: 0.8,
   });
+  return res.directUrl;
 }
 
 /**
@@ -381,14 +360,14 @@ export function buildTimetableInfographicHtml(params: {
   <meta charset="utf-8" />
   <title>${esc(docTitle)} (อินโฟกราฟิกสีสัน) — ${esc(teacherName)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap');
+    ${OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: landscape; margin: 0; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     html, body {
       margin: 0;
       padding: 12px;
       background: #0f172a;
-      font-family: "Sarabun", "TH Sarabun New", "TH SarabunPSK", sans-serif;
+      font-family: "TH Sarabun New", "TH SarabunPSK", sans-serif;
     }
     .infographic-poster {
       position: relative;
@@ -836,13 +815,13 @@ export function buildTimetableA4LandscapeHtml(params: {
   <meta charset="utf-8" />
   <title>${esc(docTitle)} — ${esc(teacherName)}</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+    ${forWord ? '' : OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 landscape; margin: 7mm 9mm; }
     @page WordSection1 { size: 841.9pt 595.3pt; mso-page-orientation: landscape; margin: 0.7cm 0.9cm; }
     div.WordSection1 { page: WordSection1; }
     * { box-sizing: border-box; }
     body {
-      font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", sans-serif;
+      font-family: "TH Sarabun New", "TH SarabunPSK", sans-serif;
       font-size: 16pt;
       color: #111827;
       margin: 0;

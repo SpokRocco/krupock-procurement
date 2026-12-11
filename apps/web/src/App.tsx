@@ -1,12 +1,16 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ShieldAlert, Home } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SiteSettingsProvider } from './context/SiteSettingsContext';
 import { AppShell } from './layouts/AppShell';
-import { MenuNodeDto, type Pp5ExportMode } from './lib/apiClient';
+import { apiRequest, MenuNodeDto, type Pp5ExportMode } from './lib/apiClient';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { MenuBuilderPage } from './pages/admin/MenuBuilderPage';
 import { CmsSettingsPage } from './pages/admin/CmsSettingsPage';
+import { AdminPermissionsPage } from './pages/admin/AdminPermissionsPage';
+import { SuperAdminBackupPage } from './pages/admin/SuperAdminBackupPage';
 import { DynamicCustomPage } from './pages/DynamicCustomPage';
 import { ClassroomPage } from './pages/ClassroomPage';
 import { Pp5DocumentsHubPage } from './pages/Pp5DocumentsHubPage';
@@ -35,7 +39,7 @@ import {
 } from './components/NongLycheePopupWindow';
 
 function MainRouter() {
-  const { user, effectiveRole } = useAuth();
+  const { user, effectiveRole, previewRole } = useAuth();
   const [route, setRoute] = useState<string>(() => {
     const p = window.location.pathname;
     return p && p !== '/' ? p : '/dashboard';
@@ -43,6 +47,23 @@ function MainRouter() {
   const [publicShowcaseOpen, setPublicShowcaseOpen] = useState(
     () => window.location.pathname === '/showcase'
   );
+
+  // Sync allowed dynamic menus for Frontend Route Guard
+  const { data: guardedMenuData } = useQuery({
+    queryKey: [
+      'menus',
+      'tree',
+      effectiveRole,
+      user?.id || 'anon',
+      (user?.allowedMenuIds || []).length,
+    ],
+    queryFn: () =>
+      apiRequest<{ ok: boolean; tree: MenuNodeDto[]; flat: MenuNodeDto[] }>('/menus/tree', {
+        previewRole,
+      }),
+    enabled: Boolean(user),
+    staleTime: 30_000,
+  });
 
   const navigate = (nextRoute: string, _node?: MenuNodeDto) => {
     setRoute(nextRoute);
@@ -150,26 +171,88 @@ function MainRouter() {
   const queryString = route.split('?')[1] || '';
   const searchParams = new URLSearchParams(queryString);
 
+  // Frontend Dynamic Route Guard for teachers with granular per-menu RBAC permissions
+  const isRouteBlockedForTeacher = (() => {
+    if (user.role === 'SUPER_ADMIN' && effectiveRole === 'SUPER_ADMIN') return false;
+    if (!user.useCustomMenuPermissions) return false;
+    if (basePath === '/' || basePath === '/dashboard' || basePath === '/showcase') return false;
+    // Block all /system/* and /admin/* paths for non-super-admins
+    if (basePath.startsWith('/system') || basePath.startsWith('/admin')) return true;
+    const allowedFlat = guardedMenuData?.flat;
+    if (!allowedFlat) return false; // still loading
+    const allowedPaths = allowedFlat.map((m) => m.route_path.split('?')[0]);
+    if (allowedPaths.some((p) => p === basePath || (p !== '/' && basePath.startsWith(`${p}/`)))) {
+      return false;
+    }
+    // Strict exact route enforcement: if teacher typed a specific sub-route under a pillar,
+    // allow only when they hold the root route of that pillar OR the exact sub-route!
+    const allowedSet = new Set(allowedPaths);
+    if (basePath.startsWith('/classroom') && allowedSet.has('/classroom')) return false;
+    if (basePath.startsWith('/innovation') && allowedSet.has('/innovation')) return false;
+    if (basePath.startsWith('/procurement') && allowedSet.has('/procurement')) return false;
+    if (basePath.startsWith('/general') && allowedSet.has('/general')) return false;
+    if (basePath.startsWith('/reports') && allowedSet.has('/reports')) return false;
+    return true;
+  })();
+
+  const renderForbiddenGuard = (reason: string) => (
+    <div className="max-w-xl mx-auto mt-10 rounded-[28px] border-2 border-rose-200 dark:border-rose-900 bg-white dark:bg-slate-900 p-8 text-center shadow-lg space-y-4">
+      <div className="w-16 h-16 mx-auto rounded-3xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center">
+        <ShieldAlert className="w-8 h-8" />
+      </div>
+      <h2 className="text-xl font-black text-slate-900 dark:text-white">
+        ไม่มีสิทธิ์เข้าถึงหน้านี้ (Access Restricted)
+      </h2>
+      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+        {reason}
+      </p>
+      <button
+        type="button"
+        onClick={() => navigate('/dashboard')}
+        className="px-6 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs inline-flex items-center gap-2 shadow-md cursor-pointer"
+      >
+        <Home className="w-4 h-4" /> กลับไปยังหน้าหลักแดชบอร์ด
+      </button>
+    </div>
+  );
+
   const renderPage = () => {
+    if (isRouteBlockedForTeacher) {
+      return renderForbiddenGuard(
+        `บัญชีของคุณ (@${user.username}) ยังไม่ได้รับการเปิดสิทธิ์เข้าใช้งานหน้า "${basePath}" กรุณาติดต่อผู้ดูแลระบบโรงเรียน (Super Admin) เพื่อเปิดสิทธิ์เมนูนี้ในหน้าจัดการสิทธิ์ครู`
+      );
+    }
     if (basePath === '/dashboard' || basePath === '/') {
       return <DashboardPage onNavigate={navigate} />;
     }
+    if (basePath.startsWith('/system/permissions') || basePath.startsWith('/admin/permissions')) {
+      if (user.role !== 'SUPER_ADMIN' || effectiveRole !== 'SUPER_ADMIN') {
+        return renderForbiddenGuard(
+          'หน้าจัดการสิทธิ์ครูและรหัสคำเชิญสงวนสิทธิ์เฉพาะระดับ SUPER_ADMIN เท่านั้น'
+        );
+      }
+      return <AdminPermissionsPage />;
+    }
+    if (basePath.startsWith('/system/backup') || basePath.startsWith('/admin/backup')) {
+      if (user.role !== 'SUPER_ADMIN' || effectiveRole !== 'SUPER_ADMIN') {
+        return renderForbiddenGuard(
+          'หน้าสำรองข้อมูลระบบและ Database Schema สงวนสิทธิ์เฉพาะบัญชี SUPER_ADMIN เท่านั้น'
+        );
+      }
+      return <SuperAdminBackupPage />;
+    }
     if (basePath.startsWith('/system/menus') || basePath.startsWith('/admin/menus')) {
-      if (effectiveRole !== 'SUPER_ADMIN') {
-        return (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:bg-amber-950/40 p-6 text-sm font-bold text-amber-800 dark:text-amber-200">
-            หน้าจัดการเมนูไดนามิกสงวนสิทธิ์เฉพาะระดับ SUPER_ADMIN เท่านั้น (ขณะนี้กำลังจำลองเป็น {effectiveRole})
-          </div>
+      if (user.role !== 'SUPER_ADMIN' || effectiveRole !== 'SUPER_ADMIN') {
+        return renderForbiddenGuard(
+          `หน้าจัดการเมนูไดนามิกสงวนสิทธิ์เฉพาะระดับ SUPER_ADMIN เท่านั้น (ขณะนี้กำลังจำลองเป็น ${effectiveRole})`
         );
       }
       return <MenuBuilderPage onNavigate={navigate} />;
     }
     if (basePath.startsWith('/system/cms') || basePath.startsWith('/admin/cms')) {
-      if (effectiveRole !== 'SUPER_ADMIN') {
-        return (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:bg-amber-950/40 p-6 text-sm font-bold text-amber-800 dark:text-amber-200">
-            หน้าตั้งค่าเว็บไซต์ CMS &amp; หน้าบ้านสงวนสิทธิ์เฉพาะระดับ SUPER_ADMIN เท่านั้น (ขณะนี้กำลังจำลองเป็น {effectiveRole})
-          </div>
+      if (user.role !== 'SUPER_ADMIN' || effectiveRole !== 'SUPER_ADMIN') {
+        return renderForbiddenGuard(
+          `หน้าตั้งค่าเว็บไซต์ CMS & หน้าบ้านสงวนสิทธิ์เฉพาะระดับ SUPER_ADMIN เท่านั้น (ขณะนี้กำลังจำลองเป็น ${effectiveRole})`
         );
       }
       const rawTab = String(searchParams.get('tab') || '').toUpperCase();
@@ -180,6 +263,9 @@ function MainRouter() {
       return <CmsSettingsPage onNavigate={navigate} initialTab={initialCmsTab} />;
     }
     if (basePath.startsWith('/system/audit') || basePath.startsWith('/admin/audit')) {
+      if (user.role !== 'SUPER_ADMIN' && user.role !== 'EXECUTIVE') {
+        return renderForbiddenGuard('หน้าผู้ใช้งานและ Audit Logs สงวนสิทธิ์เฉพาะผู้ดูแลระบบหรือผู้บริหารเท่านั้น');
+      }
       return <UsersAuditPage />;
     }
     if (basePath.startsWith('/custom/')) {

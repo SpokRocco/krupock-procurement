@@ -541,9 +541,10 @@ export const MasterDirectoryPage: React.FC<MasterDirectoryPageProps> = ({ onNavi
     w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"/>
       <title>แบบสำรวจครูประจำชั้น โรงเรียนบ้านหาดเค็ด</title>
       <style>
-        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap');
+        @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 100 500; font-style: normal; }
+        @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }
         @page { size: A4 portrait; margin: 12mm; }
-        body { font-family: "TH SarabunPSK","Sarabun",sans-serif; font-size: 16pt; color: #000; }
+        body { font-family: "TH Sarabun New","TH SarabunPSK",sans-serif; font-size: 16pt; color: #000; }
         h2 { text-align:center; font-size: 18pt; margin: 0 0 4pt; }
         p { text-align:center; margin: 0 0 10pt; font-size: 14pt; }
         table { width:100%; border-collapse:collapse; }
@@ -1406,7 +1407,7 @@ export const MasterDirectoryPage: React.FC<MasterDirectoryPageProps> = ({ onNavi
                       const f = e.target.files?.[0];
                       if (!f) return;
                       try {
-                        const dataUrl = await resizeImageFileToDataUrl(f, 320, 400, 0.85);
+                        const dataUrl = await resizeImageFileToDataUrl(f, 600, 750, 0.8, 'teachers');
                         setTeacherForm((prev) => ({ ...prev, photo_url: dataUrl }));
                       } catch {
                         showToast('ไม่สามารถอ่านไฟล์รูปภาพครูได้');
@@ -1598,7 +1599,7 @@ export const MasterDirectoryPage: React.FC<MasterDirectoryPageProps> = ({ onNavi
                         const f = e.target.files?.[0];
                         if (!f) return;
                         try {
-                          const dataUrl = await resizeImageFileToDataUrl(f, 320, 400, 0.85);
+                          const dataUrl = await resizeImageFileToDataUrl(f, 600, 750, 0.8, 'students');
                           setStudentForm((prev) => ({ ...prev, photo_url: dataUrl }));
                         } catch {
                           showToast('ไม่สามารถอ่านรูปภาพได้');

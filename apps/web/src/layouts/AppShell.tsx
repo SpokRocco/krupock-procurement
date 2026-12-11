@@ -138,7 +138,13 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [notifOpen, setNotifOpen] = useState(false);
 
   const { data: menuTreeData, isLoading: menusLoading } = useQuery({
-    queryKey: ['menus', 'tree', effectiveRole],
+    queryKey: [
+      'menus',
+      'tree',
+      effectiveRole,
+      user?.id || 'anon',
+      (user?.allowedMenuIds || []).length,
+    ],
     queryFn: () =>
       apiRequest<{ ok: boolean; tree: MenuNodeDto[]; flat: MenuNodeDto[] }>('/menus/tree', {
         previewRole,

@@ -74,6 +74,19 @@ const FALLBACK_SITE_SETTINGS: SiteSettingsDto = {
       'แหล่งรวมผลงานนวัตกรรมนักเรียน งานวิชาการ ปพ.5 งานพัสดุ e-GP และระบบบริหารจัดการสถานศึกษา สพฐ.',
     keywords: ['นวัตกรรมการศึกษา', 'สพฐ.', 'โรงเรียนบ้านหาดเค็ด', 'KRUPOCK.COM'],
   },
+  welcome_popup: {
+    enabled: true,
+    badgeText: 'KRUPOCK.COM · SMART SCHOOL PLATFORM',
+    titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
+    subtitleTh: 'แพลตฟอร์มบริหารจัดการงานโรงเรียนและนวัตกรรมการศึกษา โรงเรียนบ้านหาดเค็ด (สพฐ.)',
+    descriptionTh:
+      'บูรณาการงานธุรการชั้นเรียน ปพ.5 บันทึกออมเงิน ดื่มนม-สุขภาพ เยี่ยมบ้าน GIS นวัตกรรมวัดแววความสามารถพิเศษ น้องลิ้นจี่ AI และงานพัสดุ e-GP ครบจบในระบบเดียว',
+    creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
+    creatorPositionTh: 'ครู วิทยฐานะครูชำนาญการ · โรงเรียนบ้านหาดเค็ด สพป.น่าน เขต 1',
+    creatorPhotoUrl: '',
+    primaryCtaLabel: 'เข้าสู่เว็บไซต์',
+    secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+  },
   updated_by: null,
   updated_at: '',
 };

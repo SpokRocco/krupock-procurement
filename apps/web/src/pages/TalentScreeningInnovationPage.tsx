@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BRAND_CREATOR_INFO,
   OBEC_ETHICAL_CAUTION_TH,
   OBEC_MANUAL_CITATION,
   OBEC_TALENT_DOMAIN_MAP,
@@ -38,6 +39,7 @@ import {
 } from '@obec/shared';
 import { apiRequest } from '../lib/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { useSiteSettings } from '../context/SiteSettingsContext';
 import {
   TalentSpiderWebChart,
   type TalentSpiderOverlaySeries,
@@ -125,6 +127,7 @@ export const TalentScreeningInnovationPage: React.FC<{
 }> = ({ onNavigate }) => {
   const qc = useQueryClient();
   const { user, effectiveRole } = useAuth();
+  const { siteSettings } = useSiteSettings();
 
   const [activeTab, setActiveTab] = useState<
     'dashboard' | 'student_mode' | 'teacher_mode' | 'recommendations'
@@ -1594,6 +1597,18 @@ export const TalentScreeningInnovationPage: React.FC<{
               >
                 <ExternalLink className="w-3.5 h-3.5" /> เปิดหน้าจอเด็ก (แท็บใหม่)
               </button>
+            </div>
+
+            {/* Creator Attribution Footer inside Student Kiosk Popup */}
+            <div className="pt-3 mt-1 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+              <div className="font-black text-indigo-700 dark:text-indigo-300">
+                ผู้จัดทำและวิจัยพัฒนาระบบ:{' '}
+                {siteSettings.footer_config?.authorCredit?.authorName || BRAND_CREATOR_INFO.creatorName}
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                {siteSettings.footer_config?.authorCredit?.authorRole || 'ครูชำนาญการ · โรงเรียนบ้านหาดเค็ด'} ·{' '}
+                {siteSettings.organization_name_th || 'สพป.น่าน เขต 1 (สพฐ.)'} · {BRAND_CREATOR_INFO.brandName}
+              </div>
             </div>
           </div>
         </div>
