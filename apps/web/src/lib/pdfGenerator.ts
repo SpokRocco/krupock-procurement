@@ -345,7 +345,21 @@ async function renderElementViaNativeSvgCanvas(
   cloned.style.width = `${captureW}px`;
   cloned.style.minHeight = `${captureH}px`;
   cloned.style.boxSizing = 'border-box';
-  if (!cloned.style.background && !cloned.classList.contains('cover-page')) {
+  const elComputed = win.getComputedStyle(el);
+  const hasComputedBgImage =
+    Boolean(elComputed.backgroundImage) && elComputed.backgroundImage !== 'none';
+  const hasComputedBgColor =
+    Boolean(elComputed.backgroundColor) &&
+    elComputed.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+    elComputed.backgroundColor !== 'transparent';
+  if (
+    !cloned.style.background &&
+    !cloned.style.backgroundImage &&
+    !hasComputedBgImage &&
+    !hasComputedBgColor &&
+    !cloned.classList.contains('cover-page') &&
+    !cloned.hasAttribute('data-preserve-bg')
+  ) {
     cloned.style.background = '#ffffff';
   }
 

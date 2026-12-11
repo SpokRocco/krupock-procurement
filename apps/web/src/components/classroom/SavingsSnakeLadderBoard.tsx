@@ -220,10 +220,15 @@ export function buildSnakeLadderA4LandscapeHtml(params: {
   ).length;
 
   const bgLayerStyle = customBgDataUrl
-    ? `background-image: linear-gradient(rgba(255,255,255,${bgOverlayOpacity.toFixed(
-        2
-      )}), rgba(255,255,255,${bgOverlayOpacity.toFixed(2)})), url("${customBgDataUrl}"); background-size: cover; background-position: center;`
+    ? `background: #ffffff;`
     : `background: ${preset.cssBg};`;
+
+  const customBgNodesHtml = customBgDataUrl
+    ? `<img src="${customBgDataUrl}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none;" />
+       <div style="position:absolute;inset:0;background:rgba(255,255,255,${bgOverlayOpacity.toFixed(
+         2
+       )});z-index:0;pointer-events:none;"></div>`
+    : '';
 
   const headerTextColor = isDarkTheme ? '#ffffff' : '#0f172a';
   const subTextColor = isDarkTheme ? '#e2e8f0' : '#334155';
@@ -252,18 +257,18 @@ export function buildSnakeLadderA4LandscapeHtml(params: {
             : 'border:1.1pt solid rgba(148,163,184,0.65);background:rgba(255,255,255,0.93);';
 
           const avatarHtml = stu.photo_url
-            ? `<img src="${stu.photo_url}" style="width:${compactMode ? '38px' : '50px'};height:${
-                compactMode ? '38px' : '50px'
+            ? `<img src="${stu.photo_url}" style="width:${compactMode ? '40px' : '54px'};height:${
+                compactMode ? '40px' : '54px'
               };border-radius:999px;object-fit:cover;border:2.2px solid ${
                 isTop1 ? '#f59e0b' : preset.accentHex
               };display:block;margin:0 auto;" />`
-            : `<div style="width:${compactMode ? '38px' : '50px'};height:${
-                compactMode ? '38px' : '50px'
-              };border-radius:999px;${
+            : `<div style="width:${compactMode ? '40px' : '54px'};height:${
+                compactMode ? '40px' : '54px'
+              };border-radius:999px;background:${
                 AVATAR_GRADIENTS[stu.student_number % AVATAR_GRADIENTS.length]
-              };color:#fff;font-weight:700;font-size:${
-                compactMode ? '14pt' : '17pt'
-              };display:flex;align-items:center;justify-content:center;margin:0 auto;border:2px solid #fff;">${escHtml(
+              };color:#ffffff;font-weight:700;font-size:${
+                compactMode ? '14pt' : '18pt'
+              };display:flex;align-items:center;justify-content:center;margin:0 auto;border:2.5px solid #ffffff;box-shadow:0 2px 6px rgba(15,23,42,0.16);">${escHtml(
                 getInitials(stu.full_name)
               )}</div>`;
 
@@ -321,20 +326,32 @@ export function buildSnakeLadderA4LandscapeHtml(params: {
         })
         .join('');
 
+      // Pad partial serpentine rows with empty grid slots so every card keeps uniform width
+      // and Rank #(N+1) sits directly underneath Rank #N right along the climbing ladder!
+      const missingSlots = Math.max(0, colsPerRow - row.cells.length);
+      const emptySpacersHtml = Array.from({ length: missingSlots })
+        .map(() => `<div style="min-width:0;"></div>`)
+        .join('');
+      const paddedRowHtml = row.reversed
+        ? `${emptySpacersHtml}${cellsHtml}`
+        : `${cellsHtml}${emptySpacersHtml}`;
+
       // Vertical ladder climb connector between rows (on alternating right / left ends)
-      const ladderAlign = row.reversed ? 'justify-content:flex-start;padding-left:60px;' : 'justify-content:flex-end;padding-right:60px;';
+      const ladderAlign = row.reversed
+        ? 'justify-content:flex-start;padding-left:60px;'
+        : 'justify-content:flex-end;padding-right:60px;';
       const ladderRowHtml =
         rIdx < rows.length - 1
           ? `<div style="display:flex;${ladderAlign}height:${
-              compactMode ? '14px' : '18px'
+              compactMode ? '15px' : '20px'
             };align-items:center;">
-               <span style="display:inline-flex;align-items:center;gap:4px;padding:0 8px;border-radius:999px;background:rgba(245,158,11,0.92);color:#fff;font-size:10.5pt;font-weight:700;line-height:1.15;">🪜 ไต่บันไดขึ้นอันดับบน ▲</span>
+               <span style="display:inline-flex;align-items:center;gap:4px;padding:1px 10px;border-radius:999px;background:rgba(245,158,11,0.95);color:#fff;font-size:11pt;font-weight:700;line-height:1.15;box-shadow:0 2px 6px rgba(245,158,11,0.3);">🪜 ไต่บันไดขึ้นอันดับบน ▲</span>
              </div>`
           : '';
 
       return `
-        <div style="display:flex;gap:4px;align-items:stretch;">
-          ${cellsHtml}
+        <div style="display:grid;grid-template-columns:repeat(${colsPerRow}, minmax(0, 1fr));gap:6px;align-items:stretch;">
+          ${paddedRowHtml}
         </div>
         ${ladderRowHtml}
       `;
@@ -369,18 +386,25 @@ export function buildSnakeLadderA4LandscapeHtml(params: {
       flex-direction: column;
       justify-content: space-between;
       box-shadow: 0 12px 32px rgba(15,23,42,0.28);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
       ${bgLayerStyle}
+    }
+    .a4-layer {
+      position: relative;
+      z-index: 1;
     }
     @media print {
       body { background: #fff !important; padding: 0 !important; }
-      .a4-page { margin: 0 !important; box-shadow: none !important; }
+      .a4-page { margin: 0 !important; box-shadow: none !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     }
   </style>
 </head>
 <body data-orientation="landscape">
-  <div class="a4-page" data-orientation="landscape">
+  <div class="a4-page" data-orientation="landscape" data-preserve-bg="true">
+    ${customBgNodesHtml}
     <!-- TOP HEADER BANNER -->
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;background:${
+    <div class="a4-layer" style="display:flex;align-items:center;justify-content:space-between;gap:12px;background:${
       isDarkTheme ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.88)'
     };border:1.5pt solid ${preset.accentHex};border-radius:14px;padding:6pt 12pt;">
       <div>
@@ -408,12 +432,12 @@ export function buildSnakeLadderA4LandscapeHtml(params: {
     </div>
 
     <!-- SNAKE & LADDER SERPENTINE BOARD (RANK #1 AT TOP!) -->
-    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:4px;margin:6pt 0;">
+    <div class="a4-layer" style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:6px;margin:6pt 0;">
       ${rowsHtml}
     </div>
 
     <!-- FOOTER SIGNATURE STRIP -->
-    <div style="display:flex;align-items:center;justify-content:space-between;background:${
+    <div class="a4-layer" style="display:flex;align-items:center;justify-content:space-between;background:${
       isDarkTheme ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.88)'
     };border-radius:10px;padding:3.5pt 10pt;font-size:13pt;font-weight:700;color:${headerTextColor};border:0.9pt solid rgba(148,163,184,0.6);">
       <span>🐷 โครงการธนาคารโรงเรียน สพฐ. · จัดอันดับแบบบันไดงู (ยอดสูงสุดอยู่อันดับ 1 บนสุด)</span>
@@ -845,6 +869,13 @@ export const SavingsSnakeLadderBoard: React.FC<SavingsSnakeLadderBoardProps> = (
                     gridTemplateColumns: `repeat(${Math.min(colsPerRow, Math.max(1, ranked.length))}, minmax(0, 1fr))`,
                   }}
                 >
+                  {row.reversed &&
+                    row.cells.length < Math.min(colsPerRow, ranked.length) &&
+                    Array.from({
+                      length: Math.min(colsPerRow, ranked.length) - row.cells.length,
+                    }).map((_, padIdx) => (
+                      <div key={`pad-left-${row.rowIndex}-${padIdx}`} aria-hidden="true" />
+                    ))}
                   {row.cells.map((stu, cIdx) => {
                     const isTop1 = stu.rank === 1;
                     const isTop2 = stu.rank === 2;
