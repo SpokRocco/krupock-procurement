@@ -18,6 +18,7 @@ import {
   syncRelationalTableToSupabase,
   type PostgresTableSchemaItem,
 } from '../store/supabaseAdapter.js';
+import { CANONICAL_KRUPOCK_PG_SCHEMA } from '../store/canonicalPgSchema.js';
 import { getGasDriveConfig } from './mediaDriveRoutes.js';
 import type { BackupLogEntity, PlatformDatabase } from '../types/storeTypes.js';
 
@@ -99,9 +100,20 @@ function buildSanitizedPlatformCollections(db: PlatformDatabase) {
   };
 }
 
+async function resolveEffectivePgSchema(): Promise<{
+  pgSchema: PostgresTableSchemaItem[];
+  schemaSource: 'live-information-schema' | 'supabase-postgres17-mirror';
+}> {
+  const livePgSchema = await fetchSupabaseSchemaSnapshot();
+  if (livePgSchema.length > 0) {
+    return { pgSchema: livePgSchema, schemaSource: 'live-information-schema' };
+  }
+  return { pgSchema: CANONICAL_KRUPOCK_PG_SCHEMA, schemaSource: 'supabase-postgres17-mirror' };
+}
+
 async function assembleFullDatabaseBackup(db: PlatformDatabase, performedBy: string) {
   const exportedAt = new Date().toISOString();
-  const pgSchema = await fetchSupabaseSchemaSnapshot();
+  const { pgSchema, schemaSource } = await resolveEffectivePgSchema();
 
   // Pull live relational tables from Supabase (excluding krupock_state bulk duplicate to avoid doubling file size)
   const pgTableNames =
@@ -142,6 +154,7 @@ async function assembleFullDatabaseBackup(db: PlatformDatabase, performedBy: str
       exportedBy: performedBy,
       backupVersion: '3.0',
       supabaseConnected: isSupabaseConfigured(),
+      schemaSource,
       postgresTablesCount: pgSchema.length,
       platformCollectionsCount: Object.keys(platformCollections).length,
       totalRecords,
@@ -205,7 +218,7 @@ systemBackupRouter.get(
     await hydrateStoreFromTursoIfNeeded();
     const db = getDb();
     const gas = getGasDriveConfig();
-    const pgSchema = await fetchSupabaseSchemaSnapshot();
+    const { pgSchema, schemaSource } = await resolveEffectivePgSchema();
     const collections = buildSanitizedPlatformCollections(db);
 
     const collectionStats = Object.entries(collections).map(([name, val]) => ({
@@ -246,6 +259,7 @@ systemBackupRouter.get(
     res.json({
       ok: true,
       supabaseConfigured: isSupabaseConfigured(),
+      schemaSource,
       gas: {
         configured: gas.configured,
         hasGasUrl: Boolean(gas.webAppUrl),

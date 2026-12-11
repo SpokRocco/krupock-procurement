@@ -1220,7 +1220,10 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
                   </span>
                   {activeDomainMeta && (
                     <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 text-[10px] font-black">
-                      {activeDomainMeta.emoji} แบบประเมิน{activeDomainMeta.nameTh}
+                      {activeDomainMeta.emoji}{' '}
+                      {activeDomainMeta.key === 'auditory'
+                        ? 'แบบประเมินแววความสามารถพิเศษด้านดนตรีและการได้ยิน'
+                        : `แบบประเมินแววความสามารถพิเศษ${activeDomainMeta.nameTh}`}
                     </span>
                   )}
                 </div>
