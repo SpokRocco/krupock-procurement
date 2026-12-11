@@ -897,6 +897,8 @@ export interface PlatformDatabase {
   dailyMilkLogs?: DailyMilkLogEntity[];
   monthlyGrowthRecords?: MonthlyGrowthRecordEntity[];
   studentSavingEntries?: StudentSavingEntryEntity[];
+  studentSavingCarryOverrides?: StudentSavingCarryOverrideEntity[];
+  savingsMonthlyConfirmations?: SavingsMonthlyConfirmationEntity[];
   savingsReportArchives?: SavingsReportArchiveEntity[];
   classHomeroomAssignments?: ClassHomeroomAssignmentEntity[];
   studentIdCardTemplates?: StudentIdCardTemplateEntity[];
@@ -988,6 +990,29 @@ export interface IotTelemetryPointEntity {
   temperatureC: number;
   lightLux: number;
   valveStatus: 'ON' | 'OFF';
+}
+
+export interface StudentSavingCarryOverrideEntity {
+  student_id: string;
+  grade_level: string;
+  room_number: string;
+  month_key: string;
+  amount: number;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface SavingsMonthlyConfirmationEntity {
+  key: string;
+  grade_level: string;
+  room_number: string;
+  month_key: string;
+  confirmed_by: string;
+  confirmed_at: string;
+  class_carry_forward: number;
+  class_month_total: number;
+  class_cumulative_total: number;
+  note?: string;
 }
 
 export interface SavingsCoverConfig {

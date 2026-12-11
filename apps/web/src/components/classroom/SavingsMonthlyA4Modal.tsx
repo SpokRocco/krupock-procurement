@@ -16,7 +16,9 @@ export interface SavingsMonthlyRowDto {
   student_number: number;
   student_code: string;
   full_name: string;
+  photo_url?: string;
   carry_forward: number;
+  has_carry_override?: boolean;
   daily: Record<number, number>;
   month_total: number;
   cumulative_total: number;

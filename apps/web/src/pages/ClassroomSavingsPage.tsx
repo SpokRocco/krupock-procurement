@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award,
@@ -7,9 +7,12 @@ import {
   Camera,
   CheckCircle2,
   Coins,
+  Edit3,
   Grid3X3,
+  Lock,
   PiggyBank,
   Printer,
+  RotateCcw,
   Save,
   Sparkles,
   Wallet,
@@ -34,6 +37,19 @@ import { SavingsAnalyticsDashboard } from '../components/classroom/SavingsAnalyt
 import { NotebookImageAnalyzerModal } from '../components/classroom/NotebookImageAnalyzerModal';
 import { ExecutiveAnalyticsReportStudioModal } from '../components/ExecutiveAnalyticsReportStudioModal';
 
+interface SavingsMonthlyConfirmationDto {
+  key: string;
+  grade_level: string;
+  room_number: string;
+  month_key: string;
+  confirmed_by: string;
+  confirmed_at: string;
+  class_carry_forward: number;
+  class_month_total: number;
+  class_cumulative_total: number;
+  note?: string;
+}
+
 interface SavingsMonthlyResponse {
   ok: boolean;
   month_key: string;
@@ -45,6 +61,7 @@ interface SavingsMonthlyResponse {
   grade_level: string;
   room_number: string;
   homeroomTeachers?: Array<{ id: string; fullName: string; position: string; isPrimary: boolean }>;
+  monthConfirmation?: SavingsMonthlyConfirmationDto | null;
   availableClasses: Array<{ grade_level: string; room_number: string; student_count: number }>;
   summary: {
     studentCount: number;
@@ -71,6 +88,12 @@ export const ClassroomSavingsPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<'dashboard' | 'daily' | 'matrix'>('dashboard');
   const [activeDay, setActiveDay] = useState(4);
   const [dayDraft, setDayDraft] = useState<Record<string, string>>({});
+  // Inline Spreadsheet Monthly Matrix Draft State (NO POPUPS — Tab/Enter editable!)
+  const [carryDraft, setCarryDraft] = useState<Record<string, string>>({});
+  const [matrixDraft, setMatrixDraft] = useState<Record<string, string>>({}); // key: `${student_id}::${day}`
+  const [enterDirection, setEnterDirection] = useState<'down' | 'right'>('down');
+  const [matrixUnlocked, setMatrixUnlocked] = useState<boolean>(true);
+  const matrixTableRef = useRef<HTMLTableElement | null>(null);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [pdfInitialTemplate, setPdfInitialTemplate] = useState<StudioTemplateKind>('hadket_book');
   const [aiScanOpen, setAiScanOpen] = useState(false);
@@ -126,6 +149,199 @@ export const ClassroomSavingsPage: React.FC = () => {
     setDayDraft(next);
   }, [data?.rows, activeDay]);
 
+  // Populate inline monthly matrix & editable brought-forward ("ยอดยกมา") draft whenever class/month reloads
+  useEffect(() => {
+    if (!data?.rows) return;
+    const nextCarry: Record<string, string> = {};
+    const nextCells: Record<string, string> = {};
+    for (const r of data.rows) {
+      nextCarry[r.student_id] = r.carry_forward ? String(r.carry_forward) : '';
+      for (const d of data.calendarDays || []) {
+        if (d.isWeekend) continue;
+        const v = r.daily[d.day];
+        nextCells[`${r.student_id}::${d.day}`] = v ? String(v) : '';
+      }
+    }
+    setCarryDraft(nextCarry);
+    setMatrixDraft(nextCells);
+    // Unlock automatically when not yet confirmed; when already confirmed, keep locked until teacher clicks "แก้ไขยอดเดือนนี้"
+    setMatrixUnlocked(!data.monthConfirmation);
+  }, [data?.rows, data?.month_key, data?.grade_level, data?.room_number, data?.monthConfirmation]);
+
+  const weekdayList = useMemo(
+    () => (data?.calendarDays || []).filter((d) => !d.isWeekend),
+    [data?.calendarDays]
+  );
+
+  // Track which carry-forward & daily cells differ from saved DB state
+  const matrixChanges = useMemo(() => {
+    const changedCarries: Array<{ student_id: string; amount: number }> = [];
+    const changedEntries: Array<{ student_id: string; day: number; amount: number }> = [];
+    if (!data?.rows) return { changedCarries, changedEntries, totalChanged: 0 };
+
+    for (const r of data.rows) {
+      const rawC = (carryDraft[r.student_id] ?? '').trim();
+      const numC = rawC === '' ? 0 : Number(rawC);
+      if (Number.isFinite(numC) && Math.abs(numC - (r.carry_forward || 0)) > 0.001) {
+        changedCarries.push({ student_id: r.student_id, amount: numC });
+      }
+      for (const d of weekdayList) {
+        const key = `${r.student_id}::${d.day}`;
+        const rawV = (matrixDraft[key] ?? '').trim();
+        const numV = rawV === '' ? 0 : Number(rawV);
+        const origV = r.daily[d.day] || 0;
+        if (Number.isFinite(numV) && Math.abs(numV - origV) > 0.001) {
+          changedEntries.push({ student_id: r.student_id, day: d.day, amount: numV });
+        }
+      }
+    }
+    return {
+      changedCarries,
+      changedEntries,
+      totalChanged: changedCarries.length + changedEntries.length,
+    };
+  }, [data?.rows, carryDraft, matrixDraft, weekdayList]);
+
+  // Live totals recalculated directly from inline drafts
+  const liveMatrixTotals = useMemo(() => {
+    const perStudent: Record<string, { carry: number; month: number; cum: number }> = {};
+    const perDay: Record<number, number> = {};
+    let totalCarry = 0;
+    let totalMonth = 0;
+    let totalCum = 0;
+
+    for (const d of weekdayList) perDay[d.day] = 0;
+    for (const r of data?.rows || []) {
+      const cRaw = (carryDraft[r.student_id] ?? '').trim();
+      const carry = cRaw === '' ? 0 : Number(cRaw) || 0;
+      let mSum = 0;
+      for (const d of weekdayList) {
+        const vRaw = (matrixDraft[`${r.student_id}::${d.day}`] ?? '').trim();
+        const v = vRaw === '' ? 0 : Number(vRaw) || 0;
+        mSum += v;
+        perDay[d.day] = (perDay[d.day] || 0) + v;
+      }
+      const cum = carry + mSum;
+      perStudent[r.student_id] = { carry, month: mSum, cum };
+      totalCarry += carry;
+      totalMonth += mSum;
+      totalCum += cum;
+    }
+    return { perStudent, perDay, totalCarry, totalMonth, totalCum };
+  }, [data?.rows, carryDraft, matrixDraft, weekdayList]);
+
+  const focusMatrixCell = (rowIdx: number, colIdx: number) => {
+    if (!matrixTableRef.current) return;
+    const totalRows = data?.rows.length || 0;
+    const totalCols = weekdayList.length + 1; // col 0 = ยอดยกมา, 1..N = weekdays
+    if (totalRows === 0 || totalCols === 0) return;
+
+    let r = rowIdx;
+    let c = colIdx;
+    if (c >= totalCols) {
+      c = 0;
+      r += 1;
+    } else if (c < 0) {
+      c = totalCols - 1;
+      r -= 1;
+    }
+    if (r >= totalRows) {
+      r = 0;
+      if (enterDirection === 'down' && colIdx === c) {
+        c = (c + 1) % totalCols;
+      }
+    } else if (r < 0) {
+      r = totalRows - 1;
+    }
+    const target = matrixTableRef.current.querySelector<HTMLInputElement>(
+      `input[data-sav-row="${r}"][data-sav-col="${c}"]`
+    );
+    if (target) {
+      target.focus();
+      target.select();
+    }
+  };
+
+  const handleMatrixKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    rowIdx: number,
+    colIdx: number
+  ) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      focusMatrixCell(rowIdx, e.shiftKey ? colIdx - 1 : colIdx + 1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (enterDirection === 'right') {
+        focusMatrixCell(rowIdx, colIdx + 1);
+      } else {
+        const totalRows = data?.rows.length || 0;
+        if (rowIdx + 1 < totalRows) {
+          focusMatrixCell(rowIdx + 1, colIdx);
+        } else {
+          focusMatrixCell(0, colIdx + 1);
+        }
+      }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      focusMatrixCell(rowIdx + 1, colIdx);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      focusMatrixCell(rowIdx - 1, colIdx);
+    } else if (e.key === 'ArrowRight' && e.currentTarget.selectionStart === e.currentTarget.value.length) {
+      e.preventDefault();
+      focusMatrixCell(rowIdx, colIdx + 1);
+    } else if (e.key === 'ArrowLeft' && e.currentTarget.selectionStart === 0) {
+      e.preventDefault();
+      focusMatrixCell(rowIdx, colIdx - 1);
+    }
+  };
+
+  const saveMonthlyGridMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{
+        ok: boolean;
+        savedCount: number;
+        carryUpdatedCount: number;
+      }>('/school-savings/batch-month', {
+        method: 'POST',
+        body: JSON.stringify({
+          grade_level: gradeLevel,
+          room_number: roomNumber,
+          month_key: monthKey,
+          entries: matrixChanges.changedEntries,
+          carry_forwards: matrixChanges.changedCarries,
+          mark_confirmed: true,
+        }),
+      }),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ['school-savings-monthly'] });
+      await qc.invalidateQueries({ queryKey: ['school-savings-dashboard'] });
+      setMatrixUnlocked(false);
+      showToast(
+        `บันทึกยืนยันยอดออมเงินประจำเดือน ${formatThaiMonthKey(monthKey)} เรียบร้อย! (อัปเดตรายวัน ${res.savedCount} ช่อง · ยอดยกมา ${res.carryUpdatedCount} คน)`
+      );
+    },
+    onError: (err) =>
+      showToast(err instanceof Error ? err.message : 'บันทึกยืนยันยอดประจำเดือนไม่สำเร็จ'),
+  });
+
+  const resetMatrixDraft = () => {
+    if (!data?.rows) return;
+    const nextCarry: Record<string, string> = {};
+    const nextCells: Record<string, string> = {};
+    for (const r of data.rows) {
+      nextCarry[r.student_id] = r.carry_forward ? String(r.carry_forward) : '';
+      for (const d of weekdayList) {
+        const v = r.daily[d.day];
+        nextCells[`${r.student_id}::${d.day}`] = v ? String(v) : '';
+      }
+    }
+    setCarryDraft(nextCarry);
+    setMatrixDraft(nextCells);
+    showToast('คืนค่าตารางกลับเป็นข้อมูลล่าสุดในฐานข้อมูลแล้ว');
+  };
+
   const activeDayObj = useMemo(
     () => data?.calendarDays.find((d) => d.day === activeDay) || null,
     [data?.calendarDays, activeDay]
@@ -151,29 +367,12 @@ export const ClassroomSavingsPage: React.FC = () => {
     },
     onSuccess: async (res) => {
       await qc.invalidateQueries({ queryKey: ['school-savings-monthly'] });
+      await qc.invalidateQueries({ queryKey: ['school-savings-dashboard'] });
       showToast(
         `บันทึกการออมเงินวันที่ ${activeDay} ${formatThaiMonthKey(monthKey)} (${res.savedCount} รายการ) เรียบร้อย!`
       );
     },
     onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกการออมไม่สำเร็จ'),
-  });
-
-  const saveSingleCellMutation = useMutation({
-    mutationFn: (payload: { student_id: string; isoDate: string; amount: number }) =>
-      apiRequest('/school-savings/entry', {
-        method: 'POST',
-        body: JSON.stringify({
-          student_id: payload.student_id,
-          grade_level: gradeLevel,
-          room_number: roomNumber,
-          date: payload.isoDate,
-          amount: Math.abs(payload.amount),
-          tx_type: payload.amount < 0 ? 'WITHDRAW' : 'DEPOSIT',
-        }),
-      }),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['school-savings-monthly'] });
-    },
   });
 
   const dayDraftSum = useMemo(
@@ -525,111 +724,361 @@ export const ClassroomSavingsPage: React.FC = () => {
       )}
 
       {/* =================================================================== */}
-      {/* MODE 2: FULL MONTHLY MATRIX VIEW (วันที่ 1–31 · แก้ไขย้อนหลังทั้งเล่ม) */}
+      {/* MODE 2: INLINE SPREADSHEET MONTHLY GRID (Tab/Enter · ยอดยกมาแก้ไขได้) */}
       {/* =================================================================== */}
       {viewMode === 'matrix' && (
-        <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs overflow-x-auto space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-[11px] text-slate-600 dark:text-slate-300">
-              <b>โหมดแก้ไขย้อนหลังทั้งเล่ม ({formatThaiMonthKey(monthKey)}):</b> คลิกช่องวันที่ (จันทร์–ศุกร์) เพื่อกรอกหรือแก้ไขยอดออมของนักเรียนได้ทุกเดือนย้อนหลัง (ใส่ 0 เพื่อลบ · ยอดติดลบ = ถอนเงิน)
+        <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs space-y-3">
+          {/* Monthly Confirmation & Keyboard Navigation Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-black text-sm text-slate-900 dark:text-white">
+                  ตารางบันทึกการออมเงินรายเดือนแบบกรอกตรง (ไม่ต้องเปิดป๊อปอัป) · ชั้น{' '}
+                  {formatGrade(gradeLevel, roomNumber)} · {formatThaiMonthKey(monthKey)}
+                </span>
+                {data?.monthConfirmation ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 text-[10.5px] font-black">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    ยืนยันยอดประจำเดือนแล้วโดย {data.monthConfirmation.confirmed_by}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 text-[10.5px] font-black">
+                    รอการกดยืนยันยอดประจำเดือน
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                พิมพ์ตัวเลขในช่อง <b>“ยอดยกมา”</b> และวันที่ <b>1–{data?.daysInMonth || 31}</b> ได้โดยตรง · กด{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono font-bold text-slate-700 dark:text-slate-200">
+                  Tab
+                </kbd>{' '}
+                เพื่อไปช่องขวา · กด{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono font-bold text-slate-700 dark:text-slate-200">
+                  Enter
+                </kbd>{' '}
+                เพื่อเลื่อนอัตโนมัติ (ใส่ 0 หรือลบว่างเพื่อล้าง · ติดลบ = ถอนเงิน)
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setAiScanOpen(true)}
-              className="px-4 py-1.5 rounded-full bg-gradient-to-r from-indigo-600 to-orange-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
-            >
-              <Camera className="w-3.5 h-3.5" /> สแกนเอกสารเปเปอร์เดือน {formatThaiMonthKey(monthKey)} เติมอัตโนมัติ (AI)
-            </button>
-          </div>
-          <table className="w-full min-w-[1120px] border-collapse text-[11px]">
-            <thead>
-              <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
-                <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1 w-8 text-center">ที่</th>
-                <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-2 min-w-[160px] text-left">
-                  ชื่อ - สกุล
-                </th>
-                <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1.5 text-right w-16">
-                  ยกมา
-                </th>
-                {(data?.calendarDays || []).map((d) => (
-                  <th
-                    key={d.day}
-                    className={`border border-slate-300 dark:border-slate-700 py-1 text-center w-8 ${
-                      d.isWeekend ? 'bg-slate-200 dark:bg-slate-700 text-slate-400' : ''
-                    }`}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Enter Key Direction Selector */}
+              <div className="inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 p-0.5 text-[10.5px] font-black">
+                <button
+                  type="button"
+                  onClick={() => setEnterDirection('down')}
+                  className={`px-2.5 py-1 rounded-full cursor-pointer transition ${
+                    enterDirection === 'down'
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Enter ↓ คนถัดไป
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEnterDirection('right')}
+                  className={`px-2.5 py-1 rounded-full cursor-pointer transition ${
+                    enterDirection === 'right'
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Enter → วันถัดไป
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setAiScanOpen(true)}
+                className="px-3.5 py-1.5 rounded-full bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800 font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" /> สแกนสมุดเติมอัตโนมัติ (AI)
+              </button>
+
+              {!matrixUnlocked ? (
+                <button
+                  type="button"
+                  onClick={() => setMatrixUnlocked(true)}
+                  className="px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> แก้ไขยอดประจำเดือน {formatThaiMonthKey(monthKey)}
+                </button>
+              ) : (
+                <>
+                  {matrixChanges.totalChanged > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetMatrixDraft}
+                      className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> คืนค่า
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={saveMonthlyGridMutation.isPending}
+                    onClick={() => saveMonthlyGridMutation.mutate()}
+                    className="px-4 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
                   >
-                    {d.day}
+                    <Save className="w-4 h-4" />
+                    <span>
+                      {saveMonthlyGridMutation.isPending
+                        ? 'กำลังบันทึก...'
+                        : data?.monthConfirmation
+                        ? `บันทึกยืนยันการแก้ไข${matrixChanges.totalChanged > 0 ? ` (${matrixChanges.totalChanged} ช่อง)` : ''}`
+                        : `บันทึกยืนยันยอดประจำเดือน${matrixChanges.totalChanged > 0 ? ` (${matrixChanges.totalChanged} ช่อง)` : ''}`}
+                    </span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {!matrixUnlocked && (
+            <div className="rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-900 dark:text-emerald-200">
+              <span className="inline-flex items-center gap-1.5 font-bold">
+                <Lock className="w-3.5 h-3.5 text-emerald-600" />
+                เดือน {formatThaiMonthKey(monthKey)} ยืนยันยอดแล้ว (ป้องกันการเผลอพิมพ์ทับ) — หากต้องการแก้ไขยอดยกมาหรือยอดรายวัน ให้กดปุ่ม “แก้ไขยอดประจำเดือน” ด้านบน
+              </span>
+              <button
+                type="button"
+                onClick={() => setMatrixUnlocked(true)}
+                className="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer"
+              >
+                ปลดล็อกแก้ไข
+              </button>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table
+              ref={matrixTableRef}
+              className="w-full min-w-[1180px] border-collapse text-[11px]"
+            >
+              <thead>
+                <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                  <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1 w-8 text-center">
+                    ที่
                   </th>
-                ))}
-                <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1.5 text-right w-16 bg-amber-50 dark:bg-amber-950/40">
-                  เดือนนี้
-                </th>
-                <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1.5 text-right w-18 bg-emerald-50 dark:bg-emerald-950/40">
-                  สะสมสุทธิ
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {(data?.rows || []).map((stu) => (
-                <tr key={stu.student_id} className="hover:bg-orange-50/30 dark:hover:bg-slate-800/40">
-                  <td className="border border-slate-200 dark:border-slate-800 text-center font-bold">
-                    {stu.student_number}
-                  </td>
-                  <td className="border border-slate-200 dark:border-slate-800 px-2 py-1 font-bold whitespace-nowrap">
-                    {stu.full_name}
-                  </td>
-                  <td className="border border-slate-200 dark:border-slate-800 px-1.5 text-right font-mono">
-                    {stu.carry_forward || '-'}
-                  </td>
-                  {(data?.calendarDays || []).map((d) => {
-                    const v = stu.daily[d.day] || 0;
-                    if (d.isWeekend) {
-                      return (
-                        <td
-                          key={d.day}
-                          className="border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70"
-                        />
-                      );
-                    }
-                    return (
+                  <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-2 min-w-[175px] text-left sticky left-0 bg-slate-100 dark:bg-slate-800 z-10">
+                    ชื่อ - สกุล
+                  </th>
+                  <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1 text-center w-20 bg-sky-50 dark:bg-sky-950/40 text-sky-900 dark:text-sky-200">
+                    ยอดยกมา
+                    <div className="text-[9px] font-bold opacity-80">(แก้ไขได้)</div>
+                  </th>
+                  {(data?.calendarDays || []).map((d) => (
+                    <th
+                      key={d.day}
+                      className={`border border-slate-300 dark:border-slate-700 py-1 text-center ${
+                        d.isWeekend
+                          ? 'w-5 bg-slate-200 dark:bg-slate-700 text-slate-400 text-[10px]'
+                          : 'w-11'
+                      }`}
+                    >
+                      {d.day}
+                    </th>
+                  ))}
+                  <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1.5 text-right w-16 bg-amber-50 dark:bg-amber-950/40">
+                    เดือนนี้
+                  </th>
+                  <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1.5 text-right w-20 bg-emerald-50 dark:bg-emerald-950/40">
+                    สะสมสุทธิ
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.rows || []).map((stu, rowIdx) => {
+                  const carryVal = carryDraft[stu.student_id] ?? '';
+                  const carryNum = carryVal.trim() === '' ? 0 : Number(carryVal) || 0;
+                  const carryDirty = Math.abs(carryNum - (stu.carry_forward || 0)) > 0.001;
+                  const rowLive = liveMatrixTotals.perStudent[stu.student_id] || {
+                    carry: stu.carry_forward,
+                    month: stu.month_total,
+                    cum: stu.cumulative_total,
+                  };
+                  let weekdayColCounter = 0;
+
+                  return (
+                    <tr
+                      key={stu.student_id}
+                      className="hover:bg-orange-50/25 dark:hover:bg-slate-800/40"
+                    >
+                      <td className="border border-slate-200 dark:border-slate-800 text-center font-bold">
+                        {stu.student_number}
+                      </td>
+                      <td className="border border-slate-200 dark:border-slate-800 px-2 py-1 font-bold whitespace-nowrap sticky left-0 bg-white dark:bg-slate-900 z-10">
+                        <div className="flex items-center gap-1.5">
+                          {stu.photo_url ? (
+                            <img
+                              src={stu.photo_url}
+                              alt={stu.full_name}
+                              className="w-5 h-5 rounded-full object-cover border border-slate-200 shrink-0"
+                            />
+                          ) : null}
+                          <span className="truncate max-w-[155px]">{stu.full_name}</span>
+                        </div>
+                      </td>
+
+                      {/* Editable Brought-Forward ("ยอดยกมา") Inline Input (colIdx = 0) */}
                       <td
-                        key={d.day}
-                        onClick={() => {
-                          const input = window.prompt(
-                            `กรอกยอดออม (บาท) ของ ${stu.full_name} วันที่ ${d.day} ${formatThaiMonthKey(monthKey)} (ใส่ 0 เพื่อลบ):`,
-                            v ? String(v) : ''
-                          );
-                          if (input === null) return;
-                          const num = input.trim() === '' ? 0 : Number(input);
-                          if (!Number.isFinite(num)) return;
-                          saveSingleCellMutation.mutate({
-                            student_id: stu.student_id,
-                            isoDate: d.isoDate,
-                            amount: num,
-                          });
-                        }}
-                        className={`border border-slate-200 dark:border-slate-800 text-center font-mono cursor-pointer hover:bg-amber-100 ${
-                          v > 0
-                            ? 'text-emerald-700 font-black bg-emerald-50/40'
-                            : v < 0
-                            ? 'text-rose-700 font-black bg-rose-50/40'
-                            : 'text-slate-300'
+                        className={`border border-slate-200 dark:border-slate-800 p-0.5 ${
+                          carryDirty
+                            ? 'bg-amber-100/80 dark:bg-amber-950/50'
+                            : 'bg-sky-50/40 dark:bg-sky-950/20'
                         }`}
                       >
-                        {v || ''}
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          disabled={!matrixUnlocked}
+                          data-sav-row={rowIdx}
+                          data-sav-col={0}
+                          aria-label={`ยอดยกมา ${stu.full_name}`}
+                          value={carryVal}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => {
+                            const cleaned = e.target.value.replace(/[^0-9.-]/g, '');
+                            setCarryDraft((prev) => ({ ...prev, [stu.student_id]: cleaned }));
+                          }}
+                          onKeyDown={(e) => handleMatrixKeyDown(e, rowIdx, 0)}
+                          placeholder="0"
+                          className={`w-full px-1 py-1 text-right font-mono font-black text-[11px] rounded bg-transparent focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white dark:focus:bg-slate-950 disabled:cursor-not-allowed ${
+                            carryDirty
+                              ? 'text-amber-900 dark:text-amber-200'
+                              : 'text-sky-800 dark:text-sky-200'
+                          }`}
+                        />
                       </td>
-                    );
-                  })}
-                  <td className="border border-slate-200 dark:border-slate-800 px-1.5 text-right font-mono font-black bg-amber-50/50">
-                    {stu.month_total.toLocaleString('th-TH')}
+
+                      {(data?.calendarDays || []).map((d) => {
+                        if (d.isWeekend) {
+                          return (
+                            <td
+                              key={d.day}
+                              className="border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70"
+                            />
+                          );
+                        }
+                        weekdayColCounter += 1;
+                        const thisColIdx = weekdayColCounter;
+                        const cellKey = `${stu.student_id}::${d.day}`;
+                        const rawVal = matrixDraft[cellKey] ?? '';
+                        const numVal = rawVal.trim() === '' ? 0 : Number(rawVal) || 0;
+                        const origVal = stu.daily[d.day] || 0;
+                        const isDirty = Math.abs(numVal - origVal) > 0.001;
+
+                        return (
+                          <td
+                            key={d.day}
+                            className={`border border-slate-200 dark:border-slate-800 p-0.5 ${
+                              isDirty
+                                ? 'bg-amber-100/90 dark:bg-amber-950/50'
+                                : numVal > 0
+                                ? 'bg-emerald-50/45 dark:bg-emerald-950/20'
+                                : numVal < 0
+                                ? 'bg-rose-50/50 dark:bg-rose-950/20'
+                                : ''
+                            }`}
+                          >
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              disabled={!matrixUnlocked}
+                              data-sav-row={rowIdx}
+                              data-sav-col={thisColIdx}
+                              aria-label={`${stu.full_name} วันที่ ${d.day}`}
+                              value={rawVal}
+                              onFocus={(e) => e.currentTarget.select()}
+                              onChange={(e) => {
+                                const cleaned = e.target.value.replace(/[^0-9.-]/g, '');
+                                setMatrixDraft((prev) => ({ ...prev, [cellKey]: cleaned }));
+                              }}
+                              onKeyDown={(e) => handleMatrixKeyDown(e, rowIdx, thisColIdx)}
+                              placeholder=""
+                              className={`w-full px-0.5 py-1 text-center font-mono text-[11px] rounded bg-transparent focus:outline-none focus:ring-2 focus:ring-orange-500 focus:bg-white dark:focus:bg-slate-950 disabled:cursor-not-allowed ${
+                                numVal > 0
+                                  ? 'text-emerald-700 dark:text-emerald-300 font-black'
+                                  : numVal < 0
+                                  ? 'text-rose-700 dark:text-rose-300 font-black'
+                                  : 'text-slate-700 dark:text-slate-200'
+                              }`}
+                            />
+                          </td>
+                        );
+                      })}
+
+                      <td className="border border-slate-200 dark:border-slate-800 px-1.5 text-right font-mono font-black bg-amber-50/50 dark:bg-amber-950/20">
+                        {rowLive.month.toLocaleString('th-TH')}
+                      </td>
+                      <td className="border border-slate-200 dark:border-slate-800 px-1.5 text-right font-mono font-black text-emerald-700 dark:text-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20">
+                        {rowLive.cum.toLocaleString('th-TH')}
+                      </td>
+                    </tr>
+                  );
+                })}
+
+                {/* Live Summary Footer Row */}
+                <tr className="bg-slate-100 dark:bg-slate-800/90 font-black">
+                  <td
+                    colSpan={2}
+                    className="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-right sticky left-0 bg-slate-100 dark:bg-slate-800 z-10"
+                  >
+                    รวมทั้งชั้น ({data?.rows.length || 0} คน)
                   </td>
-                  <td className="border border-slate-200 dark:border-slate-800 px-1.5 text-right font-mono font-black text-emerald-700 bg-emerald-50/50">
-                    {stu.cumulative_total.toLocaleString('th-TH')}
+                  <td className="border border-slate-300 dark:border-slate-700 px-1.5 py-1.5 text-right font-mono text-sky-800 dark:text-sky-200">
+                    {liveMatrixTotals.totalCarry.toLocaleString('th-TH')}
+                  </td>
+                  {(data?.calendarDays || []).map((d) =>
+                    d.isWeekend ? (
+                      <td
+                        key={`ft-${d.day}`}
+                        className="border border-slate-300 dark:border-slate-700 bg-slate-200 dark:bg-slate-700"
+                      />
+                    ) : (
+                      <td
+                        key={`ft-${d.day}`}
+                        className="border border-slate-300 dark:border-slate-700 px-0.5 py-1.5 text-center font-mono text-[10px] text-slate-700 dark:text-slate-200"
+                      >
+                        {liveMatrixTotals.perDay[d.day] ? liveMatrixTotals.perDay[d.day] : ''}
+                      </td>
+                    )
+                  )}
+                  <td className="border border-slate-300 dark:border-slate-700 px-1.5 py-1.5 text-right font-mono text-amber-800 dark:text-amber-200 bg-amber-100/60 dark:bg-amber-950/40">
+                    {liveMatrixTotals.totalMonth.toLocaleString('th-TH')}
+                  </td>
+                  <td className="border border-slate-300 dark:border-slate-700 px-1.5 py-1.5 text-right font-mono text-emerald-800 dark:text-emerald-200 bg-emerald-100/60 dark:bg-emerald-950/40">
+                    {liveMatrixTotals.totalCum.toLocaleString('th-TH')}
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
+
+          {/* Bottom Sticky Confirm Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              ยอดรวมในตารางปัจจุบัน: ยกมา{' '}
+              <b className="text-sky-700">{liveMatrixTotals.totalCarry.toLocaleString('th-TH')} ฿</b> · ฝากเดือนนี้{' '}
+              <b className="text-amber-700">{liveMatrixTotals.totalMonth.toLocaleString('th-TH')} ฿</b> · สะสมสุทธิ{' '}
+              <b className="text-emerald-700">{liveMatrixTotals.totalCum.toLocaleString('th-TH')} ฿</b>
+            </div>
+            {matrixUnlocked && (
+              <button
+                type="button"
+                disabled={saveMonthlyGridMutation.isPending}
+                onClick={() => saveMonthlyGridMutation.mutate()}
+                className="px-5 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>
+                  {saveMonthlyGridMutation.isPending
+                    ? 'กำลังบันทึก...'
+                    : `บันทึกยืนยันยอดประจำเดือน ${formatThaiMonthKey(monthKey)}`}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 

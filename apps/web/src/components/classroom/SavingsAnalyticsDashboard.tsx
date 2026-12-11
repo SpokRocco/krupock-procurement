@@ -42,6 +42,10 @@ import {
 } from './SavingsSpiderAndArchivePanel';
 import type { StudioTemplateKind } from './SavingsReportStudioModal';
 import {
+  SavingsSnakeLadderBoard,
+  type SnakeLadderStudentItem,
+} from './SavingsSnakeLadderBoard';
+import {
   ClassHomeroomAssignmentDto,
   FinancialAuditDto,
   FinancialAuditView,
@@ -90,13 +94,16 @@ interface SavingsDashboardDto {
   financialAudit?: FinancialAuditDto;
   top3Savers: Array<{
     student_id: string;
+    student_number?: number;
     full_name: string;
+    photo_url?: string;
     grade_level: string;
     room_number: string;
     month_total: number;
     cumulative_total: number;
     saving_days: number;
   }>;
+  selectedClassStudents?: SnakeLadderStudentItem[];
   highestSaver: {
     student_id: string;
     full_name: string;
@@ -164,7 +171,7 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
   const qc = useQueryClient();
   const { formatGrade } = useSiteSettings();
   const [dashTab, setDashTab] = useState<
-    'overview' | 'spider' | 'leaderboards' | 'audit' | 'individual' | 'archives' | 'homerooms'
+    'overview' | 'snake_ladder' | 'spider' | 'leaderboards' | 'audit' | 'individual' | 'archives' | 'homerooms'
   >('overview');
   const [quickShareItem, setQuickShareItem] = useState<{
     share_token: string;
@@ -431,34 +438,39 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
         </div>
       </div>
 
-      {/* 7 Analytical Dashboard Sub-Tabs */}
+      {/* 8 Analytical Dashboard Sub-Tabs */}
       <div className="flex flex-wrap items-center gap-1.5">
         {[
           { id: 'overview' as const, label: '1. ภาพรวม & Top 3', icon: Trophy },
-          { id: 'spider' as const, label: '2. Spider Web วิเคราะห์กลุ่ม/ปัญหา', icon: RadarIcon },
+          {
+            id: 'snake_ladder' as const,
+            label: `2. บันไดงูทั้งห้อง (รูปนักเรียน + A4 แนวนอน)`,
+            icon: Crown,
+          },
+          { id: 'spider' as const, label: '3. Spider Web วิเคราะห์กลุ่ม/ปัญหา', icon: RadarIcon },
           {
             id: 'leaderboards' as const,
-            label: `3. ลำดับแยกช่วงชั้น (${d?.levelGroupLeaderboards?.length ?? 0})`,
+            label: `4. ลำดับแยกช่วงชั้น (${d?.levelGroupLeaderboards?.length ?? 0})`,
             icon: Layers,
           },
           {
             id: 'audit' as const,
-            label: `4. ออดิททางการเงิน (${d?.financialAudit?.anomalies.length ?? 0})`,
+            label: `5. ออดิททางการเงิน (${d?.financialAudit?.anomalies.length ?? 0})`,
             icon: ShieldAlert,
           },
           {
             id: 'individual' as const,
-            label: `5. รายบุคคล (${d?.individualProfiles?.length ?? 0})`,
+            label: `6. รายบุคคล (${d?.individualProfiles?.length ?? 0})`,
             icon: UserSearch,
           },
           {
             id: 'archives' as const,
-            label: `6. คลังรีพอร์ต/รูปเล่ม (${d?.archivesCount ?? 0})`,
+            label: `7. คลังรีพอร์ต/รูปเล่ม (${d?.archivesCount ?? 0})`,
             icon: BookOpen,
           },
           {
             id: 'homerooms' as const,
-            label: '7. ครูประจำชั้น',
+            label: '8. ครูประจำชั้น',
             icon: UserCheck,
           },
         ].map((tab) => {
@@ -473,6 +485,8 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
                 active
                   ? tab.id === 'audit'
                     ? 'bg-rose-600 text-white border-rose-600 shadow-md'
+                    : tab.id === 'snake_ladder'
+                    ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white border-amber-500 shadow-md'
                     : tab.id === 'spider'
                     ? 'bg-teal-600 text-white border-teal-600 shadow-md'
                     : 'bg-slate-900 text-amber-300 border-slate-900 shadow-md'
@@ -485,6 +499,25 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
           );
         })}
       </div>
+
+      {/* Sub-Tab 2: Full-Classroom Snake & Ladder Leaderboard + A4 Landscape Infographic Studio */}
+      {dashTab === 'snake_ladder' && (
+        <SavingsSnakeLadderBoard
+          students={d?.selectedClassStudents || []}
+          monthKey={monthKey}
+          selectedGrade={selectedGrade}
+          selectedRoom={selectedRoom}
+          gradeLabel={formatGrade(selectedGrade, selectedRoom)}
+          availableClasses={availableClasses}
+          onSelectClass={onSelectClass}
+          teacherNames={(d?.homeroomTeachers || [])
+            .map((t) => t.fullName.trim())
+            .filter(Boolean)
+            .join(', ')}
+          onInspectStudent={handleInspectStudent}
+          onToast={onToast}
+        />
+      )}
 
       {/* Sub-Tab 2: Spider Web Radar Analysis */}
       {dashTab === 'spider' && d?.spiderWebAnalysis && (
@@ -597,11 +630,18 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Top 3 Podium (7 cols) */}
         <div className="lg:col-span-7 rounded-[26px] border border-amber-200 dark:border-amber-900 bg-gradient-to-br from-amber-50/80 via-white to-orange-50/60 dark:from-slate-900 dark:to-slate-900 p-5 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
               <Trophy className="w-4 h-4 text-amber-500" />
               จัดอันดับ 3 นักออมดีเด่น ({d?.scopeTitle || '-'}) · {formatThaiMonthKey(monthKey)}
             </h3>
+            <button
+              type="button"
+              onClick={() => setDashTab('snake_ladder')}
+              className="px-3 py-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white font-black text-[11px] inline-flex items-center gap-1 shadow-xs cursor-pointer"
+            >
+              <Crown className="w-3.5 h-3.5" /> ดูบันไดงูทั้งห้อง + อินโฟกราฟิก A4
+            </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -615,16 +655,30 @@ export const SavingsAnalyticsDashboard: React.FC<SavingsAnalyticsDashboardProps>
               return (
                 <div
                   key={stu.student_id}
-                  className={`rounded-2xl bg-gradient-to-br ${styles} p-4 shadow-md flex flex-col justify-between`}
+                  onClick={() => handleInspectStudent(stu.student_id)}
+                  className={`rounded-2xl bg-gradient-to-br ${styles} p-4 shadow-md flex flex-col justify-between cursor-pointer hover:scale-[1.02] transition`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-black">{medal}</span>
                     <Crown className="w-4 h-4 opacity-80" />
                   </div>
-                  <div className="my-2">
-                    <div className="font-black text-sm leading-snug">{stu.full_name}</div>
-                    <div className="text-[11px] font-bold opacity-85">
-                      ชั้น {formatGrade(stu.grade_level, stu.room_number)} · ออม {stu.saving_days} วัน
+                  <div className="my-2 flex items-center gap-2.5">
+                    {stu.photo_url ? (
+                      <img
+                        src={stu.photo_url}
+                        alt={stu.full_name}
+                        className="w-11 h-11 rounded-full object-cover border-2 border-white/90 shadow-xs shrink-0"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-full bg-white/25 border-2 border-white/70 font-black text-sm flex items-center justify-center shrink-0">
+                        {stu.full_name.replace(/^เด็ก(ชาย|หญิง)\s*/, '').slice(0, 2)}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-black text-sm leading-snug truncate">{stu.full_name}</div>
+                      <div className="text-[11px] font-bold opacity-85">
+                        ชั้น {formatGrade(stu.grade_level, stu.room_number)} · ออม {stu.saving_days} วัน
+                      </div>
                     </div>
                   </div>
                   <div className="pt-2 border-t border-black/10 flex items-baseline justify-between">

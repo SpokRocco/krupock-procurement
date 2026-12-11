@@ -18,7 +18,9 @@ import {
 import type {
   ClassHomeroomAssignmentEntity,
   ClassHomeroomTeacherEntry,
+  SavingsMonthlyConfirmationEntity,
   SavingsReportArchiveEntity,
+  StudentSavingCarryOverrideEntity,
   StudentSavingEntryEntity,
 } from '../types/storeTypes.js';
 import { analyzeSavingsNotebookImage } from '../services/geminiClassroomVisionService.js';
@@ -111,6 +113,42 @@ function dateToMonthKey(isoDate: string): string {
   return `${beY}-${m[2]}`;
 }
 
+/**
+ * Exact accounting carry-forward calculator supporting teacher-editable "ยอดยกมา" per month:
+ * - If a teacher set an override at month K <= targetMonthKey, start from that override's amount
+ *   and add all deposits/withdrawals from K up to (but excluding) targetMonthKey.
+ * - Otherwise sum all entries strictly before targetMonthKey.
+ */
+function computeStudentCarryForward(
+  studentId: string,
+  targetMonthKey: string,
+  stuEntries: StudentSavingEntryEntity[],
+  carryOverrides: StudentSavingCarryOverrideEntity[]
+): { carryForward: number; hasExactOverride: boolean } {
+  const applicable = carryOverrides
+    .filter((ov) => ov.student_id === studentId && ov.month_key <= targetMonthKey)
+    .sort((a, b) => b.month_key.localeCompare(a.month_key));
+
+  if (applicable.length > 0) {
+    const latest = applicable[0];
+    if (latest.month_key === targetMonthKey) {
+      return { carryForward: Number(latest.amount.toFixed(2)), hasExactOverride: true };
+    }
+    const deltaAfterOverride = stuEntries
+      .filter((e) => e.month_key >= latest.month_key && e.month_key < targetMonthKey)
+      .reduce((sum, e) => sum + e.amount, 0);
+    return {
+      carryForward: Number((latest.amount + deltaAfterOverride).toFixed(2)),
+      hasExactOverride: false,
+    };
+  }
+
+  const naturalCarry = stuEntries
+    .filter((e) => e.month_key < targetMonthKey)
+    .reduce((sum, e) => sum + e.amount, 0);
+  return { carryForward: Number(naturalCarry.toFixed(2)), hasExactOverride: false };
+}
+
 // ============================================================================
 // 1. GET MONTHLY SAVINGS SHEET (1 MONTH GRID FOR CLASS + CARRY FORWARD)
 // ============================================================================
@@ -168,6 +206,7 @@ savingsRouter.get('/monthly', authenticateJwt, (req: AuthenticatedRequest, res) 
     .sort((a, b) => a.student_number - b.student_number);
 
   const allEntries = db.studentSavingEntries || [];
+  const allCarryOverrides = db.studentSavingCarryOverrides || [];
   const dailyTotals: Record<number, number> = {};
   for (let d = 1; d <= daysInMonth; d++) dailyTotals[d] = 0;
 
@@ -177,15 +216,18 @@ savingsRouter.get('/monthly', authenticateJwt, (req: AuthenticatedRequest, res) 
 
   const rows = students.map((stu) => {
     const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
-    let carryForward = 0;
+    const { carryForward, hasExactOverride } = computeStudentCarryForward(
+      stu.id,
+      normalizedMonthKey,
+      stuEntries,
+      allCarryOverrides
+    );
     let monthTotal = 0;
     let savingDaysCount = 0;
     const daily: Record<number, number> = {};
 
     for (const e of stuEntries) {
-      if (e.month_key < normalizedMonthKey) {
-        carryForward += e.amount;
-      } else if (e.month_key === normalizedMonthKey) {
+      if (e.month_key === normalizedMonthKey) {
         const dayPart = Number(e.date.slice(8, 10));
         if (dayPart >= 1 && dayPart <= daysInMonth) {
           daily[dayPart] = (daily[dayPart] || 0) + e.amount;
@@ -206,7 +248,9 @@ savingsRouter.get('/monthly', authenticateJwt, (req: AuthenticatedRequest, res) 
       student_number: stu.student_number,
       student_code: stu.student_code,
       full_name: stu.full_name,
+      photo_url: stu.photo_url || '',
       carry_forward: Number(carryForward.toFixed(2)),
+      has_carry_override: hasExactOverride,
       daily,
       month_total: Number(monthTotal.toFixed(2)),
       cumulative_total: Number(cumulativeTotal.toFixed(2)),
@@ -218,15 +262,28 @@ savingsRouter.get('/monthly', authenticateJwt, (req: AuthenticatedRequest, res) 
     .sort((a, b) => b.cumulative_total - a.cumulative_total)
     .slice(0, 3);
 
-  // School-wide cumulative savings total across all students
-  const schoolCumulativeTotal = allEntries
-    .filter((e) => e.month_key <= normalizedMonthKey)
-    .reduce((acc, e) => acc + e.amount, 0);
+  // School-wide cumulative savings total across all active students (including carry-forward overrides)
   const schoolMonthTotal = allEntries
     .filter((e) => e.month_key === normalizedMonthKey)
     .reduce((acc, e) => acc + e.amount, 0);
+  const schoolCumulativeTotal = allActive.reduce((sum, stu) => {
+    const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
+    const { carryForward } = computeStudentCarryForward(
+      stu.id,
+      normalizedMonthKey,
+      stuEntries,
+      allCarryOverrides
+    );
+    const mTot = stuEntries
+      .filter((e) => e.month_key === normalizedMonthKey)
+      .reduce((acc, e) => acc + e.amount, 0);
+    return sum + carryForward + mTot;
+  }, 0);
 
   const homeroomTeachers = getHomeroomTeachersForClass(db, gradeLevel, roomNumber);
+  const confirmKey = `${gradeLevel}__${roomNumber}__${normalizedMonthKey}`;
+  const monthConfirmation =
+    (db.savingsMonthlyConfirmations || []).find((c) => c.key === confirmKey) || null;
 
   res.json({
     ok: true,
@@ -248,6 +305,7 @@ savingsRouter.get('/monthly', authenticateJwt, (req: AuthenticatedRequest, res) 
     grade_level: gradeLevel,
     room_number: roomNumber,
     homeroomTeachers,
+    monthConfirmation,
     availableClasses,
     summary: {
       studentCount: students.length,
@@ -498,8 +556,42 @@ savingsRouter.post(
     const daysInMonth = new Date(adYear, month, 0).getDate();
     const nowIso = new Date().toISOString();
     const list = [...(db.studentSavingEntries || [])];
+    const carryList = [...(db.studentSavingCarryOverrides || [])];
+    const carryForwards = Array.isArray(body.carry_forwards) ? body.carry_forwards : [];
     let savedCount = 0;
+    let carryUpdatedCount = 0;
 
+    // 1) Upsert any teacher-edited brought-forward ("ยอดยกมา") balances for this month
+    for (const rawCf of carryForwards) {
+      const student_id = String(rawCf?.student_id || '').trim();
+      if (!student_id) continue;
+      const idx = carryList.findIndex(
+        (c) => c.student_id === student_id && c.month_key === normMonthKey
+      );
+      if (rawCf.amount === null || rawCf.amount === undefined || rawCf.amount === '') {
+        if (idx >= 0) {
+          carryList.splice(idx, 1);
+          carryUpdatedCount += 1;
+        }
+        continue;
+      }
+      const amt = Number(rawCf.amount);
+      if (!Number.isFinite(amt)) continue;
+      const entry: StudentSavingCarryOverrideEntity = {
+        student_id,
+        grade_level,
+        room_number,
+        month_key: normMonthKey,
+        amount: Number(amt.toFixed(2)),
+        updated_by: req.authUser!.fullName || req.authUser!.id,
+        updated_at: nowIso,
+      };
+      if (idx >= 0) carryList[idx] = entry;
+      else carryList.push(entry);
+      carryUpdatedCount += 1;
+    }
+
+    // 2) Upsert all daily entries in the monthly grid
     for (const raw of entries) {
       const student_id = String(raw.student_id || '').trim();
       const day = Math.max(1, Math.min(daysInMonth, Math.round(Number(raw.day) || 1)));
@@ -524,7 +616,7 @@ savingsRouter.post(
         month_key: normMonthKey,
         amount: Number(amount.toFixed(2)),
         tx_type: amount < 0 ? 'WITHDRAW' : 'DEPOSIT',
-        note: String(raw.note || 'บันทึกจากสแกนเอกสารสมุดออมเงิน AI (ตรวจยืนยันแล้ว)').trim(),
+        note: String(raw.note || 'บันทึกตารางออมเงินรายเดือน').trim(),
         recorded_by: req.authUser!.id,
         updated_at: nowIso,
       };
@@ -534,6 +626,50 @@ savingsRouter.post(
     }
 
     db.studentSavingEntries = list;
+    db.studentSavingCarryOverrides = carryList;
+
+    // 3) Record monthly confirmation badge when teacher clicks "บันทึกยืนยันยอดประจำเดือน"
+    let confirmation: SavingsMonthlyConfirmationEntity | null = null;
+    if (body.mark_confirmed !== false) {
+      const classStudents = (db.schoolMasterStudents || []).filter(
+        (s) => s.status === 'ACTIVE' && s.grade_level === grade_level && s.room_number === room_number
+      );
+      let cCarry = 0;
+      let cMonth = 0;
+      for (const stu of classStudents) {
+        const stuEntries = list.filter((e) => e.student_id === stu.id);
+        const { carryForward } = computeStudentCarryForward(
+          stu.id,
+          normMonthKey,
+          stuEntries,
+          carryList
+        );
+        const mTot = stuEntries
+          .filter((e) => e.month_key === normMonthKey)
+          .reduce((acc, e) => acc + e.amount, 0);
+        cCarry += carryForward;
+        cMonth += mTot;
+      }
+      const confirmKey = `${grade_level}__${room_number}__${normMonthKey}`;
+      const confList = [...(db.savingsMonthlyConfirmations || [])];
+      const cIdx = confList.findIndex((c) => c.key === confirmKey);
+      confirmation = {
+        key: confirmKey,
+        grade_level,
+        room_number,
+        month_key: normMonthKey,
+        confirmed_by: req.authUser!.fullName || 'ครูประจำชั้น',
+        confirmed_at: nowIso,
+        class_carry_forward: Number(cCarry.toFixed(2)),
+        class_month_total: Number(cMonth.toFixed(2)),
+        class_cumulative_total: Number((cCarry + cMonth).toFixed(2)),
+        note: String(body.confirm_note || '').trim(),
+      };
+      if (cIdx >= 0) confList[cIdx] = confirmation;
+      else confList.push(confirmation);
+      db.savingsMonthlyConfirmations = confList;
+    }
+
     saveDb(db);
 
     logAudit(
@@ -541,10 +677,16 @@ savingsRouter.post(
       'UPDATE',
       'STUDENT_SAVINGS',
       'StudentSavingEntry',
-      `ยืนยันบันทึกการออมเงินรายเดือนจาก AI สแกนสมุด ชั้น ${grade_level}/${room_number} (${normMonthKey}) จำนวน ${savedCount} รายการ`
+      `บันทึกยืนยันยอดออมเงินรายเดือน ชั้น ${grade_level}/${room_number} (${normMonthKey}) รายวัน ${savedCount} ช่อง · ยอดยกมา ${carryUpdatedCount} คน`
     );
 
-    res.json({ ok: true, savedCount, month_key: normMonthKey });
+    res.json({
+      ok: true,
+      savedCount,
+      carryUpdatedCount,
+      month_key: normMonthKey,
+      confirmation,
+    });
   }
 );
 
@@ -611,6 +753,7 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
 
   const scopedIds = new Set(scopedStudents.map((s) => s.id));
   const allEntries = db.studentSavingEntries || [];
+  const allCarryOverrides = db.studentSavingCarryOverrides || [];
   const scopedMonthEntries = allEntries.filter(
     (e) => scopedIds.has(e.student_id) && e.month_key === normalizedMonthKey
   );
@@ -651,16 +794,20 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
     });
   }
 
-  // Per-student rankings (month_total & cumulative_total)
+  // Per-student rankings (month_total & cumulative_total + photo_url for Snake & Ladder Board!)
   const rankedStudents = scopedStudents
     .map((stu) => {
       const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
-      let carryForward = 0;
+      const { carryForward } = computeStudentCarryForward(
+        stu.id,
+        normalizedMonthKey,
+        stuEntries,
+        allCarryOverrides
+      );
       let monthTotal = 0;
       let savingDays = 0;
       for (const e of stuEntries) {
-        if (e.month_key < normalizedMonthKey) carryForward += e.amount;
-        else if (e.month_key === normalizedMonthKey) {
+        if (e.month_key === normalizedMonthKey) {
           monthTotal += e.amount;
           if (e.amount > 0) savingDays += 1;
         }
@@ -670,6 +817,7 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
         student_number: stu.student_number,
         student_code: stu.student_code,
         full_name: stu.full_name,
+        photo_url: stu.photo_url || '',
         grade_level: stu.grade_level,
         room_number: stu.room_number,
         carry_forward: Number(carryForward.toFixed(2)),
@@ -678,7 +826,47 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
         saving_days: savingDays,
       };
     })
-    .sort((a, b) => b.month_total - a.month_total || b.cumulative_total - a.cumulative_total);
+    .sort((a, b) => b.cumulative_total - a.cumulative_total || b.month_total - a.month_total);
+
+  // Full selected-classroom ranking (ALL students in the chosen grade/room with real photos for Snake & Ladder Board!)
+  const selectedClassStudents = allAllowedStudents
+    .filter((s) => s.grade_level === gradeLevel && s.room_number === roomNumber)
+    .map((stu) => {
+      const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
+      const { carryForward } = computeStudentCarryForward(
+        stu.id,
+        normalizedMonthKey,
+        stuEntries,
+        allCarryOverrides
+      );
+      let monthTotal = 0;
+      let savingDays = 0;
+      for (const e of stuEntries) {
+        if (e.month_key === normalizedMonthKey) {
+          monthTotal += e.amount;
+          if (e.amount > 0) savingDays += 1;
+        }
+      }
+      return {
+        student_id: stu.id,
+        student_number: stu.student_number,
+        student_code: stu.student_code,
+        full_name: stu.full_name,
+        photo_url: stu.photo_url || '',
+        grade_level: stu.grade_level,
+        room_number: stu.room_number,
+        carry_forward: Number(carryForward.toFixed(2)),
+        month_total: Number(monthTotal.toFixed(2)),
+        cumulative_total: Number((carryForward + monthTotal).toFixed(2)),
+        saving_days: savingDays,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.cumulative_total - a.cumulative_total ||
+        b.month_total - a.month_total ||
+        a.student_number - b.student_number
+    );
 
   const activeRanked = rankedStudents.filter((s) => s.month_total > 0 || s.cumulative_total > 0);
   const top3Savers = activeRanked.slice(0, 3);
@@ -690,13 +878,21 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
   // Division comparison (ปฐมวัย vs ประถมศึกษา ป.1–ป.6 vs มัธยมศึกษา ม.1–ม.3)
   const divisionComparison = SCHOOL_DIVISIONS.map((div) => {
     const stus = allAllowedStudents.filter((s) => div.grades.includes(s.grade_level));
-    const idSet = new Set(stus.map((s) => s.id));
     let mTotal = 0;
     let cTotal = 0;
-    for (const e of allEntries) {
-      if (!idSet.has(e.student_id) || e.month_key > normalizedMonthKey) continue;
-      cTotal += e.amount;
-      if (e.month_key === normalizedMonthKey) mTotal += e.amount;
+    for (const stu of stus) {
+      const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
+      const { carryForward } = computeStudentCarryForward(
+        stu.id,
+        normalizedMonthKey,
+        stuEntries,
+        allCarryOverrides
+      );
+      const sm = stuEntries
+        .filter((e) => e.month_key === normalizedMonthKey)
+        .reduce((acc, e) => acc + e.amount, 0);
+      mTotal += sm;
+      cTotal += carryForward + sm;
     }
     return {
       key: div.key,
@@ -718,17 +914,26 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
   );
   const gradeComparison = gradeSet.map((g) => {
     const stus = allAllowedStudents.filter((s) => s.grade_level === g);
-    const idSet = new Set(stus.map((s) => s.id));
     let mTotal = 0;
     let cTotal = 0;
     const activeSavers = new Set<string>();
-    for (const e of allEntries) {
-      if (!idSet.has(e.student_id) || e.month_key > normalizedMonthKey) continue;
-      cTotal += e.amount;
-      if (e.month_key === normalizedMonthKey) {
-        mTotal += e.amount;
-        if (e.amount > 0) activeSavers.add(e.student_id);
+    for (const stu of stus) {
+      const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
+      const { carryForward } = computeStudentCarryForward(
+        stu.id,
+        normalizedMonthKey,
+        stuEntries,
+        allCarryOverrides
+      );
+      let sm = 0;
+      for (const e of stuEntries) {
+        if (e.month_key === normalizedMonthKey) {
+          sm += e.amount;
+          if (e.amount > 0) activeSavers.add(stu.id);
+        }
       }
+      mTotal += sm;
+      cTotal += carryForward + sm;
     }
     return {
       grade_level: g,
@@ -782,12 +987,16 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
     const list = stus
       .map((stu) => {
         const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
-        let carry = 0;
+        const { carryForward: carry } = computeStudentCarryForward(
+          stu.id,
+          normalizedMonthKey,
+          stuEntries,
+          allCarryOverrides
+        );
         let mTot = 0;
         let sDays = 0;
         for (const e of stuEntries) {
-          if (e.month_key < normalizedMonthKey) carry += e.amount;
-          else if (e.month_key === normalizedMonthKey) {
+          if (e.month_key === normalizedMonthKey) {
             mTot += e.amount;
             if (e.amount > 0) sDays += 1;
           }
@@ -796,6 +1005,7 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
           student_id: stu.id,
           student_number: stu.student_number,
           full_name: stu.full_name,
+          photo_url: stu.photo_url || '',
           grade_level: stu.grade_level,
           room_number: stu.room_number,
           month_total: Number(mTot.toFixed(2)),
@@ -803,7 +1013,7 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
           saving_days: sDays,
         };
       })
-      .sort((a, b) => b.month_total - a.month_total || b.cumulative_total - a.cumulative_total);
+      .sort((a, b) => b.cumulative_total - a.cumulative_total || b.month_total - a.month_total);
 
     const groupMonthTotal = list.reduce((a, s) => a + s.month_total, 0);
     const groupCumTotal = list.reduce((a, s) => a + s.cumulative_total, 0);
@@ -914,7 +1124,12 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
         stdSingle: 0,
       };
       const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
-      let carryForward = 0;
+      const { carryForward } = computeStudentCarryForward(
+        stu.id,
+        normalizedMonthKey,
+        stuEntries,
+        allCarryOverrides
+      );
       let prevMonthTotal = 0;
       let monthTotal = 0;
       let maxSingleDeposit = 0;
@@ -926,7 +1141,6 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
 
       for (const e of stuEntries) {
         historyByMonth.set(e.month_key, (historyByMonth.get(e.month_key) || 0) + e.amount);
-        if (e.month_key < normalizedMonthKey) carryForward += e.amount;
         if (e.month_key === prevMk) prevMonthTotal += e.amount;
         if (e.month_key === normalizedMonthKey) {
           const d = Number(e.date.slice(8, 10));
@@ -1299,6 +1513,7 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
     highestSaver,
     lowestSaver,
     rankedStudents,
+    selectedClassStudents,
     levelGroupLeaderboards,
     individualProfiles,
     financialAudit: {
@@ -1448,6 +1663,7 @@ savingsRouter.get('/book-data', authenticateJwt, (req: AuthenticatedRequest, res
     .sort((a, b) => a.student_number - b.student_number);
 
   const allEntries = db.studentSavingEntries || [];
+  const allCarryOverrides = db.studentSavingCarryOverrides || [];
   let grandRangeDeposit = 0;
 
   const months = monthKeys.map((mk) => {
@@ -1457,13 +1673,17 @@ savingsRouter.get('/book-data', authenticateJwt, (req: AuthenticatedRequest, res
     let monthCarryTotal = 0;
     const rows = students.map((stu) => {
       const stuEntries = allEntries.filter((e) => e.student_id === stu.id);
-      let carry = 0;
+      const { carryForward: carry } = computeStudentCarryForward(
+        stu.id,
+        mk,
+        stuEntries,
+        allCarryOverrides
+      );
       let mTotal = 0;
       let savingDays = 0;
       const daily: Record<number, number> = {};
       for (const e of stuEntries) {
-        if (e.month_key < mk) carry += e.amount;
-        else if (e.month_key === mk) {
+        if (e.month_key === mk) {
           const d = Number(e.date.slice(8, 10));
           if (d >= 1 && d <= daysInMonth) daily[d] = (daily[d] || 0) + e.amount;
           mTotal += e.amount;
