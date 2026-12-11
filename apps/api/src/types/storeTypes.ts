@@ -80,7 +80,12 @@ export interface InviteCodeEntity {
 
 export interface BackupLogEntity {
   id: string;
-  backup_target: 'GOOGLE_DRIVE' | 'LOCAL_JSON' | 'LOCAL_SQL';
+  backup_target:
+    | 'GOOGLE_DRIVE'
+    | 'LOCAL_JSON'
+    | 'LOCAL_SQL'
+    | 'SUPABASE_AUTO_15D'
+    | 'SUPABASE_CLOUD';
   file_name: string;
   drive_file_id: string | null;
   drive_file_url: string | null;
@@ -92,6 +97,56 @@ export interface BackupLogEntity {
   performed_by: string;
   performed_by_id: string | null;
   note: string;
+  created_at: string;
+}
+
+export interface AutoBackupConfigEntity {
+  enabled: boolean;
+  intervalDays: number;
+  cronExpression: string;
+  timezone: string;
+  retentionCount: number;
+  alsoMirrorToDrive: boolean;
+  updatedBy?: string | null;
+  updatedAt?: string;
+}
+
+export interface HealthMilkMonthlyConfirmationEntity {
+  key: string; // `${activity}::${grade_level}::${room_number}::${month_key}`
+  activity: 'milk' | 'brushing';
+  grade_level: string;
+  room_number: string;
+  month_key: string;
+  confirmed_by: string;
+  confirmed_at: string;
+  active_days_count: number;
+  compliance_pct: number;
+  full_100_students_count: number;
+  total_students_count: number;
+  note?: string;
+}
+
+export interface HealthMilkReportArchiveEntity {
+  id: string;
+  report_code: string;
+  activity: 'milk' | 'brushing';
+  report_kind: 'MONTHLY_BOOK' | 'FULL_BOUND_BOOK';
+  title_th: string;
+  grade_level: string;
+  room_number: string;
+  start_month_key: string;
+  end_month_key: string;
+  term_range_label: string;
+  include_health_analysis: boolean;
+  summary_snapshot: {
+    schoolName: string;
+    affiliation: string;
+    studentCount: number;
+    monthCount: number;
+    compliancePct: number;
+    meetsMophPct: number;
+  };
+  created_by: string;
   created_at: string;
 }
 
@@ -938,7 +993,10 @@ export interface PlatformDatabase {
   schoolStudentReportCards?: SchoolStudentReportCardEntity[];
   schoolReportDefaultHeaderFooter?: SchoolReportHeaderFooterConfig;
   dailyMilkLogs?: DailyMilkLogEntity[];
+  healthMilkMonthlyConfirmations?: HealthMilkMonthlyConfirmationEntity[];
+  healthMilkReportArchives?: HealthMilkReportArchiveEntity[];
   monthlyGrowthRecords?: MonthlyGrowthRecordEntity[];
+  autoBackupConfig?: AutoBackupConfigEntity;
   studentSavingEntries?: StudentSavingEntryEntity[];
   studentSavingCarryOverrides?: StudentSavingCarryOverrideEntity[];
   savingsMonthlyConfirmations?: SavingsMonthlyConfirmationEntity[];

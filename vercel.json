@@ -12,6 +12,13 @@
           "type": "schedule/v1beta"
         }
       ]
+    },
+    "api/jobs/supabase-auto-backup.mjs": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
   },
   "schedules": {
@@ -19,6 +26,11 @@
       "schedule": "0 8 */3 * *",
       "timezone": "Asia/Bangkok",
       "function": "api/jobs/supabase-keepalive"
+    },
+    "supabase-auto-backup-15d": {
+      "schedule": "0 2 1,16 * *",
+      "timezone": "Asia/Bangkok",
+      "function": "api/jobs/supabase-auto-backup"
     }
   },
   "rewrites": [

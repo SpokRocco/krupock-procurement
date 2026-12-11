@@ -472,24 +472,251 @@ export interface PostgresTableSchemaItem {
 }
 
 export async function fetchSupabaseSchemaSnapshot(): Promise<PostgresTableSchemaItem[]> {
-  const { url, serviceRoleKey } = getSupabaseConfig();
-  if (!url || !serviceRoleKey) return [];
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url) return [];
   try {
-    const res = await fetch(`${url}/rest/v1/rpc/get_krupock_schema_snapshot`, {
+    if (serviceRoleKey) {
+      const res = await fetch(`${url}/rest/v1/rpc/get_krupock_schema_snapshot`, {
+        method: 'POST',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as unknown;
+      return Array.isArray(data) ? (data as PostgresTableSchemaItem[]) : [];
+    }
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=schema-snapshot`, {
+        method: 'GET',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as { ok?: boolean; tables?: PostgresTableSchemaItem[] };
+      return Array.isArray(data.tables) ? data.tables : [];
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+export interface SupabaseBackupSnapshotMeta {
+  id: string;
+  file_name: string;
+  backup_source: 'AUTO_15D_SCHEDULE' | 'MANUAL_SUPABASE';
+  schedule_execution_id: string | null;
+  tables_count: number;
+  total_records: number;
+  size_bytes: number;
+  drive_file_url: string | null;
+  performed_by: string;
+  note: string;
+  created_at: string;
+}
+
+export interface SupabaseBackupSnapshotFull extends SupabaseBackupSnapshotMeta {
+  schema_sql: string;
+  backup_json: Record<string, unknown>;
+}
+
+export async function listSupabaseBackupSnapshots(): Promise<{
+  snapshots: SupabaseBackupSnapshotMeta[];
+  remoteLogs: Array<Record<string, unknown>>;
+}> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url) return { snapshots: [], remoteLogs: [] };
+  try {
+    if (serviceRoleKey) {
+      const [snapRes, logRes] = await Promise.all([
+        fetch(
+          `${url}/rest/v1/database_backup_snapshots?select=id,file_name,backup_source,schedule_execution_id,tables_count,total_records,size_bytes,drive_file_url,performed_by,note,created_at&order=created_at.desc&limit=30`,
+          {
+            headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+            signal: AbortSignal.timeout(10000),
+          }
+        ),
+        fetch(`${url}/rest/v1/backup_logs?select=*&order=created_at.desc&limit=40`, {
+          headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+          signal: AbortSignal.timeout(10000),
+        }),
+      ]);
+      const snapshots = snapRes.ok ? ((await snapRes.json()) as SupabaseBackupSnapshotMeta[]) : [];
+      const remoteLogs = logRes.ok ? ((await logRes.json()) as Array<Record<string, unknown>>) : [];
+      return {
+        snapshots: Array.isArray(snapshots) ? snapshots : [],
+        remoteLogs: Array.isArray(remoteLogs) ? remoteLogs : [],
+      };
+    }
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=backup-list`, {
+        method: 'GET',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) return { snapshots: [], remoteLogs: [] };
+      const data = (await res.json()) as {
+        snapshots?: SupabaseBackupSnapshotMeta[];
+        logs?: Array<Record<string, unknown>>;
+      };
+      return {
+        snapshots: Array.isArray(data.snapshots) ? data.snapshots : [],
+        remoteLogs: Array.isArray(data.logs) ? data.logs : [],
+      };
+    }
+    return { snapshots: [], remoteLogs: [] };
+  } catch {
+    return { snapshots: [], remoteLogs: [] };
+  }
+}
+
+export async function createSupabaseBackupSnapshot(params: {
+  backupSource: 'AUTO_15D_SCHEDULE' | 'MANUAL_SUPABASE';
+  performedBy: string;
+  performedById?: string | null;
+  note?: string;
+  retentionCount?: number;
+  force?: boolean;
+  fileName?: string;
+  schemaSql?: string;
+  backupJson?: Record<string, unknown>;
+  driveFileUrl?: string | null;
+}): Promise<{ ok: boolean; snapshot?: SupabaseBackupSnapshotMeta; error?: string }> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || (!bridgeSecret && !serviceRoleKey)) {
+    return { ok: false, error: 'Supabase is not configured' };
+  }
+
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=backup-create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-krupock-secret': bridgeSecret,
+        },
+        body: JSON.stringify(params),
+        signal: AbortSignal.timeout(35000),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        snapshot?: SupabaseBackupSnapshotMeta;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || `HTTP ${res.status}` };
+      }
+      return { ok: true, snapshot: data.snapshot };
+    }
+
+    // Direct REST fallback when serviceRoleKey is used locally
+    const nowIso = new Date().toISOString();
+    const stamp = nowIso.replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
+    const snapId = `snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const fileName = params.fileName || `Krupock_SupabaseBackup_${stamp}.json`;
+    const serialized = JSON.stringify(params.backupJson || {});
+    const sizeBytes = Buffer.byteLength(serialized, 'utf8');
+    const row = {
+      id: snapId,
+      file_name: fileName,
+      backup_source: params.backupSource,
+      schedule_execution_id: null,
+      tables_count: 17,
+      total_records: Number(
+        (params.backupJson?.metadata as { totalRecords?: number } | undefined)?.totalRecords || 0
+      ),
+      size_bytes: sizeBytes,
+      schema_sql: params.schemaSql || '',
+      backup_json: params.backupJson || {},
+      drive_file_url: params.driveFileUrl || null,
+      performed_by: params.performedBy,
+      note: params.note || '',
+      created_at: nowIso,
+    };
+    const ins = await fetch(`${url}/rest/v1/database_backup_snapshots`, {
       method: 'POST',
       headers: {
         apikey: serviceRoleKey,
         Authorization: `Bearer ${serviceRoleKey}`,
         'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
       },
-      body: '{}',
-      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify([row]),
+      signal: AbortSignal.timeout(20000),
     });
-    if (!res.ok) return [];
-    const data = (await res.json()) as unknown;
-    return Array.isArray(data) ? (data as PostgresTableSchemaItem[]) : [];
+    if (!ins.ok) return { ok: false, error: await ins.text() };
+    const { schema_sql: _s, backup_json: _b, ...meta } = row;
+    return { ok: true, snapshot: meta };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Create backup snapshot failed' };
+  }
+}
+
+export async function getSupabaseBackupSnapshot(
+  id: string
+): Promise<SupabaseBackupSnapshotFull | null> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !id) return null;
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=backup-get&id=${encodeURIComponent(id)}`, {
+        method: 'GET',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { ok?: boolean; snapshot?: SupabaseBackupSnapshotFull };
+      return data.snapshot || null;
+    }
+    if (serviceRoleKey) {
+      const res = await fetch(
+        `${url}/rest/v1/database_backup_snapshots?id=eq.${encodeURIComponent(id)}&limit=1`,
+        {
+          headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+          signal: AbortSignal.timeout(20000),
+        }
+      );
+      if (!res.ok) return null;
+      const rows = (await res.json()) as SupabaseBackupSnapshotFull[];
+      return rows[0] || null;
+    }
+    return null;
   } catch {
-    return [];
+    return null;
+  }
+}
+
+export async function deleteSupabaseBackupSnapshot(id: string): Promise<boolean> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !id) return false;
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=backup-delete&id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(12000),
+      });
+      return res.ok;
+    }
+    if (serviceRoleKey) {
+      const res = await fetch(
+        `${url}/rest/v1/database_backup_snapshots?id=eq.${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+          headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      return res.ok;
+    }
+    return false;
+  } catch {
+    return false;
   }
 }
 

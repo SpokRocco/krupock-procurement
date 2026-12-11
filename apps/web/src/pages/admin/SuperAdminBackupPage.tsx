@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   CloudUpload,
   Code2,
@@ -15,8 +16,10 @@ import {
   History,
   Loader2,
   RefreshCw,
+  Server,
   ShieldCheck,
   Table2,
+  Trash2,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import { triggerBlobDownload } from '../../lib/pdfGenerator';
@@ -34,7 +37,12 @@ interface PostgresTableInfo {
 
 interface BackupLogDto {
   id: string;
-  backup_target: 'GOOGLE_DRIVE' | 'LOCAL_JSON' | 'LOCAL_SQL';
+  backup_target:
+    | 'GOOGLE_DRIVE'
+    | 'LOCAL_JSON'
+    | 'LOCAL_SQL'
+    | 'SUPABASE_AUTO_15D'
+    | 'SUPABASE_CLOUD';
   file_name: string;
   drive_file_id: string | null;
   drive_file_url: string | null;
@@ -48,9 +56,35 @@ interface BackupLogDto {
   created_at: string;
 }
 
+interface SupabaseSnapshotMetaDto {
+  id: string;
+  file_name: string;
+  backup_source: 'AUTO_15D_SCHEDULE' | 'MANUAL_SUPABASE';
+  schedule_execution_id: string | null;
+  tables_count: number;
+  total_records: number;
+  size_bytes: number;
+  drive_file_url: string | null;
+  performed_by: string;
+  note: string;
+  created_at: string;
+}
+
 interface BackupStatusDto {
   ok: boolean;
   supabaseConfigured: boolean;
+  autoBackup?: {
+    enabled: boolean;
+    intervalDays: number;
+    cronExpression: string;
+    timezone: string;
+    retentionCount: number;
+    alsoMirrorToDrive: boolean;
+    nextScheduledRunIso: string;
+    storedSnapshotsCount: number;
+    lastSnapshotAt: string | null;
+  };
+  supabaseSnapshots?: SupabaseSnapshotMetaDto[];
   gas: {
     configured: boolean;
     hasGasUrl: boolean;
@@ -182,6 +216,66 @@ export const SuperAdminBackupPage: React.FC = () => {
       showToast(e instanceof Error ? e.message : 'ดาวน์โหลดไฟล์ Backup ไม่สำเร็จ', 'err'),
   });
 
+  const backupToSupabaseMutation = useMutation({
+    mutationFn: (asAuto15d: boolean) =>
+      apiRequest<{ ok: boolean; snapshot: SupabaseSnapshotMetaDto; log: BackupLogDto }>(
+        '/system/backup/supabase',
+        {
+          method: 'POST',
+          body: JSON.stringify({ note: backupNote.trim() || undefined, asAuto15d }),
+        }
+      ),
+    onSuccess: async (res) => {
+      setBackupNote('');
+      await qc.invalidateQueries({ queryKey: ['system-backup-status'] });
+      showToast(
+        `สำรองฐานข้อมูลและ Schema เก็บลง Supabase (${res.snapshot.file_name} · ${formatBytes(res.snapshot.size_bytes)}) เรียบร้อยแล้ว!`,
+        'ok'
+      );
+    },
+    onError: (e) =>
+      showToast(e instanceof Error ? e.message : 'สำรองข้อมูลลงฐานข้อมูล Supabase ไม่สำเร็จ', 'err'),
+  });
+
+  const updateAutoConfigMutation = useMutation({
+    mutationFn: (patch: { enabled?: boolean; retentionCount?: number; alsoMirrorToDrive?: boolean }) =>
+      apiRequest('/system/backup/auto-config', {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['system-backup-status'] });
+      showToast('บันทึกการตั้งค่าระบบ Auto-Backup ทุก 15 วันเรียบร้อยแล้ว!', 'ok');
+    },
+    onError: (e) =>
+      showToast(e instanceof Error ? e.message : 'บันทึกตั้งค่า Auto-Backup ไม่สำเร็จ', 'err'),
+  });
+
+  const downloadSupabaseSnapshotMutation = useMutation({
+    mutationFn: ({ id, format }: { id: string; format: 'json' | 'sql' }) =>
+      apiRequest<{ ok: boolean; fileName: string; mimeType: string; content: string }>(
+        `/system/backup/supabase/${encodeURIComponent(id)}/download?format=${format}`
+      ),
+    onSuccess: (res) => {
+      const blob = new Blob([res.content], { type: res.mimeType });
+      triggerBlobDownload(blob, res.fileName);
+      showToast(`ดาวน์โหลดไฟล์สำรองจาก Supabase "${res.fileName}" เรียบร้อยแล้ว!`, 'ok');
+    },
+    onError: (e) =>
+      showToast(e instanceof Error ? e.message : 'ดาวน์โหลดชุดสำรองจาก Supabase ไม่สำเร็จ', 'err'),
+  });
+
+  const deleteSupabaseSnapshotMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/system/backup/supabase/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['system-backup-status'] });
+      showToast('ลบชุดสำรองข้อมูลออกจาก Supabase เรียบร้อยแล้ว', 'ok');
+    },
+    onError: (e) =>
+      showToast(e instanceof Error ? e.message : 'ลบชุดสำรองข้อมูลไม่สำเร็จ', 'err'),
+  });
+
   const d = statusQuery.data;
   const totalRecords = (d?.collectionStats || []).reduce((acc, c) => acc + c.count, 0);
 
@@ -279,6 +373,211 @@ export const SuperAdminBackupPage: React.FC = () => {
               ? new Date(d.logs[0].created_at).toLocaleDateString('th-TH')
               : 'ยังไม่มีประวัติ'}
           </div>
+        </div>
+      </div>
+
+      {/* Automated 15-Day Supabase Cloud Auto-Backup Control Card */}
+      <div className="rounded-[24px] border-2 border-indigo-200 dark:border-indigo-900/70 bg-gradient-to-br from-indigo-50/80 via-white to-sky-50/60 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/30 p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 text-[10.5px] font-black">
+              <CalendarClock className="w-3.5 h-3.5" />
+              VERCEL SCHEDULE · AUTO-BACKUP EVERY 15 DAYS ON SUPABASE
+            </div>
+            <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <Server className="w-4 h-4 text-indigo-600" />
+              ระบบออโต้แบ็คอัพอัตโนมัติทุก 15 วัน (เก็บลงฐานข้อมูล Supabase อัตโนมัติ)
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              ตั้งตารางเวลารันอัตโนมัติทุกวันที่ <b>1 และ 16 ของเดือน เวลา 02:00 น. (Asia/Bangkok)</b> (
+              <code className="font-mono text-[11px]">0 2 1,16 * *</code>) เก็บสแนปช็อตฐานข้อมูล + Schema SQL ไว้ในตาราง{' '}
+              <code className="font-mono text-[11px] font-bold">public.database_backup_snapshots</code> บน Supabase โดยตรง
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={updateAutoConfigMutation.isPending}
+              onClick={() =>
+                updateAutoConfigMutation.mutate({
+                  enabled: !(d?.autoBackup?.enabled ?? true),
+                })
+              }
+              className={`px-4 py-2 rounded-full font-black text-xs transition cursor-pointer shadow-xs ${
+                d?.autoBackup?.enabled ?? true
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+              }`}
+            >
+              {d?.autoBackup?.enabled ?? true
+                ? '● เปิดใช้งาน Auto-Backup ทุก 15 วัน'
+                : '○ ปิดชั่วคราว (คลิกเพื่อเปิด)'}
+            </button>
+
+            <select
+              value={d?.autoBackup?.retentionCount ?? 12}
+              disabled={updateAutoConfigMutation.isPending}
+              onChange={(e) =>
+                updateAutoConfigMutation.mutate({ retentionCount: Number(e.target.value) })
+              }
+              className="rounded-full border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-black text-indigo-900 dark:text-indigo-200"
+            >
+              <option value={6}>เก็บย้อนหลัง 6 ชุด (3 เดือน)</option>
+              <option value={12}>เก็บย้อนหลัง 12 ชุด (6 เดือน)</option>
+              <option value={24}>เก็บย้อนหลัง 24 ชุด (1 ปี)</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white/90 dark:bg-slate-950/70 p-3.5">
+            <div className="text-[11px] font-bold text-slate-500">รอบรันอัตโนมัติถัดไป</div>
+            <div className="text-sm font-black text-indigo-700 dark:text-indigo-300 mt-1">
+              {d?.autoBackup?.nextScheduledRunIso
+                ? new Date(d.autoBackup.nextScheduledRunIso).toLocaleString('th-TH', {
+                    dateStyle: 'long',
+                    timeStyle: 'short',
+                  })
+                : 'วันที่ 1 / 16 ของเดือน เวลา 02:00 น.'}
+            </div>
+            <div className="text-[10.5px] text-slate-400 mt-0.5">
+              Cron: 0 2 1,16 * * (ทุก 15 วัน)
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white/90 dark:bg-slate-950/70 p-3.5">
+            <div className="text-[11px] font-bold text-slate-500">ชุดสำรองที่เก็บไว้บน Supabase</div>
+            <div className="text-sm font-black text-emerald-700 dark:text-emerald-300 mt-1">
+              {(d?.supabaseSnapshots || []).length} / {d?.autoBackup?.retentionCount ?? 12} ชุด
+            </div>
+            <div className="text-[10.5px] text-slate-400 mt-0.5">
+              ล่าสุด:{' '}
+              {d?.autoBackup?.lastSnapshotAt
+                ? new Date(d.autoBackup.lastSnapshotAt).toLocaleString('th-TH')
+                : 'ยังไม่มีชุดสำรอง (กดทดสอบได้เลย)'}
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-center gap-2">
+            <button
+              type="button"
+              disabled={backupToSupabaseMutation.isPending}
+              onClick={() => backupToSupabaseMutation.mutate(false)}
+              className="w-full rounded-2xl bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-600 hover:brightness-105 text-white px-4 py-3 font-black text-xs shadow-md cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2"
+            >
+              {backupToSupabaseMutation.isPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Database className="w-4 h-4" />
+              )}
+              <span>
+                {backupToSupabaseMutation.isPending
+                  ? 'กำลังบันทึกชุดสำรองลง Supabase...'
+                  : 'สำรองเก็บลงฐานข้อมูล Supabase ทันที'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Supabase Stored Snapshots Vault Table */}
+        <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden">
+          <div className="px-4 py-2.5 bg-indigo-50/70 dark:bg-slate-900 border-b border-indigo-100 dark:border-slate-800 flex items-center justify-between text-xs">
+            <span className="font-black text-indigo-900 dark:text-indigo-200">
+              คลังไฟล์สำรองบนฐานข้อมูล Supabase (public.database_backup_snapshots)
+            </span>
+            <span className="text-[11px] font-bold text-slate-500">
+              {(d?.supabaseSnapshots || []).length} ชุด
+            </span>
+          </div>
+          {(d?.supabaseSnapshots || []).length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-400 font-bold">
+              ยังไม่มีชุดสำรองในตาราง database_backup_snapshots — กดปุ่ม “สำรองเก็บลงฐานข้อมูล Supabase ทันที” เพื่อสร้างชุดแรก หรือรอระบบรันอัตโนมัติในรอบวันที่ 1 / 16 ของเดือน
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 dark:bg-slate-900/70 text-[11px] text-slate-500">
+                  <tr>
+                    <th className="px-3.5 py-2.5 font-black">วัน-เวลาที่สำรอง</th>
+                    <th className="px-3.5 py-2.5 font-black">ประเภท</th>
+                    <th className="px-3.5 py-2.5 font-black">ชื่อชุดสำรอง</th>
+                    <th className="px-3.5 py-2.5 font-black">ขนาด / ข้อมูล</th>
+                    <th className="px-3.5 py-2.5 font-black text-right">ดาวน์โหลด / จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {(d?.supabaseSnapshots || []).map((snap) => (
+                    <tr key={snap.id} className="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40">
+                      <td className="px-3.5 py-2.5 whitespace-nowrap font-bold tabular-nums">
+                        {new Date(snap.created_at).toLocaleString('th-TH')}
+                      </td>
+                      <td className="px-3.5 py-2.5 whitespace-nowrap">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            snap.backup_source === 'AUTO_15D_SCHEDULE'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-indigo-100 text-indigo-800'
+                          }`}
+                        >
+                          {snap.backup_source === 'AUTO_15D_SCHEDULE'
+                            ? '⚡ Auto ทุก 15 วัน'
+                            : '☁️ Supabase Cloud'}
+                        </span>
+                      </td>
+                      <td className="px-3.5 py-2.5 font-mono text-[11px] font-bold">
+                        <div>{snap.file_name}</div>
+                        {snap.note && (
+                          <div className="font-sans text-[10px] text-slate-400">{snap.note}</div>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2.5 whitespace-nowrap tabular-nums text-slate-600 dark:text-slate-300">
+                        {snap.tables_count} ตาราง · {snap.total_records.toLocaleString('th-TH')} แถว ·{' '}
+                        <b>{formatBytes(snap.size_bytes)}</b>
+                      </td>
+                      <td className="px-3.5 py-2.5 whitespace-nowrap text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={downloadSupabaseSnapshotMutation.isPending}
+                            onClick={() =>
+                              downloadSupabaseSnapshotMutation.mutate({ id: snap.id, format: 'json' })
+                            }
+                            className="px-2.5 py-1 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-black cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <Download className="w-3 h-3" /> .JSON
+                          </button>
+                          <button
+                            type="button"
+                            disabled={downloadSupabaseSnapshotMutation.isPending}
+                            onClick={() =>
+                              downloadSupabaseSnapshotMutation.mutate({ id: snap.id, format: 'sql' })
+                            }
+                            className="px-2.5 py-1 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-black cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <FileCode2 className="w-3 h-3" /> .SQL
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deleteSupabaseSnapshotMutation.isPending}
+                            onClick={() => {
+                              if (window.confirm(`ต้องการลบชุดสำรอง "${snap.file_name}" ออกจาก Supabase?`)) {
+                                deleteSupabaseSnapshotMutation.mutate(snap.id);
+                              }
+                            }}
+                            title="ลบชุดสำรองนี้"
+                            className="p-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
 
@@ -508,6 +807,10 @@ VITE_GAS_WEBAPP_URL="https://script.google.com/macros/s/YOUR_DEPLOY_ID/exec"`}</
                         className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
                           log.backup_target === 'GOOGLE_DRIVE'
                             ? 'bg-emerald-100 text-emerald-800'
+                            : log.backup_target === 'SUPABASE_AUTO_15D'
+                            ? 'bg-cyan-100 text-cyan-800'
+                            : log.backup_target === 'SUPABASE_CLOUD'
+                            ? 'bg-sky-100 text-sky-800'
                             : log.backup_target === 'LOCAL_SQL'
                             ? 'bg-amber-100 text-amber-800'
                             : 'bg-indigo-100 text-indigo-800'
@@ -515,6 +818,10 @@ VITE_GAS_WEBAPP_URL="https://script.google.com/macros/s/YOUR_DEPLOY_ID/exec"`}</
                       >
                         {log.backup_target === 'GOOGLE_DRIVE'
                           ? 'Google Drive'
+                          : log.backup_target === 'SUPABASE_AUTO_15D'
+                          ? 'Supabase Auto 15d'
+                          : log.backup_target === 'SUPABASE_CLOUD'
+                          ? 'Supabase DB'
                           : log.backup_target === 'LOCAL_SQL'
                           ? 'Local SQL'
                           : 'Local JSON'}

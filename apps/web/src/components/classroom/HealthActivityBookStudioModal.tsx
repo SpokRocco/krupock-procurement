@@ -1,0 +1,548 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Activity,
+  BookOpen,
+  Database,
+  FileDown,
+  FileText,
+  Loader2,
+  Printer,
+  X,
+} from 'lucide-react';
+import { apiRequest, downloadGenuineDocxFromHtml } from '../../lib/apiClient';
+import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
+import { formatThaiMonthKey, ThaiMonthYearPicker } from './HomeroomSetupBar';
+import {
+  buildHealthActivityBookA4Html,
+  type HealthBookActivity,
+  type HealthBookMonthSliceDto,
+  type HealthCoverThemeKey,
+  type HealthCriteriaAnalysisDto,
+} from './healthBookHtmlBuilders';
+import {
+  loadSavedReportTemplateConfig,
+  ReportTemplateSettingsPanel,
+  type ReportTemplateConfig,
+} from '../common/ReportTemplateSettingsPanel';
+
+interface HealthBookDataResponse {
+  ok: boolean;
+  activity: HealthBookActivity;
+  grade_level: string;
+  room_number: string;
+  start_month: string;
+  end_month: string;
+  monthCount: number;
+  studentCount: number;
+  totalActiveDays: number;
+  overallCompliancePct: number;
+  perfect100StudentsCount: number;
+  schoolName: string;
+  affiliation: string;
+  directorName: string;
+  homeroomTeachers: Array<{ id: string; fullName: string; position: string; isPrimary: boolean }>;
+  months: HealthBookMonthSliceDto[];
+  healthAnalysis: HealthCriteriaAnalysisDto;
+}
+
+interface HealthActivityBookStudioModalProps {
+  open: boolean;
+  onClose: () => void;
+  initialActivity: HealthBookActivity;
+  initialMode?: 'monthly' | 'full_bound_book';
+  monthKey: string;
+  gradeLevel: string;
+  roomNumber: string;
+  schoolName: string;
+  affiliation: string;
+  directorName?: string;
+  teacherName?: string;
+  homeroomTeachers?: Array<{ id: string; fullName: string; position: string; isPrimary: boolean }>;
+  onToast?: (msg: string) => void;
+}
+
+export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioModalProps> = ({
+  open,
+  onClose,
+  initialActivity,
+  initialMode = 'full_bound_book',
+  monthKey,
+  gradeLevel,
+  roomNumber,
+  schoolName,
+  affiliation,
+  directorName = '',
+  teacherName = '',
+  homeroomTeachers = [],
+  onToast,
+}) => {
+  const qc = useQueryClient();
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [activity, setActivity] = useState<HealthBookActivity>(initialActivity);
+  const [mode, setMode] = useState<'monthly' | 'full_bound_book'>(initialMode);
+  const [pdfBusy, setPdfBusy] = useState(false);
+
+  // Term / Month Range for Full Bound Book
+  const [startMonth, setStartMonth] = useState('2569-11');
+  const [endMonth, setEndMonth] = useState('2570-03');
+  const [termRangeLabel, setTermRangeLabel] = useState('ภาคเรียนที่ 2 ปีการศึกษา 2569');
+  const [academicYearLabel, setAcademicYearLabel] = useState('ปีการศึกษา 2569');
+
+  // Cover & Optional Health Criteria Analysis Toggle
+  const [coverTheme, setCoverTheme] = useState<HealthCoverThemeKey>(
+    initialActivity === 'brushing' ? 'sky_dental' : 'emerald_school'
+  );
+  const [showAutoStrengths, setShowAutoStrengths] = useState(true);
+  const [includeHealthAnalysis, setIncludeHealthAnalysis] = useState(true);
+
+  const storageKey = `health_book_${activity}`;
+  const primaryTeacherName =
+    homeroomTeachers.find((t) => t.fullName.trim())?.fullName || teacherName || '';
+
+  const [tpl, setTpl] = useState<ReportTemplateConfig>(() =>
+    loadSavedReportTemplateConfig(storageKey, {
+      schoolName,
+      affiliation,
+      teacherName: primaryTeacherName,
+      teacherPosition: 'ครูประจำชั้น',
+      directorName,
+      directorPosition: 'ผู้อำนวยการสถานศึกษา',
+      coverTitle:
+        initialActivity === 'brushing'
+          ? 'สมุดบันทึกการแปรงฟันนักเรียน'
+          : 'สมุดบันทึกการดื่มนมโรงเรียน',
+      coverSubtitle:
+        initialActivity === 'brushing'
+          ? 'โครงการส่งเสริมทันตสุขภาพในโรงเรียน · ฝึกวินัยแปรงฟันหลังอาหารกลางวัน สพฐ.'
+          : 'โครงการอาหารเสริม (นม) โรงเรียน · ส่งเสริมภาวะโภชนาการสูงดีสมวัย สพฐ.',
+    })
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setActivity(initialActivity);
+    setMode(initialMode);
+    setCoverTheme(initialActivity === 'brushing' ? 'sky_dental' : 'emerald_school');
+  }, [open, initialActivity, initialMode]);
+
+  // Update cover defaults smoothly when switching between Milk and Brushing books
+  useEffect(() => {
+    setCoverTheme(activity === 'brushing' ? 'sky_dental' : 'emerald_school');
+    setTpl((prev) => ({
+      ...prev,
+      coverTitle:
+        activity === 'brushing'
+          ? 'สมุดบันทึกการแปรงฟันนักเรียน'
+          : 'สมุดบันทึกการดื่มนมโรงเรียน',
+      coverSubtitle:
+        activity === 'brushing'
+          ? 'โครงการส่งเสริมทันตสุขภาพในโรงเรียน · ฝึกวินัยแปรงฟันหลังอาหารกลางวัน สพฐ.'
+          : 'โครงการอาหารเสริม (นม) โรงเรียน · ส่งเสริมภาวะโภชนาการสูงดีสมวัย สพฐ.',
+    }));
+  }, [activity]);
+
+  const effectiveStart = mode === 'full_bound_book' ? startMonth : monthKey;
+  const effectiveEnd = mode === 'full_bound_book' ? endMonth : monthKey;
+
+  const bookQuery = useQuery({
+    queryKey: ['health-book-data', activity, gradeLevel, roomNumber, effectiveStart, effectiveEnd],
+    queryFn: () =>
+      apiRequest<HealthBookDataResponse>(
+        `/school-health/book-data?activity=${activity}&grade_level=${encodeURIComponent(
+          gradeLevel
+        )}&room_number=${encodeURIComponent(roomNumber)}&start_month=${encodeURIComponent(
+          effectiveStart
+        )}&end_month=${encodeURIComponent(effectiveEnd)}`
+      ),
+    enabled: open,
+  });
+
+  // Auto-fill school / director / homeroom teacher from DB if empty
+  useEffect(() => {
+    const b = bookQuery.data;
+    if (!b) return;
+    setTpl((prev) => ({
+      ...prev,
+      schoolName: prev.schoolName || b.schoolName,
+      affiliation: prev.affiliation || b.affiliation,
+      directorName: prev.directorName || b.directorName || directorName,
+      teacherName:
+        prev.teacherName ||
+        b.homeroomTeachers?.find((t) => t.fullName.trim())?.fullName ||
+        primaryTeacherName,
+    }));
+  }, [bookQuery.data]);
+
+  const saveArchiveMutation = useMutation({
+    mutationFn: () => {
+      const b = bookQuery.data;
+      return apiRequest<{ ok: boolean; item: { report_code: string; title_th: string } }>(
+        '/school-health/archives',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            activity,
+            report_kind: mode === 'full_bound_book' ? 'FULL_BOUND_BOOK' : 'MONTHLY_BOOK',
+            title_th: `${tpl.coverTitle || (activity === 'milk' ? 'สมุดบันทึกการดื่มนม' : 'สมุดบันทึกการแปรงฟัน')} ชั้น ${gradeLevel} (${
+              mode === 'full_bound_book' ? termRangeLabel : formatThaiMonthKey(monthKey)
+            })`,
+            grade_level: gradeLevel,
+            room_number: roomNumber,
+            start_month_key: effectiveStart,
+            end_month_key: effectiveEnd,
+            term_range_label:
+              mode === 'full_bound_book' ? termRangeLabel : formatThaiMonthKey(monthKey),
+            include_health_analysis: includeHealthAnalysis,
+            summary_snapshot: {
+              schoolName: tpl.schoolName,
+              affiliation: tpl.affiliation,
+              studentCount: b?.studentCount ?? 0,
+              monthCount: b?.monthCount ?? 1,
+              compliancePct: b?.overallCompliancePct ?? 0,
+              meetsMophPct: b?.healthAnalysis?.meetsMophPct ?? 0,
+            },
+          }),
+        }
+      );
+    },
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ['health-book-archives'] });
+      onToast?.(`บันทึกรูปเล่ม ${res.item.report_code} ลงฐานข้อมูลเรียบร้อย!`);
+    },
+    onError: (e) => onToast?.(e instanceof Error ? e.message : 'บันทึกรูปเล่มไม่สำเร็จ'),
+  });
+
+  const b = bookQuery.data;
+
+  const previewHtml = useMemo(() => {
+    if (!b) return '';
+    return buildHealthActivityBookA4Html({
+      activity,
+      mode,
+      gradeLabel: gradeLevel,
+      termRangeLabel: mode === 'full_bound_book' ? termRangeLabel : formatThaiMonthKey(monthKey),
+      academicYearLabel,
+      coverTheme,
+      showAutoStrengths,
+      includeHealthAnalysis,
+      tpl,
+      homeroomTeachers: b.homeroomTeachers || homeroomTeachers,
+      months: b.months || [],
+      overallCompliancePct: b.overallCompliancePct ?? 0,
+      totalActiveDays: b.totalActiveDays ?? 0,
+      perfect100StudentsCount: b.perfect100StudentsCount ?? 0,
+      studentCount: b.studentCount ?? 0,
+      healthAnalysis: b.healthAnalysis,
+      forWord: false,
+    });
+  }, [
+    b,
+    activity,
+    mode,
+    gradeLevel,
+    termRangeLabel,
+    academicYearLabel,
+    monthKey,
+    coverTheme,
+    showAutoStrengths,
+    includeHealthAnalysis,
+    tpl,
+    homeroomTeachers,
+  ]);
+
+  if (!open) return null;
+
+  const totalPages =
+    (mode === 'full_bound_book' ? 1 : 0) +
+    (b?.months?.length || 1) +
+    (includeHealthAnalysis ? 1 : 0);
+
+  const actTag = activity === 'milk' ? 'ดื่มนมโรงเรียน' : 'แปรงฟันนักเรียน';
+  const baseName = `${actTag}_${mode === 'full_bound_book' ? 'ทั้งเล่ม' : 'รายเดือน'}_${gradeLevel}_${effectiveStart}`;
+
+  const handleDownloadPdf = async () => {
+    if (!iframeRef.current) return;
+    setPdfBusy(true);
+    try {
+      const res = await generateA4PdfFromIframe(iframeRef.current, `${baseName}.pdf`);
+      triggerBlobDownload(res.blob, `${baseName}.pdf`);
+      onToast?.(`ดาวน์โหลด PDF รูปเล่ม${actTag} (${res.pageCount} หน้า A4 แนวนอน · ฟอนต์ตรงตัวอย่าง 100%) สำเร็จ!`);
+    } catch (e) {
+      onToast?.(e instanceof Error ? e.message : 'สร้างไฟล์ PDF ไม่สำเร็จ');
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  const handleDownloadWord = async () => {
+    if (!previewHtml) return;
+    try {
+      await downloadGenuineDocxFromHtml(previewHtml, baseName, 'landscape');
+      onToast?.('ดาวน์โหลดไฟล์ Word Office 365 / Google Docs (.docx) เรียบร้อย!');
+    } catch (e) {
+      onToast?.(e instanceof Error ? e.message : 'สร้างไฟล์ Word (.docx) ไม่สำเร็จ');
+    }
+  };
+
+  const teacherSuggestions = Array.from(
+    new Set(
+      [
+        ...(b?.homeroomTeachers || []).map((t) => t.fullName),
+        ...homeroomTeachers.map((t) => t.fullName),
+        teacherName,
+      ]
+        .map((x) => (x || '').trim())
+        .filter(Boolean)
+    )
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-7xl h-[94vh] rounded-[28px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden text-xs"
+      >
+        {/* Top Action Bar */}
+        <div
+          className={`px-5 py-3 text-white flex flex-wrap items-center justify-between gap-2 ${
+            activity === 'milk'
+              ? 'bg-gradient-to-r from-emerald-700 via-teal-600 to-cyan-700'
+              : 'bg-gradient-to-r from-sky-700 via-blue-600 to-indigo-700'
+          }`}
+        >
+          <div>
+            <h3 className="text-sm sm:text-base font-black flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-amber-300" />
+              สตูดิโอออกรายงาน &amp; รูปเล่ม{actTag} (เทมเพลตมาตรฐานเดียวกับสมุดออมเงิน · A4 แนวนอน)
+            </h3>
+            <p className="text-[11px] text-white/90">
+              ชั้น {gradeLevel} · รวม {totalPages} หน้า A4 แนวนอน · ฟอนต์ TH Sarabun New ตรงตัวอย่างก่อนพิมพ์ 100%
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={saveArchiveMutation.isPending || !b}
+              onClick={() => saveArchiveMutation.mutate()}
+              className="px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1 cursor-pointer shadow disabled:opacity-60"
+            >
+              <Database className="w-3.5 h-3.5" /> บันทึกลงฐานข้อมูล
+            </button>
+            <button
+              type="button"
+              disabled={pdfBusy || !previewHtml}
+              onClick={() => void handleDownloadPdf()}
+              className="px-3.5 py-1.5 rounded-full bg-slate-950 hover:bg-slate-800 text-white font-black inline-flex items-center gap-1 cursor-pointer shadow disabled:opacity-60"
+            >
+              {pdfBusy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileDown className="w-3.5 h-3.5" />
+              )}
+              {pdfBusy ? 'กำลังสร้าง...' : 'PDF (.pdf)'}
+            </button>
+            <button
+              type="button"
+              disabled={!previewHtml}
+              onClick={() => void handleDownloadWord()}
+              className="px-3.5 py-1.5 rounded-full bg-sky-600 hover:bg-sky-500 text-white font-black inline-flex items-center gap-1 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" /> Word 365 (.docx)
+            </button>
+            <button
+              type="button"
+              disabled={!previewHtml}
+              onClick={() => {
+                iframeRef.current?.contentWindow?.focus();
+                iframeRef.current?.contentWindow?.print();
+              }}
+              className="px-3 py-1.5 rounded-full bg-white text-emerald-800 font-black inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" /> พิมพ์
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-full bg-black/25 hover:bg-black/40 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Activity Switcher (Separate Milk vs Brushing Books) + Mode + Optional Health Criteria Toggle */}
+        <div className="px-4 py-2 bg-slate-100 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-0.5">
+              <button
+                type="button"
+                onClick={() => setActivity('milk')}
+                className={`px-3 py-1 rounded-full font-black text-[11px] cursor-pointer transition ${
+                  activity === 'milk' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                🥛 เล่มการดื่มนม
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivity('brushing')}
+                className={`px-3 py-1 rounded-full font-black text-[11px] cursor-pointer transition ${
+                  activity === 'brushing' ? 'bg-sky-600 text-white shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                🪥 เล่มการแปรงฟัน
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMode('monthly')}
+              className={`px-3 py-1.5 rounded-full font-black text-[11px] cursor-pointer transition ${
+                mode === 'monthly'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              1. รายเดือน ตรงรูปเล่ม 100% ({formatThaiMonthKey(monthKey)})
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('full_bound_book')}
+              className={`px-3 py-1.5 rounded-full font-black text-[11px] cursor-pointer transition ${
+                mode === 'full_bound_book'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              2. รูปเล่มเต็ม + หน้าปก A4 (เลือกช่วงเทอม/เดือน)
+            </button>
+          </div>
+
+          {/* Optional Health Criteria Analysis Toggle */}
+          <label
+            data-testid="toggle-health-criteria-analysis"
+            className={`px-3.5 py-1.5 rounded-full border-2 font-black text-[11px] inline-flex items-center gap-2 cursor-pointer transition ${
+              includeHealthAnalysis
+                ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 shadow-xs'
+                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={includeHealthAnalysis}
+              onChange={(e) => setIncludeHealthAnalysis(e.target.checked)}
+              className="accent-emerald-600 w-3.5 h-3.5"
+            />
+            <Activity className="w-3.5 h-3.5 text-emerald-600" />
+            <span>เพิ่มหน้าวิเคราะห์ตามเกณฑ์สุขภาพ (กรมอนามัย / สพฐ.) ท้ายรายงาน</span>
+          </label>
+        </div>
+
+        {/* Universal Pre-Print Template Settings Panel (Teacher, Director, Thai Calendar Date, Cover/Header/Footer) */}
+        <ReportTemplateSettingsPanel
+          value={tpl}
+          onChange={setTpl}
+          storageKey={storageKey}
+          teacherSuggestions={teacherSuggestions}
+          showCoverFields={true}
+          onSavedToast={onToast}
+        />
+
+        {/* Cover & Term-Range Designer Strip (Full Bound Book Mode) */}
+        {mode === 'full_bound_book' && (
+          <div className="px-4 py-2 bg-amber-50 dark:bg-slate-900 border-b border-amber-200 dark:border-slate-800 flex flex-wrap items-center gap-3 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-black text-amber-900 dark:text-amber-200">ช่วงรูปเล่ม:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStartMonth('2569-05');
+                  setEndMonth('2569-10');
+                  setTermRangeLabel('ภาคเรียนที่ 1 ปีการศึกษา 2569 (พ.ค. – ต.ค. 69)');
+                }}
+                className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
+              >
+                เทอม 1/2569
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStartMonth('2569-11');
+                  setEndMonth('2570-03');
+                  setTermRangeLabel('ภาคเรียนที่ 2 ปีการศึกษา 2569 (พ.ย. 69 – มี.ค. 70)');
+                }}
+                className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
+              >
+                เทอม 2/2569
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStartMonth('2569-05');
+                  setEndMonth('2570-03');
+                  setTermRangeLabel('ตลอดปีการศึกษา 2569 (พ.ค. 69 – มี.ค. 70)');
+                }}
+                className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
+              >
+                ทั้งปี 2569
+              </button>
+              <ThaiMonthYearPicker monthKey={startMonth} onChange={setStartMonth} label="ตั้งแต่" />
+              <ThaiMonthYearPicker monthKey={endMonth} onChange={setEndMonth} label="ถึง" />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={coverTheme}
+                onChange={(e) => setCoverTheme(e.target.value as HealthCoverThemeKey)}
+                className="rounded-lg border border-amber-300 bg-white px-2 py-1 font-bold"
+              >
+                <option value="emerald_school">ปกสีเขียวมรกต (นมโรงเรียน)</option>
+                <option value="sky_dental">ปกสีฟ้าสดใส (ทันตสุขภาพ)</option>
+                <option value="royal_gold">ปกสีทองราชการ</option>
+                <option value="indigo_obec">ปกสีน้ำเงิน สพฐ.</option>
+              </select>
+              <input
+                value={academicYearLabel}
+                onChange={(e) => setAcademicYearLabel(e.target.value)}
+                className="w-32 rounded-lg border border-amber-300 bg-white px-2 py-1 font-bold"
+                placeholder="ปีการศึกษา"
+              />
+              <label className="inline-flex items-center gap-1 font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showAutoStrengths}
+                  onChange={(e) => setShowAutoStrengths(e.target.checked)}
+                />
+                ดึงจุดเด่นสุขภาพขึ้นปก
+              </label>
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-black">
+                รวม {totalPages} หน้า A4
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Live A4 Preview Iframe */}
+        <div className="flex-1 bg-slate-200 dark:bg-slate-950 p-2.5 overflow-hidden relative">
+          {bookQuery.isLoading ? (
+            <div className="w-full h-full flex items-center justify-center gap-2 text-slate-600 font-black">
+              <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
+              กำลังจัดหน้าเอกสารและวิเคราะห์เกณฑ์สุขภาพจากฐานข้อมูล...
+            </div>
+          ) : (
+            <iframe
+              ref={iframeRef}
+              title={`พรีวิวรูปเล่ม${actTag} A4`}
+              srcDoc={previewHtml}
+              className="w-full h-full rounded-xl bg-white shadow-inner border border-slate-300"
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

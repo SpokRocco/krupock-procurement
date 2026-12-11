@@ -12,17 +12,67 @@ import {
   saveDb,
 } from '../store/dataStore.js';
 import {
+  createSupabaseBackupSnapshot,
+  deleteSupabaseBackupSnapshot,
   fetchSupabaseSchemaSnapshot,
   fetchSupabaseTableRows,
+  getSupabaseBackupSnapshot,
   isSupabaseConfigured,
+  listSupabaseBackupSnapshots,
   syncRelationalTableToSupabase,
   type PostgresTableSchemaItem,
 } from '../store/supabaseAdapter.js';
 import { CANONICAL_KRUPOCK_PG_SCHEMA } from '../store/canonicalPgSchema.js';
 import { getGasDriveConfig } from './mediaDriveRoutes.js';
-import type { BackupLogEntity, PlatformDatabase } from '../types/storeTypes.js';
+import type { AutoBackupConfigEntity, BackupLogEntity, PlatformDatabase } from '../types/storeTypes.js';
 
 export const systemBackupRouter = Router();
+
+const DEFAULT_AUTO_BACKUP_CONFIG: AutoBackupConfigEntity = {
+  enabled: true,
+  intervalDays: 15,
+  cronExpression: '0 2 1,16 * *',
+  timezone: 'Asia/Bangkok',
+  retentionCount: 12,
+  alsoMirrorToDrive: true,
+};
+
+function getAutoBackupConfig(db: PlatformDatabase): AutoBackupConfigEntity {
+  return {
+    ...DEFAULT_AUTO_BACKUP_CONFIG,
+    ...(db.autoBackupConfig || {}),
+  };
+}
+
+function computeNextAutoBackupBangkokIso(now = new Date()): string {
+  // Convert to Asia/Bangkok (UTC+7) wall-clock fields
+  const bkkMs = now.getTime() + 7 * 60 * 60 * 1000;
+  const bkk = new Date(bkkMs);
+  const y = bkk.getUTCFullYear();
+  const m = bkk.getUTCMonth(); // 0..11
+  const d = bkk.getUTCDate();
+  const hr = bkk.getUTCHours();
+
+  let targetY = y;
+  let targetM = m;
+  let targetD = 1;
+
+  if (d === 1 && hr < 2) {
+    targetD = 1;
+  } else if (d < 16 || (d === 16 && hr < 2)) {
+    targetD = 16;
+  } else {
+    targetM = m + 1;
+    if (targetM > 11) {
+      targetM = 0;
+      targetY += 1;
+    }
+    targetD = 1;
+  }
+
+  // 02:00 Asia/Bangkok == 19:00 UTC previous day -> Date.UTC(targetY, targetM, targetD, 2 - 7, 0, 0)
+  return new Date(Date.UTC(targetY, targetM, targetD, 2 - 7, 0, 0)).toISOString();
+}
 
 const KNOWN_POSTGRES_TABLES = [
   'krupock_state',
@@ -226,8 +276,8 @@ systemBackupRouter.get(
       count: Array.isArray(val) ? val.length : val ? 1 : 0,
     }));
 
-    // Merge logs from relational Supabase backup_logs + local state
-    const remoteLogs = await fetchSupabaseTableRows('backup_logs', 50);
+    // Merge logs from relational Supabase backup_logs + local state + fetch Supabase cloud snapshots
+    const { snapshots: supabaseSnapshots, remoteLogs } = await listSupabaseBackupSnapshots();
     const logMap = new Map<string, BackupLogEntity>();
     for (const l of db.backupLogs || []) logMap.set(l.id, l);
     for (const r of remoteLogs) {
@@ -255,11 +305,19 @@ systemBackupRouter.get(
     const logs = Array.from(logMap.values()).sort((a, b) =>
       b.created_at.localeCompare(a.created_at)
     );
+    const autoBackupConfig = getAutoBackupConfig(db);
 
     res.json({
       ok: true,
       supabaseConfigured: isSupabaseConfigured(),
       schemaSource,
+      autoBackup: {
+        ...autoBackupConfig,
+        nextScheduledRunIso: computeNextAutoBackupBangkokIso(),
+        storedSnapshotsCount: supabaseSnapshots.length,
+        lastSnapshotAt: supabaseSnapshots[0]?.created_at || null,
+      },
+      supabaseSnapshots,
       gas: {
         configured: gas.configured,
         hasGasUrl: Boolean(gas.webAppUrl),
@@ -275,6 +333,178 @@ systemBackupRouter.get(
       logs,
       timestamp: new Date().toISOString(),
     });
+  }
+);
+
+// ============================================================================
+// PATCH /api/system/backup/auto-config — Configure 15-Day Supabase Auto-Backup
+// ============================================================================
+systemBackupRouter.patch(
+  '/auto-config',
+  authenticateJwt,
+  requireRole('SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res) => {
+    await hydrateStoreFromTursoIfNeeded();
+    const db = getDb();
+    const body = req.body || {};
+    const prev = getAutoBackupConfig(db);
+    const next: AutoBackupConfigEntity = {
+      enabled: typeof body.enabled === 'boolean' ? body.enabled : prev.enabled,
+      intervalDays: 15,
+      cronExpression: '0 2 1,16 * *',
+      timezone: 'Asia/Bangkok',
+      retentionCount: Number.isFinite(Number(body.retentionCount))
+        ? Math.max(3, Math.min(36, Math.round(Number(body.retentionCount))))
+        : prev.retentionCount,
+      alsoMirrorToDrive:
+        typeof body.alsoMirrorToDrive === 'boolean'
+          ? body.alsoMirrorToDrive
+          : prev.alsoMirrorToDrive,
+      updatedBy: req.authUser!.fullName,
+      updatedAt: new Date().toISOString(),
+    };
+    db.autoBackupConfig = next;
+    saveDb(db);
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'SYSTEM',
+      'AutoBackupConfig',
+      `อัปเดตตั้งค่า Auto-Backup ทุก 15 วันลง Supabase (เปิดใช้งาน=${next.enabled}, เก็บย้อนหลัง=${next.retentionCount} ชุด)`
+    );
+    await flushPendingTursoWrites();
+    res.json({
+      ok: true,
+      autoBackup: {
+        ...next,
+        nextScheduledRunIso: computeNextAutoBackupBangkokIso(),
+      },
+    });
+  }
+);
+
+// ============================================================================
+// POST /api/system/backup/supabase — Save Full DB + Schema Snapshot into Supabase
+// ============================================================================
+systemBackupRouter.post(
+  '/supabase',
+  authenticateJwt,
+  requireRole('SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res) => {
+    await hydrateStoreFromTursoIfNeeded();
+    const db = getDb();
+    const actorName = req.authUser!.fullName;
+    const asAuto15d = Boolean((req.body || {}).asAuto15d);
+    const note = String(
+      (req.body || {}).note ||
+        (asAuto15d
+          ? 'ทดสอบรัน Auto-Backup รอบ 15 วันเก็บลงฐานข้อมูล Supabase'
+          : 'สำรองฐานข้อมูลและโครงสร้าง Schema เก็บลงฐานข้อมูล Supabase โดย Super Admin')
+    ).trim();
+    const cfg = getAutoBackupConfig(db);
+    const bundle = await assembleFullDatabaseBackup(db, actorName);
+    const fileName = `${asAuto15d ? 'Krupock_Auto15D_' : 'Krupock_SupabaseBackup_'}${bundle.stamp}.json`;
+
+    const result = await createSupabaseBackupSnapshot({
+      backupSource: asAuto15d ? 'AUTO_15D_SCHEDULE' : 'MANUAL_SUPABASE',
+      performedBy: actorName,
+      performedById: req.authUser!.id,
+      note,
+      retentionCount: cfg.retentionCount,
+      force: true,
+      fileName,
+      schemaSql: bundle.schemaSql,
+      backupJson: bundle.backupJson as unknown as Record<string, unknown>,
+    });
+
+    if (!result.ok || !result.snapshot) {
+      res.status(502).json({
+        ok: false,
+        error: result.error || 'ไม่สามารถเก็บไฟล์สำรองลงฐานข้อมูล Supabase ได้',
+      });
+      return;
+    }
+
+    const logEntry: BackupLogEntity = {
+      id: `bak-supa-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      backup_target: asAuto15d ? 'SUPABASE_AUTO_15D' : 'SUPABASE_CLOUD',
+      file_name: result.snapshot.file_name,
+      drive_file_id: result.snapshot.id,
+      drive_file_url: null,
+      tables_count: result.snapshot.tables_count,
+      total_records: result.snapshot.total_records,
+      size_bytes: result.snapshot.size_bytes,
+      status: 'SUCCESS',
+      error_message: null,
+      performed_by: actorName,
+      performed_by_id: req.authUser!.id,
+      note,
+      created_at: result.snapshot.created_at,
+    };
+    recordBackupLog(db, logEntry);
+
+    logAudit(
+      req.authUser!,
+      'EXPORT_REPORT',
+      'SYSTEM',
+      'SupabaseCloudBackup',
+      `สำรองฐานข้อมูลและ Schema เก็บลงฐานข้อมูล Supabase (${result.snapshot.file_name} · ${Math.round(result.snapshot.size_bytes / 1024)} KB)`,
+      result.snapshot.id
+    );
+    await flushPendingTursoWrites();
+
+    res.json({
+      ok: true,
+      snapshot: result.snapshot,
+      log: logEntry,
+    });
+  }
+);
+
+// ============================================================================
+// GET /api/system/backup/supabase/:id/download — Download Stored Supabase Snapshot (.json / .sql)
+// ============================================================================
+systemBackupRouter.get(
+  '/supabase/:id/download',
+  authenticateJwt,
+  requireRole('SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res) => {
+    const id = String(req.params.id || '').trim();
+    const format = String(req.query.format || 'json').toLowerCase() === 'sql' ? 'sql' : 'json';
+    const snap = await getSupabaseBackupSnapshot(id);
+    if (!snap) {
+      res.status(404).json({ ok: false, error: 'ไม่พบชุดสำรองข้อมูลดังกล่าวใน Supabase' });
+      return;
+    }
+    const isSql = format === 'sql';
+    const baseName = snap.file_name.replace(/\.json$/i, '');
+    const fileName = isSql ? `${baseName}_SchemaDDL.sql` : `${baseName}.json`;
+    const content = isSql ? snap.schema_sql : JSON.stringify(snap.backup_json, null, 2);
+    const mimeType = isSql ? 'text/sql;charset=utf-8' : 'application/json;charset=utf-8';
+    res.json({
+      ok: true,
+      fileName,
+      mimeType,
+      content,
+    });
+  }
+);
+
+// ============================================================================
+// DELETE /api/system/backup/supabase/:id — Remove Old Supabase Backup Snapshot
+// ============================================================================
+systemBackupRouter.delete(
+  '/supabase/:id',
+  authenticateJwt,
+  requireRole('SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res) => {
+    const id = String(req.params.id || '').trim();
+    const ok = await deleteSupabaseBackupSnapshot(id);
+    if (!ok) {
+      res.status(502).json({ ok: false, error: 'ลบชุดสำรองข้อมูลจาก Supabase ไม่สำเร็จ' });
+      return;
+    }
+    res.json({ ok: true, deletedId: id });
   }
 );
 

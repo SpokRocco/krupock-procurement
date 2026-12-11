@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   PolarAngleAxis,
@@ -13,13 +13,17 @@ import {
 import {
   Activity,
   AlertTriangle,
+  Award,
+  BookOpen,
   CalendarDays,
   Camera,
   CheckCircle2,
   Droplets,
+  Edit3,
   Grid3X3,
   HeartPulse,
   Layers,
+  Lock,
   Milk,
   Printer,
   Ruler,
@@ -38,6 +42,7 @@ import {
   ThaiMonthYearPicker,
 } from '../components/classroom/HomeroomSetupBar';
 import { HealthMilkInfographicModal } from '../components/classroom/HealthMilkInfographicModal';
+import { HealthActivityBookStudioModal } from '../components/classroom/HealthActivityBookStudioModal';
 import {
   NotebookImageAnalyzerModal,
   type NotebookScanMode,
@@ -142,6 +147,21 @@ interface MilkLogResponse {
   }>;
 }
 
+interface HealthMonthConfirmationDto {
+  key: string;
+  activity: 'milk' | 'brushing';
+  grade_level: string;
+  room_number: string;
+  month_key: string;
+  confirmed_by: string;
+  confirmed_at: string;
+  active_days_count: number;
+  compliance_pct: number;
+  full_100_students_count: number;
+  total_students_count: number;
+  note?: string;
+}
+
 interface MilkMonthlyMatrixResponse {
   ok: boolean;
   month_key: string;
@@ -149,8 +169,17 @@ interface MilkMonthlyMatrixResponse {
   adYear: number;
   month: number;
   daysInMonth: number;
+  weekdayCount?: number;
   grade_level: string;
   room_number: string;
+  schoolName?: string;
+  affiliation?: string;
+  directorName?: string;
+  homeroomTeachers?: Array<{ id: string; fullName: string; position: string; isPrimary: boolean }>;
+  monthConfirmationMilk?: HealthMonthConfirmationDto | null;
+  monthConfirmationBrushing?: HealthMonthConfirmationDto | null;
+  milkCompliancePct?: number;
+  brushingCompliancePct?: number;
   savedDaysCount: number;
   calendarDays: Array<{ day: number; isoDate: string; dayOfWeek: number; isWeekend: boolean }>;
   rows: Array<{
@@ -280,6 +309,9 @@ export const ClassroomHealthMilkPage: React.FC = () => {
   const [selectedDivision, setSelectedDivision] = useState<'EARLY_CHILDHOOD' | 'PRIMARY' | 'SECONDARY'>('PRIMARY');
   const [monthKey, setMonthKey] = useState('2569-12');
   const [infographicOpen, setInfographicOpen] = useState(false);
+  const [bookStudioOpen, setBookStudioOpen] = useState(false);
+  const [bookStudioActivity, setBookStudioActivity] = useState<'milk' | 'brushing'>('milk');
+  const [bookStudioMode, setBookStudioMode] = useState<'monthly' | 'full_bound_book'>('full_bound_book');
   const [aiScanOpen, setAiScanOpen] = useState(false);
   const [aiScanMode, setAiScanMode] = useState<NotebookScanMode>('growth');
   const [execReportOpen, setExecReportOpen] = useState(false);
@@ -293,9 +325,11 @@ export const ClassroomHealthMilkPage: React.FC = () => {
     }
   }, [user?.homeroomGradeLevel, user?.homeroomRoomNumber, user?.homeroomLevelGroup]);
 
-  // Daily & Monthly Retroactive Milk + Brushing State
-  const [milkSubMode, setMilkSubMode] = useState<'daily' | 'monthly'>('daily');
+  // Daily & Monthly Retroactive Milk + Brushing State (Defaults to Savings-style Monthly Grid!)
+  const [milkSubMode, setMilkSubMode] = useState<'daily' | 'monthly'>('monthly');
   const [matrixLayer, setMatrixLayer] = useState<'milk' | 'brushing'>('milk');
+  const [matrixUnlocked, setMatrixUnlocked] = useState<boolean>(true);
+  const matrixTableRef = useRef<HTMLTableElement | null>(null);
   const [milkDate, setMilkDate] = useState(new Date().toISOString().slice(0, 10));
   const [milkType, setMilkType] = useState<'UHT' | 'PASTEURIZED'>('PASTEURIZED');
   const [milkNote, setMilkNote] = useState('');
@@ -353,7 +387,6 @@ export const ClassroomHealthMilkPage: React.FC = () => {
 
   const milkMonthlyQuery = useQuery({
     queryKey: ['school-health-milk-monthly', monthKey, gradeLevel, roomNumber],
-    enabled: activeTab === 'milk' && milkSubMode === 'monthly',
     queryFn: () =>
       apiRequest<MilkMonthlyMatrixResponse>(
         `/school-health/milk/monthly?month_key=${encodeURIComponent(
@@ -411,8 +444,13 @@ export const ClassroomHealthMilkPage: React.FC = () => {
       }
       setMonthlyMatrixDraft(next);
       setDirtyMatrixDays([]);
+      const conf =
+        matrixLayer === 'milk'
+          ? milkMonthlyQuery.data.monthConfirmationMilk
+          : milkMonthlyQuery.data.monthConfirmationBrushing;
+      setMatrixUnlocked(!conf);
     }
-  }, [milkMonthlyQuery.data]);
+  }, [milkMonthlyQuery.data, matrixLayer]);
 
   useEffect(() => {
     if (growthQuery.data) {
@@ -495,6 +533,70 @@ export const ClassroomHealthMilkPage: React.FC = () => {
       );
     },
     onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึกทั้งเดือนไม่สำเร็จ'),
+  });
+
+  // One-click 100% ALL STUDENTS FULL MONTH (ดื่มนมครบ 100% หรือ แปรงฟันครบ 100% ทั้งเดือน!)
+  const mark100PercentMutation = useMutation({
+    mutationFn: (activity: 'milk' | 'brushing') =>
+      apiRequest<{
+        ok: boolean;
+        activity: 'milk' | 'brushing';
+        savedDays: number;
+        studentCount: number;
+        markedCells: number;
+      }>('/school-health/milk/mark-100-percent', {
+        method: 'POST',
+        body: JSON.stringify({
+          activity,
+          month_key: monthKey,
+          grade_level: gradeLevel,
+          room_number: roomNumber,
+          milk_type: milkType,
+        }),
+      }),
+    onSuccess: async (res) => {
+      setDirtyMatrixDays([]);
+      await qc.invalidateQueries({ queryKey: ['school-health-milk'] });
+      await qc.invalidateQueries({ queryKey: ['school-health-milk-monthly'] });
+      await qc.invalidateQueries({ queryKey: ['school-health-dashboard'] });
+      await qc.invalidateQueries({ queryKey: ['health-book-data'] });
+      showToast(
+        `บันทึก${res.activity === 'milk' ? 'ดื่มนมครบทุกคน 100%' : 'แปรงฟันครบทุกคน 100%'} ประจำเดือน ${formatThaiMonthKey(monthKey)} (${res.studentCount} คน × ${res.savedDays} วันเรียน) เรียบร้อยแล้ว!`
+      );
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'บันทึก 100% ทั้งเดือนไม่สำเร็จ'),
+  });
+
+  // Monthly Confirmation (Lock / Unlock) separately for Milk and Brushing
+  const confirmMonthMutation = useMutation({
+    mutationFn: ({ activity, unlock }: { activity: 'milk' | 'brushing'; unlock?: boolean }) =>
+      apiRequest<{ ok: boolean; confirmation: HealthMonthConfirmationDto | null }>(
+        '/school-health/milk/confirm-month',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            activity,
+            month_key: monthKey,
+            grade_level: gradeLevel,
+            room_number: roomNumber,
+            unlock: Boolean(unlock),
+          }),
+        }
+      ),
+    onSuccess: async (res, vars) => {
+      await qc.invalidateQueries({ queryKey: ['school-health-milk-monthly'] });
+      await qc.invalidateQueries({ queryKey: ['health-book-data'] });
+      if (vars.unlock) {
+        setMatrixUnlocked(true);
+        showToast('ปลดล็อกตารางรายเดือนแล้ว — สามารถแก้ไขข้อมูลได้ทันที');
+      } else {
+        setMatrixUnlocked(false);
+        showToast(
+          `ยืนยันผลบันทึก${vars.activity === 'milk' ? 'การดื่มนม' : 'การแปรงฟัน'}ประจำเดือน ${formatThaiMonthKey(monthKey)} (${res.confirmation?.compliance_pct ?? 100}%) เรียบร้อย!`
+        );
+      }
+    },
+    onError: (err) => showToast(err instanceof Error ? err.message : 'ยืนยันรายเดือนไม่สำเร็จ'),
   });
 
   const saveGrowthMutation = useMutation({
@@ -608,10 +710,32 @@ export const ClassroomHealthMilkPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={handlePrintHealthReport}
-              className="px-4 py-2 rounded-full bg-white text-teal-800 hover:bg-amber-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+              onClick={() => {
+                setBookStudioActivity('milk');
+                setBookStudioMode('full_bound_book');
+                setBookStudioOpen(true);
+              }}
+              className="px-4 py-2 rounded-full bg-white text-emerald-800 hover:bg-emerald-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
             >
-              <Printer className="w-4 h-4" /> พิมพ์รายงานสุขภาพ (A4)
+              <BookOpen className="w-4 h-4" /> ออกรูปเล่มดื่มนม (A4)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBookStudioActivity('brushing');
+                setBookStudioMode('full_bound_book');
+                setBookStudioOpen(true);
+              }}
+              className="px-4 py-2 rounded-full bg-sky-100 text-sky-900 hover:bg-sky-200 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4" /> ออกรูปเล่มแปรงฟัน (A4)
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintHealthReport}
+              className="px-4 py-2 rounded-full bg-white/95 text-teal-800 hover:bg-amber-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <Printer className="w-4 h-4" /> พิมพ์อินโฟกราฟิกสุขภาพ (A4)
             </button>
             <button
               type="button"
@@ -1317,235 +1441,410 @@ export const ClassroomHealthMilkPage: React.FC = () => {
               </div>
             </>
           ) : (
-            /* FULL-MONTH RETROACTIVE EDITABLE MATRIX (วันที่ 1–31 · ดื่มนม & แปรงฟัน) */
-            <div className="space-y-3">
-              <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <ThaiMonthYearPicker
-                    monthKey={monthKey}
-                    onChange={setMonthKey}
-                    label="เลือกเดือนแก้ไขย้อนหลัง:"
-                  />
-                  <select
-                    value={selectedClassKey}
-                    onChange={(e) => setSelectedClassKey(e.target.value)}
-                    className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-slate-950 px-3 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
-                  >
-                    {availableClasses.map((c) => (
-                      <option
-                        key={`${c.grade_level}__${c.room_number}`}
-                        value={`${c.grade_level}__${c.room_number}`}
-                      >
-                        ชั้น {formatGrade(c.grade_level, c.room_number)} ({c.student_count} คน)
-                      </option>
-                    ))}
-                  </select>
-                  <div className="inline-flex rounded-full bg-slate-100 dark:bg-slate-800 p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setMatrixLayer('milk')}
-                      className={`px-3 py-1 rounded-full font-black cursor-pointer ${
-                        matrixLayer === 'milk' ? 'bg-emerald-600 text-white' : 'text-slate-600'
-                      }`}
-                    >
-                      🥛 โหมดดื่มนม
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMatrixLayer('brushing')}
-                      className={`px-3 py-1 rounded-full font-black cursor-pointer ${
-                        matrixLayer === 'brushing' ? 'bg-sky-600 text-white' : 'text-slate-600'
-                      }`}
-                    >
-                      🪥 โหมดแปรงฟัน
-                    </button>
-                  </div>
-                </div>
+            /* FULL-MONTH SAVINGS-STYLE INLINE MATRIX (แยกดื่มนม & แปรงฟัน · ปุ่ม 100% ทั้งเดือน · ยืนยันรายเดือน · ออกรูปเล่ม A4) */
+            (() => {
+              const activeConfirmation =
+                matrixLayer === 'milk'
+                  ? milkMonthlyQuery.data?.monthConfirmationMilk
+                  : milkMonthlyQuery.data?.monthConfirmationBrushing;
+              const weekdayDays = (milkMonthlyQuery.data?.calendarDays || []).filter((c) => !c.isWeekend);
+              const isMilkLayer = matrixLayer === 'milk';
 
-                <button
-                  type="button"
-                  disabled={saveMonthlyMatrixMutation.isPending || dirtyMatrixDays.length === 0}
-                  onClick={() => saveMonthlyMatrixMutation.mutate()}
-                  className="px-5 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-emerald-600 hover:brightness-105 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-45"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>
-                    {saveMonthlyMatrixMutation.isPending
-                      ? 'กำลังบันทึก...'
-                      : dirtyMatrixDays.length > 0
-                      ? `บันทึกการแก้ไขย้อนหลัง (${dirtyMatrixDays.length} วัน)`
-                      : 'คลิกช่องวันที่เพื่อแก้ไขย้อนหลัง'}
-                  </span>
-                </button>
-              </div>
+              const toggleCellAt = (stuId: string, day: number) => {
+                if (!matrixUnlocked) return;
+                const milkSeq: MilkIntakeStatus[] = [
+                  'DRANK_FULL',
+                  'DRANK_PARTIAL',
+                  'NOT_DRANK',
+                  'ABSENT',
+                ];
+                const brushSeq: BrushingStatus[] = ['BRUSHED', 'NOT_BRUSHED', 'ABSENT'];
+                setMonthlyMatrixDraft((prev) => {
+                  const cur = prev[day] || { milk: {}, brushing: {} };
+                  if (isMilkLayer) {
+                    const curM = cur.milk[stuId];
+                    const nextM = curM
+                      ? milkSeq[(milkSeq.indexOf(curM) + 1) % milkSeq.length]
+                      : 'DRANK_FULL';
+                    return {
+                      ...prev,
+                      [day]: {
+                        milk: { ...cur.milk, [stuId]: nextM },
+                        brushing: { ...cur.brushing },
+                      },
+                    };
+                  }
+                  const curB = cur.brushing[stuId];
+                  const nextB = curB
+                    ? brushSeq[(brushSeq.indexOf(curB) + 1) % brushSeq.length]
+                    : 'BRUSHED';
+                  return {
+                    ...prev,
+                    [day]: {
+                      milk: { ...cur.milk },
+                      brushing: { ...cur.brushing, [stuId]: nextB },
+                    },
+                  };
+                });
+                setDirtyMatrixDays((prev) => (prev.includes(day) ? prev : [...prev, day]));
+              };
 
-              <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs overflow-x-auto">
-                <div className="text-[11px] text-slate-500 mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <span>
-                    คลิกที่ช่องวันที่ (จันทร์–ศุกร์) เพื่อเปลี่ยนสถานะย้อนหลังได้ทุกวันในเดือน{' '}
-                    <b>{formatThaiMonthKey(monthKey)}</b> · คลิกเลขหัวคอลัมน์วันที่เพื่อติ๊กทั้งห้องครบในวันนั้น
-                  </span>
-                  <span className="font-bold text-indigo-700">
-                    บันทึกแล้ว {milkMonthlyQuery.data?.savedDaysCount ?? 0} วันในเดือนนี้
-                  </span>
-                </div>
-                <table className="w-full min-w-[1100px] border-collapse text-[11px]">
-                  <thead>
-                    <tr className="bg-slate-100 dark:bg-slate-800">
-                      <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1 w-8 text-center">
-                        ที่
-                      </th>
-                      <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-2 min-w-[165px] text-left">
-                        ชื่อ - สกุลนักเรียน
-                      </th>
-                      {(milkMonthlyQuery.data?.calendarDays || []).map((cd) => (
-                        <th
-                          key={cd.day}
+              const focusHealthCell = (rIdx: number, cIdx: number) => {
+                if (!matrixTableRef.current) return;
+                const totalR = milkMonthlyQuery.data?.rows.length || 0;
+                const totalC = weekdayDays.length;
+                if (!totalR || !totalC) return;
+                let r = rIdx;
+                let c = cIdx;
+                if (c >= totalC) {
+                  c = 0;
+                  r = (r + 1) % totalR;
+                } else if (c < 0) {
+                  c = totalC - 1;
+                  r = (r - 1 + totalR) % totalR;
+                }
+                if (r >= totalR) r = 0;
+                if (r < 0) r = totalR - 1;
+                const el = matrixTableRef.current.querySelector<HTMLButtonElement>(
+                  `button[data-hl-row="${r}"][data-hl-col="${c}"]`
+                );
+                el?.focus();
+              };
+
+              return (
+                <div className="space-y-3">
+                  {/* Top Activity Switcher & Savings-Style Monthly Controls */}
+                  <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {/* Separate Milk vs Brushing Monthly Book Switcher */}
+                        <div className="inline-flex rounded-full bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700">
+                          <button
+                            type="button"
+                            data-testid="health-matrix-tab-milk"
+                            onClick={() => setMatrixLayer('milk')}
+                            className={`px-3.5 py-1.5 rounded-full font-black cursor-pointer transition ${
+                              isMilkLayer
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            🥛 บันทึกการดื่มนม (รายเดือน)
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="health-matrix-tab-brushing"
+                            onClick={() => setMatrixLayer('brushing')}
+                            className={`px-3.5 py-1.5 rounded-full font-black cursor-pointer transition ${
+                              !isMilkLayer
+                                ? 'bg-sky-600 text-white shadow-xs'
+                                : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            🪥 บันทึกการแปรงฟัน (รายเดือน)
+                          </button>
+                        </div>
+
+                        <ThaiMonthYearPicker
+                          monthKey={monthKey}
+                          onChange={setMonthKey}
+                          label="ประจำเดือน:"
+                        />
+
+                        <select
+                          value={selectedClassKey}
+                          onChange={(e) => setSelectedClassKey(e.target.value)}
+                          className="rounded-xl border-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-slate-950 px-3 py-1.5 font-black text-indigo-800 dark:text-indigo-200"
+                        >
+                          {availableClasses.map((c) => (
+                            <option
+                              key={`${c.grade_level}__${c.room_number}`}
+                              value={`${c.grade_level}__${c.room_number}`}
+                            >
+                              ชั้น {formatGrade(c.grade_level, c.room_number)} ({c.student_count} คน)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Separate A4 Book Studio Launchers */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          data-testid="open-health-book-studio-btn"
                           onClick={() => {
-                            if (cd.isWeekend || !milkMonthlyQuery.data) return;
-                            setMonthlyMatrixDraft((prev) => {
-                              const cur = prev[cd.day] || { milk: {}, brushing: {} };
-                              const nextM = { ...cur.milk };
-                              const nextB = { ...cur.brushing };
-                              for (const r of milkMonthlyQuery.data!.rows) {
-                                if (matrixLayer === 'milk') nextM[r.student_id] = 'DRANK_FULL';
-                                else nextB[r.student_id] = 'BRUSHED';
-                              }
-                              return { ...prev, [cd.day]: { milk: nextM, brushing: nextB } };
-                            });
-                            setDirtyMatrixDays((prev) =>
-                              prev.includes(cd.day) ? prev : [...prev, cd.day]
-                            );
+                            setBookStudioActivity(matrixLayer);
+                            setBookStudioMode('full_bound_book');
+                            setBookStudioOpen(true);
                           }}
-                          title={cd.isWeekend ? 'เสาร์-อาทิตย์' : `คลิกเพื่อเติมทั้งห้องครบวันที่ ${cd.day}`}
-                          className={`border border-slate-300 dark:border-slate-700 py-1 text-center w-8 ${
-                            cd.isWeekend
-                              ? 'bg-slate-200 dark:bg-slate-700 text-slate-400'
-                              : 'cursor-pointer hover:bg-indigo-100 text-indigo-900 dark:text-indigo-200'
+                          className={`px-4 py-2 rounded-full text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer ${
+                            isMilkLayer
+                              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105'
+                              : 'bg-gradient-to-r from-sky-600 to-indigo-600 hover:brightness-105'
                           }`}
                         >
-                          {cd.day}
-                        </th>
-                      ))}
-                      <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1.5 text-center w-16 bg-emerald-50 dark:bg-emerald-950/40">
-                        รวมครบ
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(milkMonthlyQuery.data?.rows || []).map((stu) => {
-                      const daysList = milkMonthlyQuery.data?.calendarDays || [];
-                      let doneCnt = 0;
-                      for (const cd of daysList) {
-                        const dObj = monthlyMatrixDraft[cd.day];
-                        if (matrixLayer === 'milk' && dObj?.milk[stu.student_id] === 'DRANK_FULL')
-                          doneCnt += 1;
-                        if (matrixLayer === 'brushing' && dObj?.brushing[stu.student_id] === 'BRUSHED')
-                          doneCnt += 1;
-                      }
-                      return (
-                        <tr key={stu.student_id} className="hover:bg-teal-50/30 dark:hover:bg-slate-800/40">
-                          <td className="border border-slate-200 dark:border-slate-800 text-center font-bold">
-                            {stu.student_number}
-                          </td>
-                          <td className="border border-slate-200 dark:border-slate-800 px-2 py-1 font-bold whitespace-nowrap">
-                            {stu.full_name}
-                          </td>
-                          {daysList.map((cd) => {
-                            if (cd.isWeekend) {
-                              return (
-                                <td
-                                  key={cd.day}
-                                  className="border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70"
-                                />
-                              );
-                            }
-                            const dObj = monthlyMatrixDraft[cd.day];
-                            const mVal = dObj?.milk[stu.student_id];
-                            const bVal = dObj?.brushing[stu.student_id];
-                            const badge =
-                              matrixLayer === 'milk'
-                                ? mVal
-                                  ? MILK_CELL_SHORT[mVal]
-                                  : null
-                                : bVal
-                                ? { sym: BRUSHING_STATUS_META[bVal].short, cls: BRUSHING_STATUS_META[bVal].idleCls }
-                                : null;
-                            return (
-                              <td
-                                key={cd.day}
-                                onClick={() => {
-                                  const milkSeq: MilkIntakeStatus[] = [
-                                    'DRANK_FULL',
-                                    'DRANK_PARTIAL',
-                                    'NOT_DRANK',
-                                    'ABSENT',
-                                  ];
-                                  const brushSeq: BrushingStatus[] = [
-                                    'BRUSHED',
-                                    'NOT_BRUSHED',
-                                    'ABSENT',
-                                  ];
-                                  setMonthlyMatrixDraft((prev) => {
-                                    const cur = prev[cd.day] || { milk: {}, brushing: {} };
-                                    if (matrixLayer === 'milk') {
-                                      const curM = cur.milk[stu.student_id];
-                                      const nextM = curM
-                                        ? milkSeq[(milkSeq.indexOf(curM) + 1) % milkSeq.length]
-                                        : 'DRANK_FULL';
-                                      return {
-                                        ...prev,
-                                        [cd.day]: {
-                                          milk: { ...cur.milk, [stu.student_id]: nextM },
-                                          brushing: {
-                                            ...cur.brushing,
-                                            [stu.student_id]:
-                                              nextM === 'ABSENT'
-                                                ? 'ABSENT'
-                                                : cur.brushing[stu.student_id] || 'BRUSHED',
-                                          },
-                                        },
-                                      };
-                                    }
-                                    const curB = cur.brushing[stu.student_id];
-                                    const nextB = curB
-                                      ? brushSeq[(brushSeq.indexOf(curB) + 1) % brushSeq.length]
-                                      : 'BRUSHED';
-                                    return {
-                                      ...prev,
-                                      [cd.day]: {
-                                        milk: {
-                                          ...cur.milk,
-                                          [stu.student_id]:
-                                            cur.milk[stu.student_id] ||
-                                            (nextB === 'ABSENT' ? 'ABSENT' : 'DRANK_FULL'),
-                                        },
-                                        brushing: { ...cur.brushing, [stu.student_id]: nextB },
-                                      },
-                                    };
-                                  });
-                                  setDirtyMatrixDays((prev) =>
-                                    prev.includes(cd.day) ? prev : [...prev, cd.day]
-                                  );
-                                }}
-                                className={`border border-slate-200 dark:border-slate-800 text-center font-black cursor-pointer hover:brightness-95 ${
-                                  badge ? badge.cls : 'text-slate-300'
-                                }`}
-                              >
-                                {badge ? badge.sym : '·'}
-                              </td>
-                            );
-                          })}
-                          <td className="border border-slate-200 dark:border-slate-800 text-center font-black text-emerald-700 bg-emerald-50/50">
-                            {doneCnt}
-                          </td>
+                          <BookOpen className="w-4 h-4" />
+                          <span>
+                            ออกรูปเล่ม{isMilkLayer ? 'การดื่มนม' : 'การแปรงฟัน'} (A4 + เกณฑ์สุขภาพ)
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 100% Full-Month Action + Save + Monthly Confirmation Bar (Matching Savings UX!) */}
+                    <div
+                      className={`rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2.5 ${
+                        activeConfirmation && !matrixUnlocked
+                          ? 'border-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30'
+                          : isMilkLayer
+                          ? 'border-teal-200 bg-teal-50/50 dark:bg-slate-950/60'
+                          : 'border-sky-200 bg-sky-50/50 dark:bg-slate-950/60'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* ONE-CLICK 100% FULL MONTH BUTTON */}
+                        <button
+                          type="button"
+                          data-testid="mark-100-percent-month-btn"
+                          disabled={mark100PercentMutation.isPending || !matrixUnlocked}
+                          onClick={() => mark100PercentMutation.mutate(matrixLayer)}
+                          className={`px-4 py-2 rounded-full font-black text-white inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-45 transition ${
+                            isMilkLayer
+                              ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-green-600 hover:brightness-105'
+                              : 'bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:brightness-105'
+                          }`}
+                        >
+                          <Award className="w-4 h-4 text-amber-200" />
+                          <span>
+                            {mark100PercentMutation.isPending
+                              ? 'กำลังบันทึก 100% ทั้งเดือน...'
+                              : isMilkLayer
+                              ? '✓ ดื่มนมครบทุกคน 100% ทั้งเดือน'
+                              : '✓ แปรงฟันครบทุกคน 100% ทั้งเดือน'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={
+                            saveMonthlyMatrixMutation.isPending ||
+                            dirtyMatrixDays.length === 0 ||
+                            !matrixUnlocked
+                          }
+                          onClick={() => saveMonthlyMatrixMutation.mutate()}
+                          className="px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-45"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>
+                            {saveMonthlyMatrixMutation.isPending
+                              ? 'กำลังบันทึก...'
+                              : dirtyMatrixDays.length > 0
+                              ? `บันทึกที่แก้ไข (${dirtyMatrixDays.length} วัน)`
+                              : 'บันทึกตารางรายเดือน'}
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {activeConfirmation && !matrixUnlocked ? (
+                          <>
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-black">
+                              <Lock className="w-3 h-3" />
+                              ยืนยันประจำเดือนแล้ว ({activeConfirmation.compliance_pct}% · โดย{' '}
+                              {activeConfirmation.confirmed_by})
+                            </span>
+                            <button
+                              type="button"
+                              disabled={confirmMonthMutation.isPending}
+                              onClick={() =>
+                                confirmMonthMutation.mutate({ activity: matrixLayer, unlock: true })
+                              }
+                              className="px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1 cursor-pointer shadow-xs"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" /> แก้ไขข้อมูลเดือนนี้
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={confirmMonthMutation.isPending}
+                            onClick={async () => {
+                              if (dirtyMatrixDays.length > 0) {
+                                await saveMonthlyMatrixMutation.mutateAsync();
+                              }
+                              confirmMonthMutation.mutate({ activity: matrixLayer, unlock: false });
+                            }}
+                            className="px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>
+                              ยืนยันผล{isMilkLayer ? 'การดื่มนม' : 'การแปรงฟัน'}ประจำเดือนนี้
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Savings-Style Spreadsheet Monthly Matrix (Tab / Enter / Space keyboard navigable!) */}
+                  <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs overflow-x-auto">
+                    <div className="text-[11px] text-slate-500 mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        รูปแบบตารางรายเดือนมาตรฐานเดียวกับสมุดออมเงิน · ใช้ปุ่ม <b>Tab / Enter / Space</b> หรือคลิกช่องเพื่อสลับสถานะ · คลิกเลขวันที่ด้านบนเพื่อติ๊กทั้งห้องครบ 100% ในวันนั้น
+                      </span>
+                      <span className="font-black text-indigo-700 dark:text-indigo-300">
+                        บันทึกแล้ว {milkMonthlyQuery.data?.savedDaysCount ?? 0} วัน · เฉลี่ย{' '}
+                        {isMilkLayer
+                          ? milkMonthlyQuery.data?.milkCompliancePct ?? 0
+                          : milkMonthlyQuery.data?.brushingCompliancePct ?? 0}
+                        %
+                      </span>
+                    </div>
+
+                    <table
+                      ref={matrixTableRef}
+                      className="w-full min-w-[1040px] border-collapse text-[11px]"
+                    >
+                      <thead>
+                        <tr className="bg-slate-100 dark:bg-slate-800">
+                          <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1 w-9 text-center">
+                            ที่
+                          </th>
+                          <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-2 min-w-[175px] text-left">
+                            ชื่อ - สกุลนักเรียน
+                          </th>
+                          {weekdayDays.map((cd) => (
+                            <th
+                              key={cd.day}
+                              onClick={() => {
+                                if (!matrixUnlocked || !milkMonthlyQuery.data) return;
+                                setMonthlyMatrixDraft((prev) => {
+                                  const cur = prev[cd.day] || { milk: {}, brushing: {} };
+                                  const nextM = { ...cur.milk };
+                                  const nextB = { ...cur.brushing };
+                                  for (const r of milkMonthlyQuery.data!.rows) {
+                                    if (isMilkLayer) nextM[r.student_id] = 'DRANK_FULL';
+                                    else nextB[r.student_id] = 'BRUSHED';
+                                  }
+                                  return { ...prev, [cd.day]: { milk: nextM, brushing: nextB } };
+                                });
+                                setDirtyMatrixDays((prev) =>
+                                  prev.includes(cd.day) ? prev : [...prev, cd.day]
+                                );
+                              }}
+                              title={`คลิกเพื่อเติมทั้งห้องครบ 100% วันที่ ${cd.day}`}
+                              className="border border-slate-300 dark:border-slate-700 py-1.5 text-center w-9 cursor-pointer hover:bg-emerald-100 text-indigo-900 dark:text-indigo-200 font-black"
+                            >
+                              {cd.day}
+                            </th>
+                          ))}
+                          <th className="border border-slate-300 dark:border-slate-700 py-1.5 px-1.5 text-center w-24 bg-emerald-50 dark:bg-emerald-950/40">
+                            รวม / ร้อยละ
+                          </th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                      </thead>
+                      <tbody>
+                        {(milkMonthlyQuery.data?.rows || []).map((stu, rIdx) => {
+                          let doneCnt = 0;
+                          let recCnt = 0;
+                          for (const cd of weekdayDays) {
+                            const dObj = monthlyMatrixDraft[cd.day];
+                            if (isMilkLayer) {
+                              const v = dObj?.milk[stu.student_id];
+                              if (v && v !== 'ABSENT') {
+                                recCnt += 1;
+                                if (v === 'DRANK_FULL') doneCnt += 1;
+                              }
+                            } else {
+                              const v = dObj?.brushing[stu.student_id];
+                              if (v && v !== 'ABSENT') {
+                                recCnt += 1;
+                                if (v === 'BRUSHED') doneCnt += 1;
+                              }
+                            }
+                          }
+                          const stuPct = recCnt > 0 ? Math.round((doneCnt / recCnt) * 100) : 0;
+                          return (
+                            <tr
+                              key={stu.student_id}
+                              className="hover:bg-teal-50/30 dark:hover:bg-slate-800/40"
+                            >
+                              <td className="border border-slate-200 dark:border-slate-800 text-center font-bold">
+                                {stu.student_number}
+                              </td>
+                              <td className="border border-slate-200 dark:border-slate-800 px-2 py-1 font-bold whitespace-nowrap">
+                                {stu.full_name}
+                              </td>
+                              {weekdayDays.map((cd, cIdx) => {
+                                const dObj = monthlyMatrixDraft[cd.day];
+                                const mVal = dObj?.milk[stu.student_id];
+                                const bVal = dObj?.brushing[stu.student_id];
+                                const badge = isMilkLayer
+                                  ? mVal
+                                    ? MILK_CELL_SHORT[mVal]
+                                    : null
+                                  : bVal
+                                  ? {
+                                      sym: bVal === 'BRUSHED' ? '✓' : BRUSHING_STATUS_META[bVal].short,
+                                      cls: BRUSHING_STATUS_META[bVal].idleCls,
+                                    }
+                                  : null;
+                                return (
+                                  <td
+                                    key={cd.day}
+                                    className="border border-slate-200 dark:border-slate-800 p-0 text-center"
+                                  >
+                                    <button
+                                      type="button"
+                                      data-hl-row={rIdx}
+                                      data-hl-col={cIdx}
+                                      disabled={!matrixUnlocked}
+                                      onClick={() => toggleCellAt(stu.student_id, cd.day)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Tab') {
+                                          e.preventDefault();
+                                          focusHealthCell(rIdx, e.shiftKey ? cIdx - 1 : cIdx + 1);
+                                        } else if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          focusHealthCell(rIdx + 1, cIdx);
+                                        } else if (e.key === 'ArrowRight') {
+                                          e.preventDefault();
+                                          focusHealthCell(rIdx, cIdx + 1);
+                                        } else if (e.key === 'ArrowLeft') {
+                                          e.preventDefault();
+                                          focusHealthCell(rIdx, cIdx - 1);
+                                        } else if (e.key === 'ArrowDown') {
+                                          e.preventDefault();
+                                          focusHealthCell(rIdx + 1, cIdx);
+                                        } else if (e.key === 'ArrowUp') {
+                                          e.preventDefault();
+                                          focusHealthCell(rIdx - 1, cIdx);
+                                        } else if (e.key === ' ') {
+                                          e.preventDefault();
+                                          toggleCellAt(stu.student_id, cd.day);
+                                        }
+                                      }}
+                                      className={`w-full h-8 font-black text-xs transition focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                                        matrixUnlocked ? 'cursor-pointer hover:brightness-95' : 'cursor-not-allowed opacity-80'
+                                      } ${badge ? badge.cls : 'text-slate-300 bg-transparent'}`}
+                                    >
+                                      {badge ? badge.sym : '·'}
+                                    </button>
+                                  </td>
+                                );
+                              })}
+                              <td className="border border-slate-200 dark:border-slate-800 text-center font-black text-emerald-700 bg-emerald-50/50 dark:bg-emerald-950/30 whitespace-nowrap px-1">
+                                {doneCnt}/{recCnt} ({stuPct}%)
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()
           )}
         </div>
       )}
@@ -1725,6 +2024,24 @@ export const ClassroomHealthMilkPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <HealthActivityBookStudioModal
+        open={bookStudioOpen}
+        onClose={() => setBookStudioOpen(false)}
+        initialActivity={bookStudioActivity}
+        initialMode={bookStudioMode}
+        monthKey={monthKey}
+        gradeLevel={gradeLevel}
+        roomNumber={roomNumber}
+        schoolName={milkMonthlyQuery.data?.schoolName || 'โรงเรียนบ้านหาดเค็ด'}
+        affiliation={
+          milkMonthlyQuery.data?.affiliation || 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1'
+        }
+        directorName={milkMonthlyQuery.data?.directorName || ''}
+        teacherName={user?.fullName || ''}
+        homeroomTeachers={milkMonthlyQuery.data?.homeroomTeachers || []}
+        onToast={showToast}
+      />
 
       <HealthMilkInfographicModal
         open={infographicOpen}

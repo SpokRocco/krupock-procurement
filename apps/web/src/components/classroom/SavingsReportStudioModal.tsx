@@ -29,6 +29,12 @@ import {
   type SavingsCalendarDayDto,
 } from './SavingsMonthlyA4Modal';
 import { SavingsQrShareModal } from './SavingsSpiderAndArchivePanel';
+import {
+  loadSavedReportTemplateConfig,
+  ReportTemplateSettingsPanel,
+  resolveEffectiveReportDateThai,
+  type ReportTemplateConfig,
+} from '../common/ReportTemplateSettingsPanel';
 
 export type StudioTemplateKind =
   | 'hadket_book'
@@ -166,6 +172,33 @@ export const SavingsReportStudioModal: React.FC<{
     advisorNote: '',
   });
 
+  // Universal Pre-Print Report Template Config (Homeroom Teacher, Director, Calendar Date, Cover/Header/Footer)
+  const [tpl, setTpl] = useState<ReportTemplateConfig>(() =>
+    loadSavedReportTemplateConfig('savings_book', {
+      schoolName,
+      affiliation,
+      teacherName:
+        homeroomTeachers?.find((t) => t.fullName.trim())?.fullName || teacherName || '',
+      teacherPosition: 'ครูประจำชั้น',
+      directorName: directorName || '',
+      directorPosition: 'ผู้อำนวยการสถานศึกษา',
+      coverTitle: 'สมุดบันทึกการออมทรัพย์นักเรียน',
+      coverSubtitle: 'โครงการธนาคารโรงเรียน · เสริมสร้างวินัยทางการเงิน',
+      showDirectorSign: true,
+      showReportDate: true,
+    })
+  );
+
+  // Keep cover title/subtitle synchronized with template settings
+  const handleTplChange = (next: ReportTemplateConfig) => {
+    setTpl(next);
+    setCover((prev) => ({
+      ...prev,
+      titleTh: next.coverTitle.trim() || prev.titleTh,
+      subtitleTh: next.coverSubtitle.trim() || prev.subtitleTh,
+    }));
+  };
+
   // Saved archive + QR Share state
   const [savedShare, setSavedShare] = useState<{
     share_token: string;
@@ -296,15 +329,43 @@ export const SavingsReportStudioModal: React.FC<{
 
   const previewHtml = useMemo(() => {
     const repCode = savedShare?.report_code || 'หค.ออม/2569';
+    const effDate = resolveEffectiveReportDateThai(tpl);
+    const effSchool = tpl.schoolName.trim() || schoolName;
+    const effAffil = tpl.affiliation.trim() || affiliation;
+    const effTeacher = tpl.teacherName.trim() || teacherName;
+    const effDirector = tpl.directorName.trim() || directorName || '';
+    const effectiveHomerooms = tpl.teacherName.trim()
+      ? [
+          {
+            id: 'tpl-teacher',
+            fullName: tpl.teacherName.trim(),
+            position: tpl.teacherPosition.trim() || 'ครูประจำชั้น',
+            isPrimary: true,
+          },
+        ]
+      : bookQuery.data?.homeroomTeachers || homeroomTeachers || [];
+    const effCover: BookCoverOptions = {
+      ...cover,
+      titleTh: tpl.coverTitle.trim() || cover.titleTh,
+      subtitleTh: tpl.coverSubtitle.trim() || cover.subtitleTh,
+    };
+
     if (template === 'full_bound_book') {
       const b = bookQuery.data;
       return buildSavingsFullBoundBookA4Html({
-        schoolName,
-        affiliation,
+        schoolName: effSchool,
+        affiliation: effAffil,
         gradeLabel: gradeDisp,
         termRangeLabel,
-        cover,
-        homeroomTeachers: b?.homeroomTeachers || homeroomTeachers || [],
+        cover: effCover,
+        homeroomTeachers: effectiveHomerooms,
+        directorName: effDirector,
+        directorPosition: tpl.directorPosition,
+        showDirectorSign: tpl.showDirectorSign,
+        reportDateThai: effDate,
+        showReportDate: tpl.showReportDate,
+        customHeaderText: tpl.headerText,
+        customFooterText: tpl.footerText,
         months:
           b?.months || [
             {
@@ -328,12 +389,12 @@ export const SavingsReportStudioModal: React.FC<{
     }
     if (template === 'comparison_a4_l') {
       return buildSavingsComparisonOverviewA4LandscapeHtml({
-        schoolName,
-        affiliation,
-        termRangeLabel: formatThaiMonthKey(monthKey),
+        schoolName: effSchool,
+        affiliation: effAffil,
+        termRangeLabel: `${formatThaiMonthKey(monthKey)}${tpl.showReportDate ? ` · วันที่ ${effDate}` : ''}`,
         reportCode: repCode,
-        officerName: teacherName,
-        directorName,
+        officerName: effTeacher,
+        directorName: effDirector,
         summary: {
           studentCount: ds?.summary.studentCount ?? rows.length,
           activeSaversCount: ds?.summary.activeSaversCount ?? 0,
@@ -359,12 +420,12 @@ export const SavingsReportStudioModal: React.FC<{
     }
     if (template === 'infographic_a4_p') {
       return buildSavingsPortraitInfographicA4Html({
-        schoolName,
-        affiliation,
+        schoolName: effSchool,
+        affiliation: effAffil,
         scopeTitle: ds?.scopeTitle || 'ภาพรวมทั้งโรงเรียน',
-        termRangeLabel: formatThaiMonthKey(monthKey),
+        termRangeLabel: `${formatThaiMonthKey(monthKey)}${tpl.showReportDate ? ` · วันที่ ${effDate}` : ''}`,
         reportCode: repCode,
-        officerName: teacherName,
+        officerName: effTeacher,
         summary: {
           studentCount: ds?.summary.studentCount ?? rows.length,
           activeSaversCount: ds?.summary.activeSaversCount ?? 0,
@@ -389,10 +450,10 @@ export const SavingsReportStudioModal: React.FC<{
         monthKey,
         gradeLevel,
         roomNumber,
-        teacherName,
-        schoolName,
-        affiliation,
-        directorName,
+        teacherName: effTeacher,
+        schoolName: effSchool,
+        affiliation: effAffil,
+        directorName: effDirector,
         calendarDays,
         rows,
         dailyTotals,
@@ -406,9 +467,16 @@ export const SavingsReportStudioModal: React.FC<{
       monthKey,
       gradeLevel,
       roomNumber,
-      homeroomTeachers,
-      schoolName,
-      affiliation,
+      homeroomTeachers: effectiveHomerooms,
+      schoolName: effSchool,
+      affiliation: effAffil,
+      directorName: effDirector,
+      directorPosition: tpl.directorPosition,
+      showDirectorSign: tpl.showDirectorSign,
+      reportDateThai: effDate,
+      showReportDate: tpl.showReportDate,
+      customHeaderText: tpl.headerText,
+      customFooterText: tpl.footerText,
       rows,
       forWord: false,
     });
@@ -418,6 +486,7 @@ export const SavingsReportStudioModal: React.FC<{
     bookQuery.data,
     ds,
     cover,
+    tpl,
     termRangeLabel,
     monthKey,
     gradeLevel,
@@ -573,6 +642,22 @@ export const SavingsReportStudioModal: React.FC<{
             </button>
           ))}
         </div>
+
+        {/* Universal Pre-Print Report Template Settings Panel (Teacher, Director, Thai Calendar Date, Cover/Header/Footer) */}
+        <ReportTemplateSettingsPanel
+          value={tpl}
+          onChange={handleTplChange}
+          storageKey="savings_book"
+          teacherSuggestions={Array.from(
+            new Set(
+              [...(homeroomTeachers || []).map((t) => t.fullName), teacherName]
+                .map((x) => (x || '').trim())
+                .filter(Boolean)
+            )
+          )}
+          showCoverFields={true}
+          onSavedToast={onToast}
+        />
 
         {/* Cover & Term-Range Designer Strip (shown when template === 'full_bound_book') */}
         {template === 'full_bound_book' && (

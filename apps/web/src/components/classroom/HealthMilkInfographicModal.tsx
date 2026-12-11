@@ -3,6 +3,12 @@ import { FileDown, FileText, Loader2, Printer, X } from 'lucide-react';
 import { generateA4PdfFromIframe, OFFICIAL_TH_SARABUN_FONT_CSS, triggerBlobDownload } from '../../lib/pdfGenerator';
 import { downloadGenuineDocxFromHtml } from '../../lib/apiClient';
 import { formatThaiMonthKey } from './HomeroomSetupBar';
+import {
+  loadSavedReportTemplateConfig,
+  ReportTemplateSettingsPanel,
+  resolveEffectiveReportDateThai,
+  type ReportTemplateConfig,
+} from '../common/ReportTemplateSettingsPanel';
 
 export interface HealthInfographicData {
   scopeTitle: string;
@@ -108,10 +114,31 @@ function buildHealthInfographicA4Html(params: {
   schoolName: string;
   affiliation: string;
   teacherName: string;
+  teacherPosition?: string;
   directorName?: string;
+  directorPosition?: string;
+  reportDateThai?: string;
+  showReportDate?: boolean;
+  showDirectorSign?: boolean;
+  customHeaderText?: string;
+  customFooterText?: string;
   forWord?: boolean;
 }): string {
-  const { data, schoolName, affiliation, teacherName, directorName, forWord = false } = params;
+  const {
+    data,
+    schoolName,
+    affiliation,
+    teacherName,
+    teacherPosition = 'ผู้รายงาน / ครูประจำชั้น',
+    directorName,
+    directorPosition = 'ผู้อำนวยการสถานศึกษา',
+    reportDateThai = '',
+    showReportDate = true,
+    showDirectorSign = true,
+    customHeaderText = '',
+    customFooterText = '',
+    forWord = false,
+  } = params;
   const thaiMonth = formatThaiMonthKey(data.monthKey);
   const wordNs = forWord
     ? 'xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"'
@@ -251,10 +278,10 @@ function buildHealthInfographicA4Html(params: {
     <div>
       <div class="banner">
         <div>
-          <div class="b-title">รายงานอินโฟกราฟิกสุขภาวะนักเรียน &amp; การดื่มนมโรงเรียน (เกณฑ์กรมอนามัย สธ.)</div>
+          <div class="b-title">${esc(customHeaderText.trim() || 'รายงานอินโฟกราฟิกสุขภาวะนักเรียน & การดื่มนมโรงเรียน (เกณฑ์กรมอนามัย สธ.)')}</div>
           <div class="b-sub">${esc(schoolName)} · ${esc(affiliation)} · ขอบเขต: ${esc(data.scopeTitle)}</div>
         </div>
-        <div class="b-badge">ประจำเดือน ${esc(thaiMonth)}</div>
+        <div class="b-badge">ประจำเดือน ${esc(thaiMonth)}${showReportDate && reportDateThai ? `<div style="font-size:11pt;font-weight:600;">วันที่ ${esc(reportDateThai)}</div>` : ''}</div>
       </div>
 
       <div class="kpi-grid">
@@ -306,13 +333,23 @@ function buildHealthInfographicA4Html(params: {
       </div>
     </div>
 
-    <table class="sig-table">
-      <tr>
-        <td>ลงชื่อ ...........................................<br/>(${esc(teacherName)})<br/>ผู้รายงาน / ครูประจำชั้น</td>
-        <td>ลงชื่อ ...........................................<br/>(...........................................)<br/>หัวหน้างานอนามัยและโภชนาการโรงเรียน</td>
-        <td>ลงชื่อ ...........................................<br/>${directorLine}<br/>ผู้อำนวยการ${esc(schoolName)}</td>
-      </tr>
-    </table>
+    <div>
+      <table class="sig-table">
+        <tr>
+          <td>ลงชื่อ ...........................................<br/>(${esc(teacherName)})<br/>${esc(teacherPosition)}${showReportDate && reportDateThai ? `<br/><span style="font-size:11.5pt;color:#475569;">วันที่ ${esc(reportDateThai)}</span>` : ''}</td>
+          <td>ลงชื่อ ...........................................<br/>(...........................................)<br/>หัวหน้างานอนามัยและโภชนาการโรงเรียน</td>
+          ${showDirectorSign ? `<td>ลงชื่อ ...........................................<br/>${directorLine}<br/>${esc(directorPosition)}</td>` : ''}
+        </tr>
+      </table>
+      ${
+        customFooterText.trim() || (showReportDate && reportDateThai)
+          ? `<div style="display:flex;justify-content:space-between;font-size:10.5pt;color:#64748b;border-top:0.5pt solid #cbd5e1;padding-top:2pt;margin-top:3pt;">
+              <span>${esc(customFooterText.trim() || `${schoolName} · งานอนามัยและโภชนาการโรงเรียน`)}</span>
+              <span>${showReportDate && reportDateThai ? `วันที่ออกรายงาน: ${esc(reportDateThai)}` : ''}</span>
+            </div>`
+          : ''
+      }
+    </div>
   </div>
 </body>
 </html>`;
@@ -330,18 +367,39 @@ export const HealthMilkInfographicModal: React.FC<HealthMilkInfographicModalProp
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [tpl, setTpl] = useState<ReportTemplateConfig>(() =>
+    loadSavedReportTemplateConfig('health_infographic', {
+      schoolName,
+      affiliation,
+      teacherName,
+      teacherPosition: 'ผู้รายงาน / ครูประจำชั้น',
+      directorName: directorName || '',
+      directorPosition: `ผู้อำนวยการ${schoolName}`,
+      showDirectorSign: true,
+      showReportDate: true,
+    })
+  );
+
+  const effDate = resolveEffectiveReportDateThai(tpl);
 
   const previewHtml = useMemo(() => {
     if (!data) return '';
     return buildHealthInfographicA4Html({
       data,
-      schoolName,
-      affiliation,
-      teacherName,
-      directorName,
+      schoolName: tpl.schoolName.trim() || schoolName,
+      affiliation: tpl.affiliation.trim() || affiliation,
+      teacherName: tpl.teacherName.trim() || teacherName,
+      teacherPosition: tpl.teacherPosition.trim() || 'ผู้รายงาน / ครูประจำชั้น',
+      directorName: tpl.directorName.trim() || directorName,
+      directorPosition: tpl.directorPosition.trim() || `ผู้อำนวยการ${tpl.schoolName || schoolName}`,
+      reportDateThai: effDate,
+      showReportDate: tpl.showReportDate,
+      showDirectorSign: tpl.showDirectorSign,
+      customHeaderText: tpl.headerText,
+      customFooterText: tpl.footerText,
       forWord: false,
     });
-  }, [data, schoolName, affiliation, teacherName, directorName]);
+  }, [data, tpl, effDate, schoolName, affiliation, teacherName, directorName]);
 
   if (!open || !data) return null;
 
@@ -364,10 +422,17 @@ export const HealthMilkInfographicModal: React.FC<HealthMilkInfographicModalProp
   const handleDownloadWord = async () => {
     const html = buildHealthInfographicA4Html({
       data,
-      schoolName,
-      affiliation,
-      teacherName,
-      directorName,
+      schoolName: tpl.schoolName.trim() || schoolName,
+      affiliation: tpl.affiliation.trim() || affiliation,
+      teacherName: tpl.teacherName.trim() || teacherName,
+      teacherPosition: tpl.teacherPosition.trim() || 'ผู้รายงาน / ครูประจำชั้น',
+      directorName: tpl.directorName.trim() || directorName,
+      directorPosition: tpl.directorPosition.trim() || `ผู้อำนวยการ${tpl.schoolName || schoolName}`,
+      reportDateThai: effDate,
+      showReportDate: tpl.showReportDate,
+      showDirectorSign: tpl.showDirectorSign,
+      customHeaderText: tpl.headerText,
+      customFooterText: tpl.footerText,
       forWord: true,
     });
     try {
@@ -429,6 +494,15 @@ export const HealthMilkInfographicModal: React.FC<HealthMilkInfographicModalProp
             </button>
           </div>
         </div>
+
+        <ReportTemplateSettingsPanel
+          value={tpl}
+          onChange={setTpl}
+          storageKey="health_infographic"
+          teacherSuggestions={teacherName ? [teacherName] : []}
+          showCoverFields={false}
+          onSavedToast={onToast}
+        />
 
         <div className="flex-1 bg-slate-200/80 dark:bg-slate-950 p-3 overflow-hidden">
           <iframe

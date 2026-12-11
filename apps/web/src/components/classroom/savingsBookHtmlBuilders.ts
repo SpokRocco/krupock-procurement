@@ -93,6 +93,13 @@ export function buildSavingsFullBoundBookA4Html(params: {
   termRangeLabel: string;
   cover: BookCoverOptions;
   homeroomTeachers: Array<{ fullName: string; position: string }>;
+  directorName?: string;
+  directorPosition?: string;
+  showDirectorSign?: boolean;
+  reportDateThai?: string;
+  showReportDate?: boolean;
+  customHeaderText?: string;
+  customFooterText?: string;
   months: BookMonthSliceDto[];
   studentCount: number;
   participationPct: number;
@@ -108,6 +115,13 @@ export function buildSavingsFullBoundBookA4Html(params: {
     termRangeLabel,
     cover,
     homeroomTeachers,
+    directorName = '',
+    directorPosition = 'ผู้อำนวยการสถานศึกษา',
+    showDirectorSign = true,
+    reportDateThai = '',
+    showReportDate = true,
+    customHeaderText = '',
+    customFooterText = '',
     months,
     studentCount,
     participationPct,
@@ -125,19 +139,27 @@ export function buildSavingsFullBoundBookA4Html(params: {
       .join(' · ') || '(...................................................)';
 
   const days31 = Array.from({ length: 31 }, (_, i) => i + 1);
-  const sigBlocksHtml = (
+  const sigParts = (
     homeroomTeachers.length > 0
       ? homeroomTeachers
       : [{ fullName: '', position: 'ครูประจำชั้น' }]
-  )
-    .map(
-      (t) => `<div class="sig-box">
-        <div>ลงชื่อ......................................................</div>
-        <div>${t.fullName.trim() ? `(${esc(t.fullName.trim())})` : '(...................................................)'}</div>
-        <div>${esc(t.position || 'ครูประจำชั้น')}</div>
-      </div>`
-    )
-    .join('');
+  ).map(
+    (t) => `<div class="sig-box">
+      <div>ลงชื่อ......................................................</div>
+      <div>${t.fullName.trim() ? `(${esc(t.fullName.trim())})` : '(...................................................)'}</div>
+      <div>${esc(t.position || 'ครูประจำชั้น')}</div>
+      ${showReportDate && reportDateThai ? `<div style="font-size:12pt;color:#334155;">วันที่ ${esc(reportDateThai)}</div>` : ''}
+    </div>`
+  );
+  if (showDirectorSign) {
+    sigParts.push(`<div class="sig-box">
+      <div>ลงชื่อ......................................................</div>
+      <div>${directorName.trim() ? `(${esc(directorName.trim())})` : '(...................................................)'}</div>
+      <div>${esc(directorPosition || 'ผู้อำนวยการสถานศึกษา')}</div>
+      ${showReportDate && reportDateThai ? `<div style="font-size:12pt;color:#334155;">วันที่ ${esc(reportDateThai)}</div>` : ''}
+    </div>`);
+  }
+  const sigBlocksHtml = sigParts.join('');
 
   const monthPagesHtml = months
     .map((mo, pIdx) => {
@@ -160,7 +182,7 @@ export function buildSavingsFullBoundBookA4Html(params: {
       return `<div class="a4-page ledger-page" data-orientation="landscape">
         <div>
           <div class="lhdr">
-            <div class="lh1">แบบบันทึกการออมทรัพย์</div>
+            <div class="lh1">${esc(customHeaderText.trim() || 'แบบบันทึกการออมทรัพย์')}</div>
             <div class="lh2">${esc(schoolName)} สังกัด${esc(affiliation)}</div>
             <div class="lh3">
               <b>ปีการศึกษา</b><span class="dot">${esc(beYear)}</span>
@@ -181,7 +203,17 @@ export function buildSavingsFullBoundBookA4Html(params: {
             <tbody>${rowsHtml}</tbody>
           </table>
         </div>
-        <div class="sig-row" style="justify-content:${homeroomTeachers.length > 1 ? 'space-around' : 'flex-end'};">${sigBlocksHtml}</div>
+        <div>
+          <div class="sig-row" style="justify-content:${sigParts.length > 1 ? 'space-around' : 'flex-end'};">${sigBlocksHtml}</div>
+          ${
+            customFooterText.trim() || (showReportDate && reportDateThai)
+              ? `<div style="display:flex;justify-content:space-between;font-size:11pt;color:#64748b;border-top:0.5pt solid #cbd5e1;padding-top:2pt;margin-top:3pt;">
+                  <span>${esc(customFooterText.trim() || `${schoolName} · โครงการธนาคารโรงเรียน`)}</span>
+                  <span>${showReportDate && reportDateThai ? `วันที่ออกรายงาน: ${esc(reportDateThai)}` : ''} · แผ่นที่ ${pIdx + 1}/${months.length}</span>
+                </div>`
+              : ''
+          }
+        </div>
       </div>`;
     })
     .join('');
@@ -293,14 +325,15 @@ export function buildSavingsFullBoundBookA4Html(params: {
         <div class="cover-bottom">
           <div>
             <div><b>ครูประจำชั้น:</b> ${esc(teacherNames)}</div>
+            ${directorName.trim() ? `<div><b>${esc(directorPosition || 'ผู้อำนวยการสถานศึกษา')}:</b> ${esc(directorName.trim())}</div>` : ''}
             <div style="font-size:13pt;opacity:0.9;">
               ${esc(cover.academicYearLabel)} ${cover.advisorNote ? `· ${esc(cover.advisorNote)}` : ''}
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:10pt;">
             <div style="text-align:right;font-size:12.5pt;opacity:0.9;">
-              <div>เอกสารอิเล็กทรอนิกส์พร้อมพิมพ์</div>
-              <div>จำนวนรวม ${months.length + 1} หน้า (ปก + ${months.length} เดือน)</div>
+              ${showReportDate && reportDateThai ? `<div><b>วันที่ออกรายงาน:</b> ${esc(reportDateThai)}</div>` : ''}
+              <div>${esc(customFooterText.trim() || `เอกสารอิเล็กทรอนิกส์พร้อมพิมพ์ · รวม ${months.length + 1} หน้า`)}</div>
             </div>
             ${qrDataUrl ? `<img src="${qrDataUrl}" style="width:52pt;height:52pt;background:#fff;padding:2.5pt;border-radius:6pt;" />` : ''}
           </div>

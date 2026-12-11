@@ -84,6 +84,13 @@ export function buildHadketBookFormA4LandscapeHtml(params: {
   homeroomTeachers?: HomeroomTeacherSignDto[];
   schoolName: string;
   affiliation: string;
+  directorName?: string;
+  directorPosition?: string;
+  showDirectorSign?: boolean;
+  reportDateThai?: string;
+  showReportDate?: boolean;
+  customHeaderText?: string;
+  customFooterText?: string;
   rows: SavingsMonthlyRowDto[];
   forWord?: boolean;
 }): string {
@@ -93,6 +100,13 @@ export function buildHadketBookFormA4LandscapeHtml(params: {
     homeroomTeachers,
     schoolName,
     affiliation,
+    directorName = '',
+    directorPosition = 'ผู้อำนวยการสถานศึกษา',
+    showDirectorSign = false,
+    reportDateThai = '',
+    showReportDate = false,
+    customHeaderText = '',
+    customFooterText = '',
     rows,
     forWord = false,
   } = params;
@@ -140,19 +154,29 @@ export function buildHadketBookFormA4LandscapeHtml(params: {
       ? homeroomTeachers
       : [{ id: 'default', fullName: '', position: 'ครูประจำชั้น', isPrimary: true }];
 
-  const sigBlocksHtml = teachers
-    .map((t) => {
-      const nameParen = t.fullName.trim()
-        ? `(${esc(t.fullName.trim())})`
-        : '(...................................................)';
-      const posLabel = esc(t.position?.trim() || 'ครูประจำชั้น');
-      return `<div class="sig-box">
-        <div>ลงชื่อ......................................................</div>
-        <div class="sig-name">${nameParen}</div>
-        <div class="sig-role">${posLabel}</div>
-      </div>`;
-    })
-    .join('');
+  const sigParts = teachers.map((t) => {
+    const nameParen = t.fullName.trim()
+      ? `(${esc(t.fullName.trim())})`
+      : '(...................................................)';
+    const posLabel = esc(t.position?.trim() || 'ครูประจำชั้น');
+    return `<div class="sig-box">
+      <div>ลงชื่อ......................................................</div>
+      <div class="sig-name">${nameParen}</div>
+      <div class="sig-role">${posLabel}</div>
+      ${showReportDate && reportDateThai ? `<div style="font-size:12.5pt;color:#334155;">วันที่ ${esc(reportDateThai)}</div>` : ''}
+    </div>`;
+  });
+
+  if (showDirectorSign) {
+    sigParts.push(`<div class="sig-box">
+      <div>ลงชื่อ......................................................</div>
+      <div class="sig-name">${directorName.trim() ? `(${esc(directorName.trim())})` : '(...................................................)'}</div>
+      <div class="sig-role">${esc(directorPosition || 'ผู้อำนวยการสถานศึกษา')}</div>
+      ${showReportDate && reportDateThai ? `<div style="font-size:12.5pt;color:#334155;">วันที่ ${esc(reportDateThai)}</div>` : ''}
+    </div>`);
+  }
+
+  const sigBlocksHtml = sigParts.join('');
 
   return `<!DOCTYPE html>
 <html lang="th" ${wordNs}>
@@ -257,11 +281,11 @@ export function buildHadketBookFormA4LandscapeHtml(params: {
       white-space: nowrap;
     }
     .sig-row {
-      margin-top: 14pt;
+      margin-top: 12pt;
       display: flex;
-      justify-content: ${teachers.length === 1 ? 'flex-end' : 'space-around'};
+      justify-content: ${sigParts.length === 1 ? 'flex-end' : 'space-around'};
       gap: 24pt;
-      padding: ${teachers.length === 1 ? '0 32mm 2mm 0' : '0 10mm 2mm 10mm'};
+      padding: ${sigParts.length === 1 ? '0 32mm 2mm 0' : '0 10mm 2mm 10mm'};
     }
     .sig-box {
       text-align: center;
@@ -281,7 +305,7 @@ export function buildHadketBookFormA4LandscapeHtml(params: {
   <div class="${forWord ? 'WordSection1' : 'a4-page savings-a4-landscape'}" data-orientation="landscape">
     <div>
       <div class="hdr">
-        <div class="hdr-line1">แบบบันทึกการออมทรัพย์</div>
+        <div class="hdr-line1">${esc(customHeaderText.trim() || 'แบบบันทึกการออมทรัพย์')}</div>
         <div class="hdr-line2">${esc(schoolName)} สังกัด${esc(affiliation)}</div>
         <div class="hdr-line3">
           <b>ปีการศึกษา</b><span class="dot-val">${esc(beYear)}</span>
@@ -307,8 +331,18 @@ export function buildHadketBookFormA4LandscapeHtml(params: {
       </table>
     </div>
 
-    <div class="sig-row">
-      ${sigBlocksHtml}
+    <div>
+      <div class="sig-row">
+        ${sigBlocksHtml}
+      </div>
+      ${
+        customFooterText.trim() || (showReportDate && reportDateThai)
+          ? `<div style="display:flex;justify-content:space-between;font-size:11pt;color:#64748b;border-top:0.5pt solid #cbd5e1;padding-top:2pt;margin-top:4pt;">
+              <span>${esc(customFooterText.trim() || `${schoolName} · โครงการธนาคารโรงเรียน`)}</span>
+              <span>${showReportDate && reportDateThai ? `วันที่ออกรายงาน: ${esc(reportDateThai)}` : ''}</span>
+            </div>`
+          : ''
+      }
     </div>
   </div>
 </body>

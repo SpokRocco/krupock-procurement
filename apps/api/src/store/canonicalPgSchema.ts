@@ -59,6 +59,25 @@ export const CANONICAL_KRUPOCK_PG_SCHEMA: PostgresTableSchemaItem[] = [
     ],
   },
   {
+    table_name: 'database_backup_snapshots',
+    table_type: 'BASE TABLE',
+    columns: [
+      { column_name: 'id', data_type: 'text', udt_name: 'text', is_nullable: 'NO', column_default: null, ordinal_position: 1 },
+      { column_name: 'file_name', data_type: 'text', udt_name: 'text', is_nullable: 'NO', column_default: null, ordinal_position: 2 },
+      { column_name: 'backup_source', data_type: 'text', udt_name: 'text', is_nullable: 'NO', column_default: "'AUTO_15D_SCHEDULE'::text", ordinal_position: 3 },
+      { column_name: 'schedule_execution_id', data_type: 'text', udt_name: 'text', is_nullable: 'YES', column_default: null, ordinal_position: 4 },
+      { column_name: 'tables_count', data_type: 'integer', udt_name: 'int4', is_nullable: 'NO', column_default: '17', ordinal_position: 5 },
+      { column_name: 'total_records', data_type: 'integer', udt_name: 'int4', is_nullable: 'NO', column_default: '0', ordinal_position: 6 },
+      { column_name: 'size_bytes', data_type: 'bigint', udt_name: 'int8', is_nullable: 'NO', column_default: '0', ordinal_position: 7 },
+      { column_name: 'schema_sql', data_type: 'text', udt_name: 'text', is_nullable: 'NO', column_default: null, ordinal_position: 8 },
+      { column_name: 'backup_json', data_type: 'jsonb', udt_name: 'jsonb', is_nullable: 'NO', column_default: null, ordinal_position: 9 },
+      { column_name: 'drive_file_url', data_type: 'text', udt_name: 'text', is_nullable: 'YES', column_default: null, ordinal_position: 10 },
+      { column_name: 'performed_by', data_type: 'text', udt_name: 'text', is_nullable: 'NO', column_default: "'Vercel Schedule Auto-Backup (ทุก 15 วัน)'::text", ordinal_position: 11 },
+      { column_name: 'note', data_type: 'text', udt_name: 'text', is_nullable: 'NO', column_default: "''::text", ordinal_position: 12 },
+      { column_name: 'created_at', data_type: 'timestamp with time zone', udt_name: 'timestamptz', is_nullable: 'NO', column_default: 'now()', ordinal_position: 13 },
+    ],
+  },
+  {
     table_name: 'invite_codes',
     table_type: 'BASE TABLE',
     columns: [

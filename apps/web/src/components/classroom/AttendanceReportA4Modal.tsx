@@ -14,6 +14,12 @@ import {
   buildMiRadarSvgMarkup,
   type StudentMiAnalysisDto,
 } from './MultipleIntelligencesModal';
+import {
+  loadSavedReportTemplateConfig,
+  ReportTemplateSettingsPanel,
+  resolveEffectiveReportDateThai,
+  type ReportTemplateConfig,
+} from '../common/ReportTemplateSettingsPanel';
 
 export interface AttendanceHubSubjectCardDto {
   canonical_key: string;
@@ -660,6 +666,19 @@ export const AttendanceReportA4Modal: React.FC<AttendanceReportA4ModalProps> = (
   const [studentKey, setStudentKey] = useState(initialStudentKey);
   const [pdfBusy, setPdfBusy] = useState(false);
 
+  const [tpl, setTpl] = useState<ReportTemplateConfig>(() =>
+    loadSavedReportTemplateConfig('attendance_report', {
+      schoolName: hub?.school.schoolName || 'โรงเรียนบ้านหาดเค็ด',
+      affiliation: hub?.school.affiliation || 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1',
+      teacherName: hub?.selectedTeacherName || '',
+      teacherPosition: 'ครูผู้สอน / ครูประจำชั้น',
+      directorName: hub?.school.directorName || '',
+      directorPosition: 'ผู้อำนวยการสถานศึกษา',
+      showDirectorSign: true,
+      showReportDate: true,
+    })
+  );
+
   React.useEffect(() => {
     if (!open || !hub) return;
     setMode(initialMode);
@@ -670,18 +689,62 @@ export const AttendanceReportA4Modal: React.FC<AttendanceReportA4ModalProps> = (
         hub.allStudentStats[0]?.studentKey ||
         ''
     );
+    setTpl((prev) => ({
+      ...prev,
+      schoolName: prev.schoolName || hub.school.schoolName,
+      affiliation: prev.affiliation || hub.school.affiliation,
+      teacherName: prev.teacherName || hub.selectedTeacherName,
+      directorName: prev.directorName || hub.school.directorName,
+    }));
   }, [open, hub, initialMode, initialSubjectKey, initialStudentKey]);
 
+  const effectiveHub = useMemo<AttendanceHubPayloadDto | null>(() => {
+    if (!hub) return null;
+    return {
+      ...hub,
+      selectedTeacherName: tpl.teacherName.trim() || hub.selectedTeacherName,
+      school: {
+        ...hub.school,
+        schoolName: tpl.schoolName.trim() || hub.school.schoolName,
+        affiliation: tpl.affiliation.trim() || hub.school.affiliation,
+        directorName: tpl.directorName.trim() || hub.school.directorName,
+      },
+    };
+  }, [hub, tpl]);
+
+  const applyHeaderFooterDateToHtml = (rawHtml: string): string => {
+    const effDate = resolveEffectiveReportDateThai(tpl);
+    let out = rawHtml;
+    if (tpl.headerText.trim()) {
+      out = out.replace(
+        /<div class="doc-title">[^<]*<\/div>/,
+        `<div class="doc-title">${tpl.headerText.trim().replace(/</g, '&lt;')}</div>`
+      );
+    }
+    const footerParts: string[] = [];
+    if (tpl.footerText.trim()) footerParts.push(tpl.footerText.trim().replace(/</g, '&lt;'));
+    if (tpl.showReportDate && effDate) footerParts.push(`วันที่ออกรายงาน: ${effDate}`);
+    if (footerParts.length > 0) {
+      out = out.replace(
+        /<div class="page-foot">/g,
+        `<div class="page-foot">${footerParts.join(' · ')} · `
+      );
+    }
+    return out;
+  };
+
   const previewHtml = useMemo(() => {
-    if (!hub) return '';
-    return buildAttendanceReportA4Html({
-      hub,
-      mode,
-      selectedSubjectKey: subjectKey,
-      selectedStudentKey: studentKey,
-      forWord: false,
-    });
-  }, [hub, mode, subjectKey, studentKey]);
+    if (!effectiveHub) return '';
+    return applyHeaderFooterDateToHtml(
+      buildAttendanceReportA4Html({
+        hub: effectiveHub,
+        mode,
+        selectedSubjectKey: subjectKey,
+        selectedStudentKey: studentKey,
+        forWord: false,
+      })
+    );
+  }, [effectiveHub, mode, subjectKey, studentKey, tpl]);
 
   if (!open || !hub) return null;
 
@@ -702,13 +765,16 @@ export const AttendanceReportA4Modal: React.FC<AttendanceReportA4ModalProps> = (
   };
 
   const handleDownloadWord = async () => {
-    const html = buildAttendanceReportA4Html({
-      hub,
-      mode,
-      selectedSubjectKey: subjectKey,
-      selectedStudentKey: studentKey,
-      forWord: true,
-    });
+    if (!effectiveHub) return;
+    const html = applyHeaderFooterDateToHtml(
+      buildAttendanceReportA4Html({
+        hub: effectiveHub,
+        mode,
+        selectedSubjectKey: subjectKey,
+        selectedStudentKey: studentKey,
+        forWord: true,
+      })
+    );
     try {
       await downloadGenuineDocxFromHtml(html, baseName, 'portrait');
       onToast?.('ดาวน์โหลดรายงาน Word (.docx · TH Sarabun A4) เรียบร้อย!');
@@ -845,6 +911,15 @@ export const AttendanceReportA4Modal: React.FC<AttendanceReportA4ModalProps> = (
             </select>
           )}
         </div>
+
+        <ReportTemplateSettingsPanel
+          value={tpl}
+          onChange={setTpl}
+          storageKey="attendance_report"
+          teacherSuggestions={(hub.teachers || []).map((t) => t.fullName).filter(Boolean)}
+          showCoverFields={false}
+          onSavedToast={onToast}
+        />
 
         {/* Live A4 Portrait Preview */}
         <div className="flex-1 bg-slate-200/80 dark:bg-slate-950 p-3 overflow-hidden">

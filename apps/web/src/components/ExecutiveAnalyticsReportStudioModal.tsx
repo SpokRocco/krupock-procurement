@@ -14,6 +14,12 @@ import {
 import { apiRequest, downloadGenuineDocxFromHtml } from '../lib/apiClient';
 import { generateA4PdfFromIframe, OFFICIAL_TH_SARABUN_FONT_CSS, triggerBlobDownload } from '../lib/pdfGenerator';
 import { formatThaiMonthKey, ThaiMonthYearPicker } from './classroom/HomeroomSetupBar';
+import {
+  loadSavedReportTemplateConfig,
+  ReportTemplateSettingsPanel,
+  resolveEffectiveReportDateThai,
+  type ReportTemplateConfig,
+} from './common/ReportTemplateSettingsPanel';
 
 export type ExecutiveReportMode = 'SEPARATE' | 'WITH_MONTHLY' | 'FULL_BOUND_BOOK';
 export type ExecutiveSectionKey =
@@ -638,6 +644,21 @@ export const ExecutiveAnalyticsReportStudioModal: React.FC<ExecutiveAnalyticsRep
   const [mode, setMode] = useState<ExecutiveReportMode>(initialMode);
   const [pdfBusy, setPdfBusy] = useState(false);
 
+  const [tpl, setTpl] = useState<ReportTemplateConfig>(() =>
+    loadSavedReportTemplateConfig('executive_analytics_book', {
+      schoolName: 'โรงเรียนบ้านหาดเค็ด',
+      affiliation: 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1',
+      teacherName: '',
+      teacherPosition: 'ผู้จัดทำรายงานสารสนเทศ / ครูประจำชั้น',
+      directorName: '',
+      directorPosition: 'ผู้อำนวยการสถานศึกษา',
+      coverTitle: 'รายงานสรุปผลการดำเนินงานและสถิติวิเคราะห์',
+      coverSubtitle: 'ระบบบริหารจัดการสถานศึกษาอัจฉริยะ KRUPOCK.COM',
+      showDirectorSign: true,
+      showReportDate: true,
+    })
+  );
+
   const [sections, setSections] = useState<Record<ExecutiveSectionKey, boolean>>(() => {
     if (initialMode === 'SEPARATE' && initialFocusSection) {
       return {
@@ -700,15 +721,77 @@ export const ExecutiveAnalyticsReportStudioModal: React.FC<ExecutiveAnalyticsRep
     }
   };
 
+  React.useEffect(() => {
+    const d = bundleQuery.data;
+    if (!d) return;
+    setTpl((prev) => ({
+      ...prev,
+      schoolName: prev.schoolName || d.school.name,
+      affiliation: prev.affiliation || d.school.affiliation,
+      teacherName: prev.teacherName || d.school.reporterName,
+      directorName: prev.directorName || d.school.directorName,
+    }));
+  }, [bundleQuery.data]);
+
+  const effectiveBundle = useMemo<ExecutiveAnalyticsBundleDto | null>(() => {
+    const d = bundleQuery.data;
+    if (!d) return null;
+    return {
+      ...d,
+      school: {
+        ...d.school,
+        name: tpl.schoolName.trim() || d.school.name,
+        affiliation: tpl.affiliation.trim() || d.school.affiliation,
+        directorName: tpl.directorName.trim() || d.school.directorName,
+        reporterName: tpl.teacherName.trim() || d.school.reporterName,
+      },
+    };
+  }, [bundleQuery.data, tpl]);
+
+  const decorateExecutiveHtml = (rawHtml: string): string => {
+    const effDate = resolveEffectiveReportDateThai(tpl);
+    let out = rawHtml;
+    if (tpl.coverTitle.trim()) {
+      out = out.replace(
+        /<div class="cover-title">[^<]*<\/div>/,
+        `<div class="cover-title">${tpl.coverTitle.trim().replace(/</g, '&lt;')}</div>`
+      );
+    }
+    if (tpl.coverSubtitle.trim()) {
+      out = out.replace(
+        /<div class="cover-sub">[^<]*<\/div>/,
+        `<div class="cover-sub">${tpl.coverSubtitle.trim().replace(/</g, '&lt;')}</div>`
+      );
+    }
+    if (tpl.headerText.trim()) {
+      out = out.replace(
+        /<div class="h1-official">/,
+        `<div style="font-size:11pt;color:#475569;text-align:right;margin-bottom:2pt;">${tpl.headerText.trim().replace(/</g, '&lt;')}</div><div class="h1-official">`
+      );
+    }
+    const footerParts: string[] = [];
+    if (tpl.footerText.trim()) footerParts.push(tpl.footerText.trim().replace(/</g, '&lt;'));
+    if (tpl.showReportDate && effDate) footerParts.push(`วันที่ออกรายงาน: ${effDate}`);
+    if (footerParts.length > 0) {
+      out = out.replace(
+        /<div class="page-foot">/g,
+        `<div class="page-foot">${footerParts.join(' · ')} · `
+      );
+    }
+    return out;
+  };
+
   const previewHtml = useMemo(() => {
-    if (!bundleQuery.data) return '';
-    return buildExecutiveAnalyticsBookHtml({
-      data: bundleQuery.data,
-      mode,
-      sections,
-      forWord: false,
-    });
-  }, [bundleQuery.data, mode, sections]);
+    if (!effectiveBundle) return '';
+    return decorateExecutiveHtml(
+      buildExecutiveAnalyticsBookHtml({
+        data: effectiveBundle,
+        mode,
+        sections,
+        forWord: false,
+      })
+    );
+  }, [effectiveBundle, mode, sections, tpl]);
 
   if (!open) return null;
 
@@ -729,14 +812,16 @@ export const ExecutiveAnalyticsReportStudioModal: React.FC<ExecutiveAnalyticsRep
   };
 
   const handleDownloadDocx = async () => {
-    if (!bundleQuery.data) return;
+    if (!effectiveBundle) return;
     try {
-      const html = buildExecutiveAnalyticsBookHtml({
-        data: bundleQuery.data,
-        mode,
-        sections,
-        forWord: true,
-      });
+      const html = decorateExecutiveHtml(
+        buildExecutiveAnalyticsBookHtml({
+          data: effectiveBundle,
+          mode,
+          sections,
+          forWord: true,
+        })
+      );
       await downloadGenuineDocxFromHtml(html, fileBase, 'portrait');
       onToast?.('ดาวน์โหลดไฟล์ Word (.docx · TH Sarabun A4) สำเร็จ!');
     } catch (e) {
@@ -867,6 +952,15 @@ export const ExecutiveAnalyticsReportStudioModal: React.FC<ExecutiveAnalyticsRep
             ))}
           </div>
         </div>
+
+        <ReportTemplateSettingsPanel
+          value={tpl}
+          onChange={setTpl}
+          storageKey="executive_analytics_book"
+          teacherSuggestions={bundleQuery.data?.school.reporterName ? [bundleQuery.data.school.reporterName] : []}
+          showCoverFields={true}
+          onSavedToast={onToast}
+        />
 
         {/* Live A4 Preview Iframe */}
         <div className="flex-1 bg-slate-200/80 dark:bg-slate-950 p-3 overflow-hidden">
