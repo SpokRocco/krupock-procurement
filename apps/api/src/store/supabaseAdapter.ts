@@ -720,6 +720,196 @@ export async function deleteSupabaseBackupSnapshot(id: string): Promise<boolean>
   }
 }
 
+// ============================================================================
+// Direct Supabase Table CRUD for `public.project_implementation_reports`
+// ============================================================================
+export interface SupabaseProjectReportRow {
+  id: string;
+  project_code: string;
+  project_name: string;
+  sub_activity_name: string;
+  department_group: string;
+  plan_name: string;
+  semester: string;
+  academic_year: string;
+  school_name: string;
+  district: string;
+  province: string;
+  education_area: string;
+  responsible_name: string;
+  director_name: string;
+  status: 'DRAFT' | 'SUBMITTED' | 'COMPLETED';
+  budget_received: number;
+  budget_spent: number;
+  budget_remaining: number;
+  satisfaction_avg: number;
+  satisfaction_level: string;
+  summary_score_45: number;
+  supervision_score_65: number;
+  evaluation_score_30: number;
+  photos_count: number;
+  report_payload?: Record<string, unknown>;
+  created_by_user_id: string | null;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function listProjectReportsFromSupabase(
+  academicYear?: string
+): Promise<{ ok: boolean; items: SupabaseProjectReportRow[]; source: 'supabase' | 'none' }> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || (!bridgeSecret && !serviceRoleKey)) {
+    return { ok: false, items: [], source: 'none' };
+  }
+  try {
+    if (bridgeSecret) {
+      const qs =
+        academicYear && academicYear !== 'ALL'
+          ? `&academic_year=${encodeURIComponent(academicYear)}`
+          : '';
+      const res = await fetch(`${getSyncUrl()}?action=proj-list${qs}`, {
+        method: 'GET',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) return { ok: false, items: [], source: 'none' };
+      const data = (await res.json()) as { ok?: boolean; items?: SupabaseProjectReportRow[] };
+      return {
+        ok: Boolean(data.ok),
+        items: Array.isArray(data.items) ? data.items : [],
+        source: 'supabase',
+      };
+    }
+    const filter =
+      academicYear && academicYear !== 'ALL'
+        ? `&academic_year=eq.${encodeURIComponent(academicYear)}`
+        : '';
+    const res = await fetch(
+      `${url}/rest/v1/project_implementation_reports?select=id,project_code,project_name,sub_activity_name,department_group,plan_name,semester,academic_year,school_name,district,province,education_area,responsible_name,director_name,status,budget_received,budget_spent,budget_remaining,satisfaction_avg,satisfaction_level,summary_score_45,supervision_score_65,evaluation_score_30,photos_count,created_by_user_id,created_by_name,created_at,updated_at&order=updated_at.desc&limit=200${filter}`,
+      {
+        headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    if (!res.ok) return { ok: false, items: [], source: 'none' };
+    const rows = (await res.json()) as SupabaseProjectReportRow[];
+    return { ok: true, items: Array.isArray(rows) ? rows : [], source: 'supabase' };
+  } catch {
+    return { ok: false, items: [], source: 'none' };
+  }
+}
+
+export async function getProjectReportFromSupabase(
+  id: string
+): Promise<SupabaseProjectReportRow | null> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !id) return null;
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=proj-get&id=${encodeURIComponent(id)}`, {
+        method: 'GET',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { ok?: boolean; item?: SupabaseProjectReportRow };
+      return data.item || null;
+    }
+    if (serviceRoleKey) {
+      const res = await fetch(
+        `${url}/rest/v1/project_implementation_reports?id=eq.${encodeURIComponent(id)}&limit=1`,
+        {
+          headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      if (!res.ok) return null;
+      const rows = (await res.json()) as SupabaseProjectReportRow[];
+      return rows[0] || null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertProjectReportToSupabase(
+  row: SupabaseProjectReportRow
+): Promise<{ ok: boolean; item?: SupabaseProjectReportRow; error?: string }> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || (!bridgeSecret && !serviceRoleKey)) {
+    return { ok: false, error: 'Supabase not configured' };
+  }
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=proj-upsert`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-krupock-secret': bridgeSecret,
+        },
+        body: JSON.stringify({ row }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        item?: SupabaseProjectReportRow;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || `HTTP ${res.status}` };
+      }
+      return { ok: true, item: data.item || row };
+    }
+    const res = await fetch(`${url}/rest/v1/project_implementation_reports`, {
+      method: 'POST',
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=representation',
+      },
+      body: JSON.stringify([row]),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) return { ok: false, error: await res.text() };
+    const saved = (await res.json().catch(() => [])) as SupabaseProjectReportRow[];
+    return { ok: true, item: saved[0] || row };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Upsert failed' };
+  }
+}
+
+export async function deleteProjectReportFromSupabase(id: string): Promise<boolean> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !id) return false;
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=proj-delete&id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(12000),
+      });
+      return res.ok;
+    }
+    if (serviceRoleKey) {
+      const res = await fetch(
+        `${url}/rest/v1/project_implementation_reports?id=eq.${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+          headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      return res.ok;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchSupabaseTableRows(
   tableName: string,
   limit = 2000

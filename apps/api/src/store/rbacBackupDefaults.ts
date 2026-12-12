@@ -29,6 +29,38 @@ export function ensureRbacBackupDefaults(db: PlatformDatabase): void {
     db.backupLogs = [];
   }
 
+  // Ensure Classroom Administration Menu: Project Implementation Report (/classroom/project-reports)
+  if (
+    !db.navigationMenus.some(
+      (m) => m.id === 'menu-cls-project-report' || m.route_path === '/classroom/project-reports'
+    )
+  ) {
+    db.navigationMenus.push({
+      id: 'menu-cls-project-report',
+      parent_id: 'menu-cls-root',
+      pillar_group: 'CLASSROOM',
+      title_th: 'รายงานผลการดำเนินงานโครงการ',
+      title_en: 'Project Implementation Report',
+      slug: 'classroom-project-report',
+      route_path: '/classroom/project-reports',
+      icon_name: 'FileCheck2',
+      sort_order: 18,
+      is_visible: true,
+      is_system_locked: false,
+      allowed_role_codes: ['SUPER_ADMIN', 'EXECUTIVE', 'MODULE_LEAD', 'TEACHER_STAFF'],
+      menu_type: 'INTERNAL',
+      menu_scope: 'ADMIN',
+      config_json: {
+        subtitle:
+          'จัดทำรายงานผลการดำเนินโครงการ/กิจกรรมครบ 8 ส่วน มาตรฐาน สพฐ. พร้อมพิมพ์รูปเล่ม A4 และเก็บฐานข้อมูล Supabase 100%',
+        badgeText: 'โครงการ A4',
+        iconGradient: 'blue',
+        fields: [],
+      },
+      updatedAt: nowIso,
+    });
+  }
+
   // Ensure Super Admin Menu: Teacher Permissions & Invite Codes (/system/permissions)
   if (
     !db.navigationMenus.some(

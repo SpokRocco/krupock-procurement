@@ -15,6 +15,7 @@ export type GoogleDriveImageSubFolder =
   | 'timetable_bg'
   | 'lychee'
   | 'id_cards'
+  | 'project_reports'
   | 'general';
 
 export interface GoogleDriveUploadOptions {

@@ -87,6 +87,7 @@ const KNOWN_POSTGRES_TABLES = [
   'timetable_term_snapshots',
   'academic_pp5_documents',
   'student_home_visit_gis',
+  'project_implementation_reports',
   'procurement_projects',
   'procurement_codes',
 ] as const;
@@ -139,6 +140,7 @@ function buildSanitizedPlatformCollections(db: PlatformDatabase) {
     daily_milk_logs: db.dailyMilkLogs || [],
     monthly_growth_records: db.monthlyGrowthRecords || [],
     student_home_visit_gis: db.studentHomeVisitGis || [],
+    project_implementation_reports: db.projectImplementationReports || [],
     asset_registry_items: db.assetRegistryItems || [],
     procurement_projects: db.procurements || [],
     procurement_codes: db.procurementCodes || [],

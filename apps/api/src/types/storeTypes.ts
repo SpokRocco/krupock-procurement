@@ -996,6 +996,7 @@ export interface PlatformDatabase {
   healthMilkMonthlyConfirmations?: HealthMilkMonthlyConfirmationEntity[];
   healthMilkReportArchives?: HealthMilkReportArchiveEntity[];
   monthlyGrowthRecords?: MonthlyGrowthRecordEntity[];
+  projectImplementationReports?: Array<Record<string, unknown>>;
   autoBackupConfig?: AutoBackupConfigEntity;
   studentSavingEntries?: StudentSavingEntryEntity[];
   studentSavingCarryOverrides?: StudentSavingCarryOverrideEntity[];

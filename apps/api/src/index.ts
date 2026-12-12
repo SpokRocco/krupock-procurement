@@ -35,6 +35,7 @@ import { systemAiVoiceRouter } from './routes/systemAiVoiceRoutes.js';
 import { adminRbacRouter } from './routes/adminRbacRoutes.js';
 import { mediaDriveRouter } from './routes/mediaDriveRoutes.js';
 import { systemBackupRouter } from './routes/systemBackupRoutes.js';
+import { projectReportRouter } from './routes/projectReportRoutes.js';
 
 const app = express();
 const port = Number(process.env.API_PORT || 4000);
@@ -125,6 +126,7 @@ app.use('/api/school-academic', timetableRosterRouter);
 app.use('/api/school-academic', curriculumAndReportRouter);
 app.use('/api/school-health', healthMilkRouter);
 app.use('/api/school-savings', savingsRouter);
+app.use('/api/project-reports', projectReportRouter);
 app.use('/api/assets-registry', assetRegistryRouter);
 app.use('/api/iot-farm', iotFarmRouter);
 app.use('/api/master-directory', masterDirectoryRouter);
