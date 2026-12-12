@@ -424,7 +424,7 @@ export function buildProjectReportOfficialA4Html(
   const procList = data.procedures.length > 0 ? data.procedures : ['', '', ''];
 
   const pageContent = `
-  <div class="a4-page compact-page" data-orientation="portrait">
+  <div class="a4-page compact-page content-p3" data-orientation="portrait">
     <div>
       <div class="page-num-top">- 3 -</div>
       <div class="hdr-with-logo">
@@ -476,15 +476,15 @@ export function buildProjectReportOfficialA4Html(
 
       <div class="c-sec">
         <div class="c-h">6. การประเมินโครงการ/กิจกรรม</div>
-        <div style="padding-left:14pt;">
+        <div style="padding-left:14pt;font-size:13pt;line-height:1.18;">
           <div><b>6.1 ประชากรและกลุ่มตัวอย่าง</b></div>
           <div style="padding-left:14pt;">6.1.1 ประชากร ได้แก่ ${dotFill(data.populationText, 300)}</div>
           <div style="padding-left:14pt;">6.1.2 กลุ่มตัวอย่าง ได้แก่ ${dotFill(data.sampleText, 290)}</div>
           <div><b>6.2 วิธีดำเนินการ</b> ในการติดตามและประเมินผลการดำเนินงาน ได้ดำเนินการดังนี้</div>
           <div style="padding-left:14pt;"><b>ตอนที่ 1 ข้อมูลทั่วไปของผู้ตอบแบบสอบถาม</b></div>
         </div>
-        <div style="text-align:center;font-weight:700;margin-top:3pt;">ตารางที่ 1 ร้อยละของผู้ตอบแบบสอบถาม จำแนกตามสถานภาพ</div>
-        <table class="gov-tbl" style="width:74%;margin:3pt auto;">
+        <div style="text-align:center;font-weight:700;font-size:13pt;margin-top:2pt;">ตารางที่ 1 ร้อยละของผู้ตอบแบบสอบถาม จำแนกตามสถานภาพ</div>
+        <table class="gov-tbl" style="width:74%;margin:2pt auto;">
           <thead>
             <tr><th style="width:44%;">สถานภาพ</th><th style="width:28%;">จำนวน (คน)</th><th style="width:28%;">ร้อยละ</th></tr>
           </thead>
@@ -494,10 +494,10 @@ export function buildProjectReportOfficialA4Html(
             <tr><td class="c"><b>รวม</b></td><td class="c"><b>${m.totalResp}</b></td><td class="c"><b>${m.totalResp > 0 ? '100.00' : '0.00'}</b></td></tr>
           </tbody>
         </table>
-        <div style="padding-left:14pt;margin-top:3pt;font-size:13.5pt;">
-          ผู้ตอบแบบสอบถาม เป็นครู จำนวน ${dotFill(String(m.tCnt), 35, true)} คน คิดเป็นร้อยละ ${dotFill(m.teacherPct.toFixed(2), 45, true)} ·
-          เป็นนักเรียน จำนวน ${dotFill(String(m.sCnt), 35, true)} คน คิดเป็นร้อยละ ${dotFill(m.studentPct.toFixed(2), 45, true)} ·
-          รวมทั้งสิ้น ${dotFill(String(m.totalResp), 35, true)} คน คิดเป็นร้อยละ ${dotFill(m.totalResp > 0 ? '100.00' : '0.00', 45, true)}
+        <div style="padding-left:14pt;margin-top:2pt;font-size:12.5pt;line-height:1.16;">
+          ผู้ตอบแบบสอบถาม เป็นครู จำนวน ${dotFill(String(m.tCnt), 32, true)} คน คิดเป็นร้อยละ ${dotFill(m.teacherPct.toFixed(2), 42, true)} ·
+          เป็นนักเรียน จำนวน ${dotFill(String(m.sCnt), 32, true)} คน คิดเป็นร้อยละ ${dotFill(m.studentPct.toFixed(2), 42, true)} ·
+          รวมทั้งสิ้น ${dotFill(String(m.totalResp), 32, true)} คน คิดเป็นร้อยละ ${dotFill(m.totalResp > 0 ? '100.00' : '0.00', 42, true)}
         </div>
       </div>
     </div>
@@ -1102,6 +1102,21 @@ export function buildProjectReportOfficialA4Html(
     .f13-list > div { margin-bottom: 2.5pt; }
     .f13-opt { padding-left: 14pt; display: block; }
     /* Content Page 3 */
+    .content-p3 { padding: 8mm 14mm 8mm 15mm; font-size: 13pt; line-height: 1.18; }
+    .content-p3 .hdr-with-logo { margin-bottom: 2pt; }
+    .content-p3 .logo-slot { width: 44px; height: 44px; }
+    .content-p3 .logo-placeholder { width: 42px; height: 42px; font-size: 8pt; }
+    .content-p3 .school-logo-img { max-width: 42px; max-height: 42px; }
+    .content-p3 .hdr-title { font-size: 15.5pt; line-height: 1.18; }
+    .content-p3 .hdr-sub { font-size: 13.8pt; line-height: 1.18; }
+    .content-p3 .c-sec { margin-bottom: 2.5pt; }
+    .content-p3 .c-h { font-size: 14pt; line-height: 1.18; }
+    .content-p3 .c-body { font-size: 13pt; line-height: 1.17; }
+    .content-p3 .c-list { padding-left: 14pt; font-size: 13pt; line-height: 1.16; }
+    .content-p3 .budget-mini-tbl { width: 76%; margin: 1pt 0 1pt 16pt; font-size: 13pt; }
+    .content-p3 .budget-mini-tbl td { padding: 0.5pt 4pt; line-height: 1.15; }
+    .content-p3 table.gov-tbl { font-size: 12.8pt; }
+    .content-p3 table.gov-tbl th, .content-p3 table.gov-tbl td { padding: 1.5pt 4pt; line-height: 1.15; }
     .c-sec { margin-bottom: 5pt; }
     .c-h { font-size: 15pt; font-weight: 700; }
     .c-body { font-size: 14pt; line-height: 1.3; }
