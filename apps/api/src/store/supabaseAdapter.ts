@@ -1072,6 +1072,286 @@ export async function deleteAcademicCalendarEventFromSupabase(id: string): Promi
   }
 }
 
+// ============================================================================
+// Direct Supabase Table CRUD for `public.school_soar_analyses`
+// ============================================================================
+export type SoarDimensionKey = 'S' | 'O' | 'A' | 'R';
+export type SoarStakeholderKey = 'TEACHER' | 'PARENT' | 'COMMUNITY' | 'STUDENT' | 'SYSTEM_DATA';
+export type SarStandardKey = 'STD_1' | 'STD_2' | 'STD_3';
+
+export interface SoarItemEntity {
+  id: string;
+  dimension: SoarDimensionKey;
+  stakeholder: SoarStakeholderKey;
+  author_name: string;
+  title: string;
+  detail: string;
+  evidence_metric?: string;
+  sar_standard: SarStandardKey;
+  votes: number;
+  source: 'AUTO_SYSTEM' | 'STAFF' | 'PUBLIC_PARTICIPANT';
+  created_at: string;
+}
+
+export interface SoarSwotBridgeRow {
+  id: string;
+  swot_origin_type: 'WEAKNESS' | 'THREAT' | 'STRENGTH' | 'OPPORTUNITY';
+  swot_statement: string;
+  soar_target_dim: 'A' | 'O' | 'R' | 'S';
+  positive_reframe: string;
+  stakeholder_lead: string;
+}
+
+export interface SoarActionPlanEntity {
+  id: string;
+  title: string;
+  linked_aspiration: string;
+  sar_standard: SarStandardKey;
+  responsible_group: string;
+  timeline_th: string;
+  kpi_metric: string;
+  target_value: string;
+  current_value: string;
+  progress_pct: number;
+  status: 'PLANNED' | 'IN_PROGRESS' | 'ACHIEVED';
+}
+
+export interface SoarInnovationProposalEntity {
+  id: string;
+  title: string;
+  category: 'STEM' | 'AI' | 'TEACHING_MEDIA' | 'LOCAL_WISDOM' | 'NONG_LYCHEE';
+  inspired_by_soar: string;
+  target_students: string;
+  expected_impact: string;
+  sar_standard: SarStandardKey;
+  promoted_innovation_id?: string | null;
+}
+
+export interface SoarAiInfographicEntity {
+  id: string;
+  source: 'GEMINI_NANO_BANANA' | 'NOTEBOOKLM_UPLOAD';
+  title: string;
+  aspect_ratio: string;
+  image_url: string;
+  prompt_used?: string;
+  created_at: string;
+}
+
+export interface SupabaseSchoolSoarRow {
+  id: string;
+  academic_year: string;
+  semester: string;
+  title_th: string;
+  vision_statement: string;
+  school_name: string;
+  affiliation: string;
+  director_name: string;
+  lead_teacher_name: string;
+  share_token: string;
+  public_participation_enabled: boolean;
+  swot_bridge_json: {
+    rows?: SoarSwotBridgeRow[];
+    appreciative_theme?: string;
+  };
+  items_json: SoarItemEntity[];
+  action_plans_json: SoarActionPlanEntity[];
+  innovation_proposals_json: SoarInnovationProposalEntity[];
+  system_snapshot_json: Record<string, unknown>;
+  notebooklm_sync_json: {
+    notebook_url?: string;
+    last_synced_drive_url?: string;
+    last_synced_drive_at?: string;
+    last_synced_file_name?: string;
+    preferred_style?: string;
+  };
+  ai_infographics_json: SoarAiInfographicEntity[];
+  status: 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function listSchoolSoarAnalysesFromSupabase(params?: {
+  academicYear?: string;
+}): Promise<{ ok: boolean; items: SupabaseSchoolSoarRow[]; source: 'supabase' | 'none' }> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || (!bridgeSecret && !serviceRoleKey)) {
+    return { ok: false, items: [], source: 'none' };
+  }
+  const academicYear = (params?.academicYear || '').trim();
+  try {
+    if (bridgeSecret) {
+      const qs =
+        academicYear && academicYear !== 'ALL'
+          ? `&academic_year=${encodeURIComponent(academicYear)}`
+          : '';
+      const res = await fetch(`${getSyncUrl()}?action=soar-list${qs}`, {
+        method: 'GET',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) return { ok: false, items: [], source: 'none' };
+      const data = (await res.json()) as { ok?: boolean; items?: SupabaseSchoolSoarRow[] };
+      return {
+        ok: Boolean(data.ok),
+        items: Array.isArray(data.items) ? data.items : [],
+        source: 'supabase',
+      };
+    }
+    const filter =
+      academicYear && academicYear !== 'ALL'
+        ? `&academic_year=eq.${encodeURIComponent(academicYear)}`
+        : '';
+    const res = await fetch(
+      `${url}/rest/v1/school_soar_analyses?select=*&order=updated_at.desc&limit=100${filter}`,
+      {
+        headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    if (!res.ok) return { ok: false, items: [], source: 'none' };
+    const rows = (await res.json()) as SupabaseSchoolSoarRow[];
+    return { ok: true, items: Array.isArray(rows) ? rows : [], source: 'supabase' };
+  } catch {
+    return { ok: false, items: [], source: 'none' };
+  }
+}
+
+export async function getSchoolSoarAnalysisFromSupabase(
+  id: string
+): Promise<{ ok: boolean; item: SupabaseSchoolSoarRow | null }> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !id || (!bridgeSecret && !serviceRoleKey)) return { ok: false, item: null };
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=soar-get&id=${encodeURIComponent(id)}`, {
+        method: 'GET',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) return { ok: false, item: null };
+      const data = (await res.json()) as { ok?: boolean; item?: SupabaseSchoolSoarRow };
+      return { ok: Boolean(data.ok), item: data.item || null };
+    }
+    const res = await fetch(
+      `${url}/rest/v1/school_soar_analyses?id=eq.${encodeURIComponent(id)}&limit=1`,
+      {
+        headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    if (!res.ok) return { ok: false, item: null };
+    const rows = (await res.json()) as SupabaseSchoolSoarRow[];
+    return { ok: rows.length > 0, item: rows[0] || null };
+  } catch {
+    return { ok: false, item: null };
+  }
+}
+
+export async function getSchoolSoarByShareTokenFromSupabase(
+  shareToken: string
+): Promise<{ ok: boolean; item: SupabaseSchoolSoarRow | null }> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !shareToken || (!bridgeSecret && !serviceRoleKey)) return { ok: false, item: null };
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(
+        `${getSyncUrl()}?action=soar-get-by-token&share_token=${encodeURIComponent(shareToken)}`,
+        {
+          method: 'GET',
+          headers: { 'x-krupock-secret': bridgeSecret },
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      if (!res.ok) return { ok: false, item: null };
+      const data = (await res.json()) as { ok?: boolean; item?: SupabaseSchoolSoarRow };
+      return { ok: Boolean(data.ok), item: data.item || null };
+    }
+    const res = await fetch(
+      `${url}/rest/v1/school_soar_analyses?share_token=eq.${encodeURIComponent(shareToken)}&limit=1`,
+      {
+        headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    if (!res.ok) return { ok: false, item: null };
+    const rows = (await res.json()) as SupabaseSchoolSoarRow[];
+    return { ok: rows.length > 0, item: rows[0] || null };
+  } catch {
+    return { ok: false, item: null };
+  }
+}
+
+export async function upsertSchoolSoarAnalysisToSupabase(
+  row: SupabaseSchoolSoarRow
+): Promise<{ ok: boolean; item: SupabaseSchoolSoarRow | null; error?: string }> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || (!bridgeSecret && !serviceRoleKey)) {
+    return { ok: false, item: null, error: 'Supabase not configured' };
+  }
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=soar-upsert`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-krupock-secret': bridgeSecret,
+        },
+        body: JSON.stringify({ row }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) return { ok: false, item: null, error: await res.text() };
+      const data = (await res.json()) as { ok?: boolean; item?: SupabaseSchoolSoarRow };
+      return { ok: Boolean(data.ok), item: data.item || row };
+    }
+    const res = await fetch(`${url}/rest/v1/school_soar_analyses`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        Prefer: 'resolution=merge-duplicates,return=representation',
+      },
+      body: JSON.stringify([row]),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return { ok: false, item: null, error: await res.text() };
+    const saved = (await res.json().catch(() => [])) as SupabaseSchoolSoarRow[];
+    return { ok: true, item: saved[0] || row };
+  } catch (err) {
+    return { ok: false, item: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function deleteSchoolSoarAnalysisFromSupabase(id: string): Promise<boolean> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !id) return false;
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=soar-delete&id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(12000),
+      });
+      return res.ok;
+    }
+    if (serviceRoleKey) {
+      const res = await fetch(
+        `${url}/rest/v1/school_soar_analyses?id=eq.${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+          headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      return res.ok;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchSupabaseTableRows(
   tableName: string,
   limit = 2000

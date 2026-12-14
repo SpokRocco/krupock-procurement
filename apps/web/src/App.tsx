@@ -24,8 +24,10 @@ import { MasterDirectoryPage } from './pages/MasterDirectoryPage';
 import { StudentIdCardStudioPage } from './pages/StudentIdCardStudioPage';
 import { PublicSharedPp5Page } from './pages/PublicSharedPp5Page';
 import { PublicSharedSavingsInfographicPage } from './pages/PublicSharedSavingsInfographicPage';
+import { PublicSoarParticipatePage } from './pages/PublicSoarParticipatePage';
 import { InnovationShowcasePage } from './pages/InnovationShowcasePage';
 import { InnovationIotFarmPage } from './pages/InnovationIotFarmPage';
+import { InnovationSoarAnalysisPage } from './pages/InnovationSoarAnalysisPage';
 import { TalentScreeningInnovationPage } from './pages/TalentScreeningInnovationPage';
 import { StudentInteractiveTalentKiosk } from './components/talent/StudentInteractiveTalentKiosk';
 import { PublicIotMobileAppPage } from './pages/PublicIotMobileAppPage';
@@ -94,6 +96,12 @@ function MainRouter() {
   if (routePathOnly.startsWith('/share/savings/')) {
     const shareToken = routePathOnly.replace('/share/savings/', '').replace(/\/$/, '');
     return <PublicSharedSavingsInfographicPage shareToken={shareToken} />;
+  }
+
+  // Public Tokenized Participatory SOAR Board via QR Code (/share/soar/:token)
+  if (routePathOnly.startsWith('/share/soar/')) {
+    const shareToken = routePathOnly.replace('/share/soar/', '').replace(/\/$/, '');
+    return <PublicSoarParticipatePage shareToken={shareToken} />;
   }
 
   // Public Mobile QR Remote App for KidBright IoT Smart Farm (/iot-remote/:shareCode)
@@ -321,6 +329,9 @@ function MainRouter() {
     }
     if (basePath === '/showcase') {
       return <InnovationShowcasePage showcaseMode />;
+    }
+    if (basePath.startsWith('/innovation/soar-analysis')) {
+      return <InnovationSoarAnalysisPage onNavigate={navigate} />;
     }
     if (basePath.startsWith('/innovation/talent-screening')) {
       return <TalentScreeningInnovationPage onNavigate={navigate} />;

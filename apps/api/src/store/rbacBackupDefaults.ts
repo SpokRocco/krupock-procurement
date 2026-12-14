@@ -93,6 +93,44 @@ export function ensureRbacBackupDefaults(db: PlatformDatabase): void {
     });
   }
 
+  // Ensure Innovation Menu: SOAR Positive Analysis & SAR Innovation Studio (/innovation/soar-analysis)
+  if (
+    !db.navigationMenus.some(
+      (m) => m.id === 'menu-inno-soar' || m.route_path === '/innovation/soar-analysis'
+    )
+  ) {
+    db.navigationMenus.push({
+      id: 'menu-inno-soar',
+      parent_id: 'menu-inno-root',
+      pillar_group: 'INNOVATION',
+      title_th: 'SOAR Analysis เชิงบวก & ต่อยอด SAR',
+      title_en: 'Positive SOAR & SAR Innovation Studio',
+      slug: 'innovation-soar-analysis',
+      route_path: '/innovation/soar-analysis',
+      icon_name: 'Rocket',
+      sort_order: 25,
+      is_visible: true,
+      is_system_locked: false,
+      allowed_role_codes: [
+        'SUPER_ADMIN',
+        'EXECUTIVE',
+        'MODULE_LEAD',
+        'TEACHER_STAFF',
+        'VIEWER_STUDENT',
+      ],
+      menu_type: 'INTERNAL',
+      menu_scope: 'ADMIN',
+      config_json: {
+        subtitle:
+          'ต่อยอด SWOT สู่ SOAR เชิงบวก (Strengths · Opportunities · Aspirations · Results) แบบมีส่วนร่วม 4 ฝ่าย วิเคราะห์ข้อมูลจริงทั้งระบบ พร้อมรายงาน A4 และซิงค์ NotebookLM อินโฟกราฟิกภาษาไทย 100%',
+        badgeText: 'SOAR · SAR',
+        iconGradient: 'amber',
+        fields: [],
+      },
+      updatedAt: nowIso,
+    });
+  }
+
   // Ensure Super Admin Menu: Teacher Permissions & Invite Codes (/system/permissions)
   if (
     !db.navigationMenus.some(

@@ -17,6 +17,7 @@ export type GoogleDriveImageSubFolder =
   | 'id_cards'
   | 'project_reports'
   | 'pa_calendar'
+  | 'soar_infographics'
   | 'general';
 
 export interface GoogleDriveUploadOptions {

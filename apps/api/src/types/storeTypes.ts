@@ -1000,6 +1000,7 @@ export interface PlatformDatabase {
   monthlyGrowthRecords?: MonthlyGrowthRecordEntity[];
   projectImplementationReports?: Array<Record<string, unknown>>;
   teacherAcademicCalendarEvents?: Array<Record<string, unknown>>;
+  schoolSoarAnalyses?: Array<Record<string, unknown>>;
   autoBackupConfig?: AutoBackupConfigEntity;
   studentSavingEntries?: StudentSavingEntryEntity[];
   studentSavingCarryOverrides?: StudentSavingCarryOverrideEntity[];
