@@ -17,8 +17,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildA4AutoFitScript,
   exportInfographicPngFromIframe,
   generateA4PdfFromIframe,
+  OFFICIAL_TH_SARABUN_FONT_CSS,
   triggerBlobDownload,
 } from '../../lib/pdfGenerator';
 import { uploadImageToGoogleDrive } from '../../services/googleDriveUpload';
@@ -189,7 +191,8 @@ export function buildSnakeLadderA4LandscapeHtml(params: {
   } = params;
 
   const totalCount = ranked.length;
-  const colsPerRow = totalCount <= 8 ? 4 : totalCount <= 15 ? 5 : totalCount <= 24 ? 6 : 7;
+  const colsPerRow =
+    totalCount <= 8 ? 4 : totalCount <= 15 ? 5 : totalCount <= 24 ? 6 : totalCount <= 35 ? 7 : 8;
   const rows = buildSerpentineRows(ranked, colsPerRow);
   const compactMode = rows.length >= 4;
   const isDarkTheme = !customBgDataUrl && !preset.darkText;
@@ -345,8 +348,7 @@ export function buildSnakeLadderA4LandscapeHtml(params: {
   <meta charset="utf-8" />
   <title>กระดานบันไดงูนักออม_${escHtml(gradeLabel)}_${escHtml(monthLabel)}</title>
   <style>
-    @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
-    @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Bold.ttf") format("truetype"); font-weight: 600 900; font-style: normal; }
+    ${OFFICIAL_TH_SARABUN_FONT_CSS}
     @page { size: A4 landscape; margin: 0; }
     * { box-sizing: border-box; }
     body {
@@ -363,13 +365,18 @@ export function buildSnakeLadderA4LandscapeHtml(params: {
       margin: 0 auto;
       position: relative;
       overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
       box-shadow: 0 12px 32px rgba(15,23,42,0.28);
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
       ${bgLayerStyle}
+    }
+    .a4-fit-content {
+      position: relative;
+      z-index: 1;
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
     }
     .a4-layer {
       position: relative;
@@ -382,8 +389,9 @@ export function buildSnakeLadderA4LandscapeHtml(params: {
   </style>
 </head>
 <body data-orientation="landscape">
-  <div class="a4-page" data-orientation="landscape" data-preserve-bg="true">
+  <div class="a4-page" data-orientation="landscape" data-preserve-bg="true" data-auto-fit="true">
     ${customBgNodesHtml}
+    <div class="a4-fit-content">
     <!-- TOP HEADER BANNER -->
     <div class="a4-layer" style="display:flex;align-items:center;justify-content:space-between;gap:12px;background:${
       isDarkTheme ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.88)'
@@ -424,7 +432,9 @@ export function buildSnakeLadderA4LandscapeHtml(params: {
       <span>🐷 โครงการธนาคารโรงเรียน สพฐ. · จัดอันดับแบบบันไดงู (ยอดสูงสุดอยู่อันดับ 1 บนสุด)</span>
       <span>ครูประจำชั้น: ${escHtml(teacherNames || 'ครูประจำชั้น')} · ${escHtml(gradeLabel)} · KRUPOCK.COM</span>
     </div>
+    </div>
   </div>
+  ${buildA4AutoFitScript()}
 </body>
 </html>`;
 }

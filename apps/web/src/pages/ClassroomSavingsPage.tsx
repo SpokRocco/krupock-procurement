@@ -22,6 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import {
   formatThaiMonthKey,
+  getDefaultObecMonthKey,
   HomeroomSetupBar,
   ThaiMonthYearPicker,
 } from '../components/classroom/HomeroomSetupBar';
@@ -84,7 +85,7 @@ export const ClassroomSavingsPage: React.FC = () => {
   const [selectedClassKey, setSelectedClassKey] = useState(
     `${user?.homeroomGradeLevel || 'ม.1'}__${user?.homeroomRoomNumber || '1'}`
   );
-  const [monthKey, setMonthKey] = useState('2569-12');
+  const [monthKey, setMonthKey] = useState(() => getDefaultObecMonthKey());
   const [viewMode, setViewMode] = useState<'dashboard' | 'daily' | 'matrix'>('dashboard');
   const [activeDay, setActiveDay] = useState(4);
   const [dayDraft, setDayDraft] = useState<Record<string, string>>({});

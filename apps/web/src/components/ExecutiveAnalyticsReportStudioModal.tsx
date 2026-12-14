@@ -1,6 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  resolveObecAcademicInfoFromDate,
+  resolveObecAcademicYearFromMonthKey,
+} from '@obec/shared';
+import {
   BarChart3,
   BookOpen,
   FileDown,
@@ -559,7 +563,7 @@ function buildExecutiveAnalyticsBookHtml(params: {
     pages.push(`<div class="${forWord ? 'WordSection1' : 'a4-page school-report-a4'}" data-orientation="portrait">
       <div>
         <div class="h1-official">บทที่ 5 สรุปสถิติงานพัสดุจัดซื้อจัดจ้าง (e-GP) และทะเบียนครุภัณฑ์ หค.</div>
-        <div class="sub-official">${esc(data.school.name)} · ปีงบประมาณ ${esc(data.school.academicYear)}</div>
+        <div class="sub-official">${esc(data.school.name)} · ปีการศึกษา ${esc(resolveObecAcademicYearFromMonthKey(data.monthKey).academicYear)} (ภาคเรียนที่ ${esc(resolveObecAcademicYearFromMonthKey(data.monthKey).semester)})</div>
         <div class="kpi-grid">
           <div class="kpi-box"><div class="kpi-lbl">โครงการจัดซื้อจัดจ้าง</div><div class="kpi-val">${data.procurementAssets.totalProjects} โครงการ</div><div class="kpi-sub">ยืนยันแล้ว ${data.procurementAssets.confirmedProjects}</div></div>
           <div class="kpi-box"><div class="kpi-lbl">วงเงินจัดซื้อรวม</div><div class="kpi-val">${fmtMoney(data.procurementAssets.totalProcurementAmount)} ฿</div><div class="kpi-sub">ระบบ e-GP สพฐ.</div></div>
@@ -635,7 +639,7 @@ export const ExecutiveAnalyticsReportStudioModal: React.FC<ExecutiveAnalyticsRep
   onClose,
   initialMode = 'FULL_BOUND_BOOK',
   initialFocusSection,
-  initialMonthKey = '2569-12',
+  initialMonthKey = resolveObecAcademicInfoFromDate().monthKey,
   onToast,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);

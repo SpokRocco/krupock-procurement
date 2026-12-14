@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { RoleCode } from '@obec/shared';
+import { resolveObecAcademicInfoFromDate, RoleCode } from '@obec/shared';
 import {
   apiRequest,
   AuthUser,
@@ -72,7 +72,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [settings, setSettings] = useState<SchoolSettingsDto | null>(null);
   const [previewRole, setPreviewRoleState] = useState<RoleCode | null>(initial.previewRole);
   const [previewGrade, setPreviewGradeState] = useState<string | null>(initial.previewGrade);
-  const [academicTerm, setAcademicTerm] = useState('ภาคเรียนที่ 2/2569');
+  const [academicTerm, setAcademicTerm] = useState(
+    () => resolveObecAcademicInfoFromDate().termShortLabel
+  );
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     localStorage.getItem('krupock_theme') === 'dark' ? 'dark' : 'light'
   );
@@ -95,6 +97,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (res.ok) {
         setUser(res.user);
         setSettings(res.settings);
+        if (res.settings?.academicYear && res.settings?.semester) {
+          setAcademicTerm(`ภาคเรียนที่ ${res.settings.semester}/${res.settings.academicYear}`);
+        }
       }
     } catch {
       clearStoredSession();

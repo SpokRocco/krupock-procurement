@@ -38,6 +38,7 @@ import { useAuth } from '../context/AuthContext';
 import { useSiteSettings } from '../context/SiteSettingsContext';
 import {
   formatThaiMonthKey,
+  getDefaultObecMonthKey,
   HomeroomSetupBar,
   ThaiMonthYearPicker,
 } from '../components/classroom/HomeroomSetupBar';
@@ -307,7 +308,7 @@ export const ClassroomHealthMilkPage: React.FC = () => {
     user?.homeroomLevelGroup || 'LOWER_SECONDARY'
   );
   const [selectedDivision, setSelectedDivision] = useState<'EARLY_CHILDHOOD' | 'PRIMARY' | 'SECONDARY'>('PRIMARY');
-  const [monthKey, setMonthKey] = useState('2569-12');
+  const [monthKey, setMonthKey] = useState(() => getDefaultObecMonthKey());
   const [infographicOpen, setInfographicOpen] = useState(false);
   const [bookStudioOpen, setBookStudioOpen] = useState(false);
   const [bookStudioActivity, setBookStudioActivity] = useState<'milk' | 'brushing'>('milk');

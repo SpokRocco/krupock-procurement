@@ -11,6 +11,7 @@ import {
   renderTalentSpiderSvg,
   type TalentSpiderOverlaySeries,
 } from './TalentSpiderWebChart';
+import { buildA4AutoFitScript } from '../../lib/pdfGenerator';
 
 export type TalentReportTemplateKind =
   | 'INDIVIDUAL_A4_P'
@@ -169,8 +170,8 @@ function esc(v: unknown): string {
 function buildSharedObecA4Styles(orientation: 'portrait' | 'landscape'): string {
   const dims =
     orientation === 'landscape'
-      ? 'width: 297mm; min-height: 210mm; padding: 8mm 10mm;'
-      : 'width: 210mm; min-height: 297mm; padding: 9mm 11mm;';
+      ? 'width: 297mm; height: 210mm; padding: 8mm 10mm; overflow: hidden;'
+      : 'width: 210mm; height: 297mm; padding: 9mm 11mm; overflow: hidden;';
   return `
     <style>
       @font-face { font-family: "TH Sarabun New"; src: url("/fonts/THSarabunNew-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; }
@@ -199,12 +200,15 @@ function buildSharedObecA4Styles(orientation: 'portrait' | 'landscape'): string 
         ${dims}
         margin: 0 auto 14px auto;
         box-shadow: 0 10px 30px rgba(15,23,42,0.22);
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
         page-break-after: always;
         break-after: page;
         position: relative;
+      }
+      .a4-fit-content {
+        min-height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
       }
       .a4-page:last-child { page-break-after: auto; break-after: auto; }
       .doc-title { font-size: 18pt; font-weight: 700; text-align: center; line-height: 1.2; margin: 0 0 2pt; color: #0f172a; }
@@ -643,7 +647,8 @@ export function buildObecTalentA4Html(params: {
     `;
 
   const landscapePage1 = `
-    <div class="a4-page" data-orientation="landscape">
+    <div class="a4-page" data-orientation="landscape" data-auto-fit="true">
+      <div class="a4-fit-content">
       <div>
         <div class="doc-title">${esc(reportTitle)}</div>
         <div class="doc-sub">${esc(schoolName)} · สังกัด${esc(affiliation)} · ปีการศึกษา ${esc(
@@ -694,12 +699,14 @@ export function buildObecTalentA4Html(params: {
       <div style="font-size:11.5pt;color:#64748b;text-align:right;">แผ่นที่ 1 / 2 · วันที่พิมพ์ ${esc(
         dateLabelTh
       )}</div>
+      </div>
     </div>
   `;
 
   // Page 2: 8-Domain Talent Grouping Directory + Pedagogical Recommendations + Official Signatures
   const landscapePage2 = `
-    <div class="a4-page" data-orientation="landscape">
+    <div class="a4-page" data-orientation="landscape" data-auto-fit="true">
+      <div class="a4-fit-content">
       <div>
         <div class="doc-title">ทะเบียนแยกกลุ่มนักเรียนตามแววความสามารถพิเศษ 8 ด้าน และแนวทางส่งเสริมพัฒนา</div>
         <div class="doc-sub">${esc(analytics.scope_title)} · ${esc(schoolName)} · ปีการศึกษา ${esc(
@@ -761,10 +768,11 @@ export function buildObecTalentA4Html(params: {
         })}
         <div style="font-size:11.5pt;color:#64748b;text-align:right;margin-top:4pt;">แผ่นที่ 2 / 2 · ระบบงานวิจัยวัดแววความสามารถพิเศษ สพฐ. (KRUPOCK.COM)</div>
       </div>
+      </div>
     </div>
   `;
 
   return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"/><title>รายงานวัดแววความสามารถพิเศษ_${esc(
     analytics.scope_title
-  )}</title>${buildSharedObecA4Styles('landscape')}</head><body data-orientation="landscape">${landscapePage1}${landscapePage2}</body></html>`;
+  )}</title>${buildSharedObecA4Styles('landscape')}</head><body data-orientation="landscape">${landscapePage1}${landscapePage2}${buildA4AutoFitScript()}</body></html>`;
 }

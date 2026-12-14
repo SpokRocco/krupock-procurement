@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CmsContentType } from '@obec/shared';
+import {
+  type CmsContentType,
+  getObecAcademicYearOptions,
+  resolveObecAcademicInfoFromDate,
+} from '@obec/shared';
 import {
   CheckCircle2,
   Edit3,
@@ -507,6 +511,63 @@ export const CmsSettingsPage: React.FC<{
                   className="w-5 h-5 accent-indigo-600 shrink-0"
                 />
               </label>
+
+              {/* OBEC Academic Year & Semester Setting */}
+              <div className="sm:col-span-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-black text-emerald-900 dark:text-emerald-200">
+                      ปีการศึกษาและภาคเรียนปัจจุบัน (ตามหลักสูตรแกนกลาง สพฐ.)
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                      ภาคเรียนที่ 1: พ.ค. – ต.ค. (เปิด 16 พ.ค.) · ภาคเรียนที่ 2: พ.ย. – เม.ย. ของปี พ.ศ. ถัดไป (เดือน ม.ค.–เม.ย. ยังนับเป็นปีการศึกษาเดิม)
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const obec = resolveObecAcademicInfoFromDate();
+                      setDraft({
+                        ...draft,
+                        active_academic_year: obec.academicYear,
+                        active_semester: obec.semester,
+                      });
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] cursor-pointer"
+                  >
+                    ซิงค์ตามปฏิทิน สพฐ. อัตโนมัติ
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">ปีการศึกษา (พ.ศ.)</span>
+                    <select
+                      value={draft.active_academic_year || resolveObecAcademicInfoFromDate().academicYear}
+                      onChange={(e) => setDraft({ ...draft, active_academic_year: e.target.value })}
+                      className="w-full rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-950 px-3 py-2 font-black"
+                    >
+                      {getObecAcademicYearOptions(draft.active_academic_year, 2, 6).map((y) => (
+                        <option key={y} value={y}>
+                          ปีการศึกษา {y} (พ.ค. {y} – เม.ย. {Number(y) + 1})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">ภาคเรียนปัจจุบัน</span>
+                    <select
+                      value={draft.active_semester || resolveObecAcademicInfoFromDate().semester}
+                      onChange={(e) =>
+                        setDraft({ ...draft, active_semester: e.target.value === '1' ? '1' : '2' })
+                      }
+                      className="w-full rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-950 px-3 py-2 font-black"
+                    >
+                      <option value="1">ภาคเรียนที่ 1 (พฤษภาคม – ตุลาคม)</option>
+                      <option value="2">ภาคเรียนที่ 2 (พฤศจิกายน – เมษายน)</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
 

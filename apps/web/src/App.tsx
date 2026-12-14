@@ -19,6 +19,7 @@ import { SchoolReportCardPage } from './pages/SchoolReportCardPage';
 import { ClassroomHealthMilkPage } from './pages/ClassroomHealthMilkPage';
 import { ClassroomSavingsPage } from './pages/ClassroomSavingsPage';
 import { ClassroomProjectReportsPage } from './pages/ClassroomProjectReportsPage';
+import { ClassroomAcademicCalendarPage } from './pages/ClassroomAcademicCalendarPage';
 import { MasterDirectoryPage } from './pages/MasterDirectoryPage';
 import { StudentIdCardStudioPage } from './pages/StudentIdCardStudioPage';
 import { PublicSharedPp5Page } from './pages/PublicSharedPp5Page';
@@ -278,6 +279,9 @@ function MainRouter() {
     }
     if (basePath.startsWith('/classroom/master-directory')) {
       return <MasterDirectoryPage onNavigate={navigate} />;
+    }
+    if (basePath.startsWith('/classroom/academic-calendar')) {
+      return <ClassroomAcademicCalendarPage />;
     }
     if (basePath.startsWith('/classroom/project-reports')) {
       return <ClassroomProjectReportsPage />;

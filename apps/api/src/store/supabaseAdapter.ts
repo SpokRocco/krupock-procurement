@@ -910,6 +910,168 @@ export async function deleteProjectReportFromSupabase(id: string): Promise<boole
   }
 }
 
+// ============================================================================
+// Direct Supabase Table CRUD for `public.teacher_academic_calendar_events`
+// ============================================================================
+export interface SupabaseAcademicCalendarPhotoItem {
+  id: string;
+  url: string;
+  caption: string;
+  uploadedAt?: string;
+}
+
+export interface SupabaseAcademicCalendarEventRow {
+  id: string;
+  teacher_id: string | null;
+  teacher_name: string;
+  teacher_position: string;
+  academic_year: string;
+  semester: string;
+  pa_fiscal_year: string;
+  event_date: string;
+  end_date: string;
+  start_time: string;
+  end_time: string;
+  title: string;
+  category: 'MEETING' | 'TRAINING' | 'ACTIVITY' | 'TEACHING' | 'DUTY' | 'OTHER';
+  pa_domain: 'PA_1' | 'PA_2' | 'PA_3' | 'PA_CHALLENGE' | 'GENERAL';
+  pa_indicator: string;
+  location: string;
+  organizer: string;
+  command_ref: string;
+  hours_count: number;
+  status: 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED';
+  description: string;
+  student_outcome: string;
+  photos_json: SupabaseAcademicCalendarPhotoItem[];
+  created_at: string;
+  updated_at: string;
+}
+
+export async function listAcademicCalendarEventsFromSupabase(params?: {
+  academicYear?: string;
+  teacherId?: string;
+}): Promise<{ ok: boolean; items: SupabaseAcademicCalendarEventRow[]; source: 'supabase' | 'none' }> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || (!bridgeSecret && !serviceRoleKey)) {
+    return { ok: false, items: [], source: 'none' };
+  }
+  const academicYear = (params?.academicYear || '').trim();
+  const teacherId = (params?.teacherId || '').trim();
+  try {
+    if (bridgeSecret) {
+      let qs = '';
+      if (academicYear && academicYear !== 'ALL') {
+        qs += `&academic_year=${encodeURIComponent(academicYear)}`;
+      }
+      if (teacherId && teacherId !== 'ALL') {
+        qs += `&teacher_id=${encodeURIComponent(teacherId)}`;
+      }
+      const res = await fetch(`${getSyncUrl()}?action=cal-list${qs}`, {
+        method: 'GET',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) return { ok: false, items: [], source: 'none' };
+      const data = (await res.json()) as { ok?: boolean; items?: SupabaseAcademicCalendarEventRow[] };
+      return {
+        ok: Boolean(data.ok),
+        items: Array.isArray(data.items) ? data.items : [],
+        source: 'supabase',
+      };
+    }
+    let filter = '';
+    if (academicYear && academicYear !== 'ALL') {
+      filter += `&academic_year=eq.${encodeURIComponent(academicYear)}`;
+    }
+    if (teacherId && teacherId !== 'ALL') {
+      filter += `&teacher_id=eq.${encodeURIComponent(teacherId)}`;
+    }
+    const res = await fetch(
+      `${url}/rest/v1/teacher_academic_calendar_events?select=*&order=event_date.desc,created_at.desc&limit=500${filter}`,
+      {
+        headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    if (!res.ok) return { ok: false, items: [], source: 'none' };
+    const rows = (await res.json()) as SupabaseAcademicCalendarEventRow[];
+    return { ok: true, items: Array.isArray(rows) ? rows : [], source: 'supabase' };
+  } catch {
+    return { ok: false, items: [], source: 'none' };
+  }
+}
+
+export async function upsertAcademicCalendarEventToSupabase(
+  row: SupabaseAcademicCalendarEventRow
+): Promise<{ ok: boolean; item: SupabaseAcademicCalendarEventRow | null; error?: string }> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || (!bridgeSecret && !serviceRoleKey)) {
+    return { ok: false, item: null, error: 'Supabase not configured' };
+  }
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=cal-upsert`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-krupock-secret': bridgeSecret,
+        },
+        body: JSON.stringify({ row }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) return { ok: false, item: null, error: await res.text() };
+      const data = (await res.json()) as { ok?: boolean; item?: SupabaseAcademicCalendarEventRow };
+      return { ok: Boolean(data.ok), item: data.item || row };
+    }
+    const res = await fetch(`${url}/rest/v1/teacher_academic_calendar_events`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        Prefer: 'resolution=merge-duplicates,return=representation',
+      },
+      body: JSON.stringify([row]),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return { ok: false, item: null, error: await res.text() };
+    const saved = (await res.json().catch(() => [])) as SupabaseAcademicCalendarEventRow[];
+    return { ok: true, item: saved[0] || row };
+  } catch (err) {
+    return { ok: false, item: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function deleteAcademicCalendarEventFromSupabase(id: string): Promise<boolean> {
+  const { url, bridgeSecret, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !id) return false;
+  try {
+    if (bridgeSecret) {
+      const res = await fetch(`${getSyncUrl()}?action=cal-delete&id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { 'x-krupock-secret': bridgeSecret },
+        signal: AbortSignal.timeout(12000),
+      });
+      return res.ok;
+    }
+    if (serviceRoleKey) {
+      const res = await fetch(
+        `${url}/rest/v1/teacher_academic_calendar_events?id=eq.${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+          headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      return res.ok;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchSupabaseTableRows(
   tableName: string,
   limit = 2000

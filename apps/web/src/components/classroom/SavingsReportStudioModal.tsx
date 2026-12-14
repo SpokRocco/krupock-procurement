@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getObecTermMonthRange, resolveObecAcademicYearFromMonthKey } from '@obec/shared';
 import QRCode from 'qrcode';
 import {
+  Activity,
   BookOpen,
   Database,
   FileDown,
@@ -12,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, downloadGenuineDocxFromHtml } from '../../lib/apiClient';
+import { useSiteSettings } from '../../context/SiteSettingsContext';
 import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
 import { formatThaiMonthKey, ThaiMonthYearPicker } from './HomeroomSetupBar';
 import {
@@ -152,21 +155,27 @@ export const SavingsReportStudioModal: React.FC<{
   onToast,
 }) => {
   const qc = useQueryClient();
+  const { siteSettings, activeAcademicYear, activeSemester } = useSiteSettings();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [template, setTemplate] = useState<StudioTemplateKind>(initialTemplate);
   const [pdfBusy, setPdfBusy] = useState(false);
 
-  // Term / Month Range for Full Bound Book
-  const [startMonth, setStartMonth] = useState('2569-11');
-  const [endMonth, setEndMonth] = useState('2570-03');
-  const [termRangeLabel, setTermRangeLabel] = useState('ภาคเรียนที่ 2 ปีการศึกษา 2569');
+  const initPreset = getObecTermMonthRange(
+    activeAcademicYear,
+    activeSemester === '1' ? 'TERM_1' : 'TERM_2'
+  );
+  // Term / Month Range for Full Bound Book (strictly OBEC Academic Year!)
+  const [startMonth, setStartMonth] = useState(initPreset.startMonth);
+  const [endMonth, setEndMonth] = useState(initPreset.endMonth);
+  const [termRangeLabel, setTermRangeLabel] = useState(initPreset.termRangeLabel);
+  const [includeStudentAnalysis, setIncludeStudentAnalysis] = useState(true);
 
-  // Book Cover Designer config
+  // Book Cover Designer config (Default: Official ปพ.5 Double-Border Standard!)
   const [cover, setCover] = useState<BookCoverOptions>({
-    theme: 'emerald_school',
-    titleTh: 'สมุดบันทึกการออมทรัพย์นักเรียน',
-    subtitleTh: 'โครงการธนาคารโรงเรียน · เสริมสร้างวินัยทางการเงิน',
-    academicYearLabel: 'ปีการศึกษา 2569',
+    theme: 'obec_pp5',
+    titleTh: 'แบบบันทึกการออมทรัพย์นักเรียน',
+    subtitleTh: 'เอกสารธุรการชั้นเรียน · โครงการธนาคารโรงเรียน สพฐ.',
+    academicYearLabel: initPreset.academicYearLabel,
     showAutoStrengths: true,
     showKpiBadges: true,
     advisorNote: '',
@@ -328,7 +337,8 @@ export const SavingsReportStudioModal: React.FC<{
   });
 
   const previewHtml = useMemo(() => {
-    const repCode = savedShare?.report_code || 'หค.ออม/2569';
+    const obMonth = resolveObecAcademicYearFromMonthKey(monthKey);
+    const repCode = savedShare?.report_code || `หค.ออม/${obMonth.academicYear}`;
     const effDate = resolveEffectiveReportDateThai(tpl);
     const effSchool = tpl.schoolName.trim() || schoolName;
     const effAffil = tpl.affiliation.trim() || affiliation;
@@ -358,6 +368,8 @@ export const SavingsReportStudioModal: React.FC<{
         gradeLabel: gradeDisp,
         termRangeLabel,
         cover: effCover,
+        logoUrl: siteSettings.logo_light_url || '',
+        includeStudentAnalysis,
         homeroomTeachers: effectiveHomerooms,
         directorName: effDirector,
         directorPosition: tpl.directorPosition,
@@ -370,8 +382,8 @@ export const SavingsReportStudioModal: React.FC<{
           b?.months || [
             {
               month_key: monthKey,
-              beYear: 2569,
-              month: 12,
+              beYear: Number(obMonth.calendarBeYear),
+              month: obMonth.monthInt,
               daysInMonth: calendarDays.length || 31,
               classCarryForward,
               classMonthTotal,
@@ -504,6 +516,8 @@ export const SavingsReportStudioModal: React.FC<{
     classMonthTotal,
     classCumulativeTotal,
     embeddedQrUrl,
+    includeStudentAnalysis,
+    siteSettings.logo_light_url,
   ]);
 
   if (!open) return null;
@@ -617,30 +631,52 @@ export const SavingsReportStudioModal: React.FC<{
           </div>
         </div>
 
-        {/* 5 Report Templates Switcher */}
-        <div className="px-4 py-2 bg-slate-100 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap gap-1.5">
-          {[
-            { id: 'hadket_book' as const, label: '1. รายเดือน ตรงรูปเล่ม 100% (A4 แนวนอน)' },
-            { id: 'full_bound_book' as const, label: '2. รูปเล่ม + หน้าปก A4 (เลือกช่วงเทอม/เดือน)' },
-            { id: 'comparison_a4_l' as const, label: '3. เปรียบเทียบช่วงชั้น & โรงเรียน (A4 แนวนอน)' },
-            { id: 'infographic_a4_p' as const, label: '4. อินโฟกราฟิกแดชบอร์ด (A4 แนวตั้ง · QR)' },
-            { id: 'obec_grid' as const, label: '5. แบบบัญชีรวมยอด (ยอดยกมา/สะสม)' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTemplate(t.id)}
-              className={`px-3 py-1.5 rounded-full font-black text-[11px] cursor-pointer transition ${
-                template === t.id
-                  ? t.id === 'infographic_a4_p'
-                    ? 'bg-gradient-to-r from-indigo-600 to-fuchsia-600 text-white shadow'
-                    : 'bg-emerald-600 text-white shadow'
-                  : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+        {/* 5 Report Templates Switcher + Optional Student Analysis Toggle */}
+        <div className="px-4 py-2 bg-slate-100 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'hadket_book' as const, label: '1. รายเดือน ตรงรูปเล่ม 100% (A4 แนวนอน)' },
+              { id: 'full_bound_book' as const, label: '2. รูปเล่มออมเงิน (ต้นแบบ ปพ.5 · A4 แนวนอน)' },
+              { id: 'comparison_a4_l' as const, label: '3. เปรียบเทียบช่วงชั้น & โรงเรียน (A4 แนวนอน)' },
+              { id: 'infographic_a4_p' as const, label: '4. อินโฟกราฟิกแดชบอร์ด (A4 แนวตั้ง · QR)' },
+              { id: 'obec_grid' as const, label: '5. แบบบัญชีรวมยอด (ยอดยกมา/สะสม)' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTemplate(t.id)}
+                className={`px-3 py-1.5 rounded-full font-black text-[11px] cursor-pointer transition ${
+                  template === t.id
+                    ? t.id === 'infographic_a4_p'
+                      ? 'bg-gradient-to-r from-indigo-600 to-fuchsia-600 text-white shadow'
+                      : 'bg-emerald-600 text-white shadow'
+                    : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {template === 'full_bound_book' && (
+            <label
+              data-testid="toggle-savings-student-analysis"
+              className={`px-3.5 py-1.5 rounded-full border-2 font-black text-[11px] inline-flex items-center gap-2 cursor-pointer transition ${
+                includeStudentAnalysis
+                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 shadow-xs'
+                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600'
               }`}
             >
-              {t.label}
-            </button>
-          ))}
+              <input
+                type="checkbox"
+                checked={includeStudentAnalysis}
+                onChange={(e) => setIncludeStudentAnalysis(e.target.checked)}
+                className="accent-emerald-600 w-3.5 h-3.5"
+              />
+              <Activity className="w-3.5 h-3.5 text-emerald-600" />
+              <span>แนบหน้าวิเคราะห์ผู้เรียนด้านการออมเงินท้ายเล่ม (A4 แนวนอน)</span>
+            </label>
+          )}
         </div>
 
         {/* Universal Pre-Print Report Template Settings Panel (Teacher, Director, Thai Calendar Date, Cover/Header/Footer) */}
@@ -663,29 +699,31 @@ export const SavingsReportStudioModal: React.FC<{
         {template === 'full_bound_book' && (
           <div className="px-4 py-2.5 bg-amber-50 dark:bg-slate-900 border-b border-amber-200 dark:border-slate-800 flex flex-wrap items-center gap-3 text-[11px]">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-black text-amber-900 dark:text-amber-200">ช่วงรูปเล่ม:</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setStartMonth('2569-11');
-                  setEndMonth('2570-03');
-                  setTermRangeLabel('ภาคเรียนที่ 2 ปีการศึกษา 2569 (พ.ย. 69 – มี.ค. 70)');
-                }}
-                className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
-              >
-                เทอม 2/2569
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStartMonth('2569-05');
-                  setEndMonth('2570-03');
-                  setTermRangeLabel('ตลอดปีการศึกษา 2569 (พ.ค. 69 – มี.ค. 70)');
-                }}
-                className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
-              >
-                ทั้งปี 2569
-              </button>
+              <span className="font-black text-amber-900 dark:text-amber-200">ช่วงรูปเล่ม (ปีการศึกษา สพฐ.):</span>
+              {(['TERM_1', 'TERM_2', 'FULL_YEAR'] as const).map((presetKey) => {
+                const rng = getObecTermMonthRange(activeAcademicYear, presetKey);
+                const lbl =
+                  presetKey === 'TERM_1'
+                    ? `เทอม 1/${activeAcademicYear}`
+                    : presetKey === 'TERM_2'
+                    ? `เทอม 2/${activeAcademicYear}`
+                    : `ทั้งปี ${activeAcademicYear}`;
+                return (
+                  <button
+                    key={presetKey}
+                    type="button"
+                    onClick={() => {
+                      setStartMonth(rng.startMonth);
+                      setEndMonth(rng.endMonth);
+                      setTermRangeLabel(rng.termRangeLabel);
+                      setCover((c) => ({ ...c, academicYearLabel: rng.academicYearLabel }));
+                    }}
+                    className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
               <ThaiMonthYearPicker monthKey={startMonth} onChange={setStartMonth} label="ตั้งแต่" />
               <ThaiMonthYearPicker monthKey={endMonth} onChange={setEndMonth} label="ถึง" />
             </div>
@@ -697,6 +735,7 @@ export const SavingsReportStudioModal: React.FC<{
                 }
                 className="rounded-lg border border-amber-300 bg-white px-2 py-1 font-bold"
               >
+                <option value="obec_pp5">ปกมาตรฐาน ปพ.5 สพฐ. (กรอบคู่ราชการ · แนะนำ)</option>
                 <option value="emerald_school">ปกสีเขียวมรกต</option>
                 <option value="royal_gold">ปกสีทองราชการ</option>
                 <option value="indigo_obec">ปกสีน้ำเงินอินดิโก้</option>
@@ -717,7 +756,7 @@ export const SavingsReportStudioModal: React.FC<{
                 ดึงจุดเด่นจาก DB ขึ้นปก
               </label>
               <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-black">
-                รวม {(bookQuery.data?.monthCount || 1) + 1} หน้า A4
+                รวม {(bookQuery.data?.monthCount || 1) + 2 + (includeStudentAnalysis ? Math.max(1, Math.ceil((bookQuery.data?.studentCount || rows.length || 1) / 14)) : 0)} หน้า A4
               </span>
             </div>
           </div>

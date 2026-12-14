@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { getObecAcademicYearOptions, resolveObecAcademicInfoFromDate } from '@obec/shared';
 import {
   ArrowRight,
   BookOpenCheck,
@@ -36,7 +37,8 @@ interface TermYearGatekeeperModalProps {
   onClose?: () => void;
 }
 
-const BASE_DEFAULT_YEARS = ['2569', '2570', '2568'];
+const OBEC_NOW_YEAR = resolveObecAcademicInfoFromDate().academicYear;
+const BASE_DEFAULT_YEARS = getObecAcademicYearOptions(OBEC_NOW_YEAR, 1, 2);
 
 export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = ({
   open,
@@ -53,7 +55,7 @@ export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = (
   onClose,
 }) => {
   const [customYearInput, setCustomYearInput] = useState(
-    currentYear && currentYear !== 'ALL' ? currentYear : '2569'
+    currentYear && currentYear !== 'ALL' ? currentYear : OBEC_NOW_YEAR
   );
   const [customSem, setCustomSem] = useState<'1' | '2' | 'ฤดูร้อน'>(
     currentSemester === '2' ? '2' : currentSemester === 'ฤดูร้อน' ? 'ฤดูร้อน' : '1'
@@ -62,7 +64,7 @@ export const TermYearGatekeeperModal: React.FC<TermYearGatekeeperModalProps> = (
 
   useEffect(() => {
     if (open) {
-      setCustomYearInput(currentYear && currentYear !== 'ALL' ? currentYear : '2569');
+      setCustomYearInput(currentYear && currentYear !== 'ALL' ? currentYear : OBEC_NOW_YEAR);
       setCustomSem(
         currentSemester === '2' ? '2' : currentSemester === 'ฤดูร้อน' ? 'ฤดูร้อน' : '1'
       );

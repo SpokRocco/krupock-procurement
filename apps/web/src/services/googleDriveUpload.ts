@@ -16,6 +16,7 @@ export type GoogleDriveImageSubFolder =
   | 'lychee'
   | 'id_cards'
   | 'project_reports'
+  | 'pa_calendar'
   | 'general';
 
 export interface GoogleDriveUploadOptions {

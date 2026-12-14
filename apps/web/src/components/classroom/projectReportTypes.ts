@@ -1,3 +1,5 @@
+import { resolveObecAcademicInfoFromDate } from '@obec/shared';
+
 export interface ProjectBudgetLine {
   received: number;
   spent: number;
@@ -408,6 +410,7 @@ export function createEmptyProjectReport(defaults?: {
   projectCode?: string;
 }): ProjectReportPayload {
   const now = new Date();
+  const obecNow = resolveObecAcademicInfoFromDate(now);
   const thaiMonths = [
     'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
     'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
@@ -416,13 +419,15 @@ export function createEmptyProjectReport(defaults?: {
   const todayMonth = thaiMonths[now.getMonth()];
   const todayBeYear = String(now.getFullYear() + 543);
   const todayFullTh = `${todayDay} ${todayMonth} ${todayBeYear}`;
+  const defaultAy = defaults?.academicYear || obecNow.academicYear;
+  const defaultSem = defaults?.semester || obecNow.semester;
 
   return {
     projectName: '',
     subActivityName: '',
     projectCode: defaults?.projectCode || '01',
-    semester: defaults?.semester || '2',
-    academicYear: defaults?.academicYear || '2569',
+    semester: defaultSem,
+    academicYear: defaultAy,
     departmentGroup: 'กลุ่มบริหารวิชาการ',
     planName: 'แผนงานบริหารจัดการศึกษา',
     schoolName: defaults?.schoolName || 'โรงเรียนบ้านหาดเค็ด',
@@ -438,7 +443,7 @@ export function createEmptyProjectReport(defaults?: {
     prefaceSignerPosition: 'หัวหน้ากลุ่มสาระฯ/งาน/โครงการ',
 
     garudaImageUrl: '',
-    memoDocNo: `พิเศษ/${defaults?.academicYear || '2569'}`,
+    memoDocNo: `พิเศษ/${defaultAy}`,
     memoDay: todayDay,
     memoMonth: todayMonth,
     memoYear: todayBeYear,

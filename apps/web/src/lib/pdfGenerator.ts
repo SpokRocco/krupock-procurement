@@ -43,6 +43,58 @@ async function fetchFontAsDataUrl(url: string): Promise<string | null> {
 }
 
 /**
+ * Tiny zero-dependency inline auto-fit script injected into A4 Infographic HTML documents.
+ * Measures `.a4-fit-content` inside any `.a4-page[data-auto-fit="true"]` and proportionally
+ * scales content down if it exceeds standard A4 dimensions (210×297mm or 297×210mm),
+ * guaranteeing ZERO clipping and ZERO page-2 spillover in Preview, Print, and PDF!
+ */
+export function buildA4AutoFitScript(): string {
+  return `<script>
+(function () {
+  function fitAll() {
+    var pages = document.querySelectorAll('.a4-page[data-auto-fit="true"]');
+    for (var i = 0; i < pages.length; i++) {
+      var page = pages[i];
+      var inner = page.querySelector('.a4-fit-content');
+      if (!inner) continue;
+      inner.style.transform = '';
+      inner.style.transformOrigin = '';
+      inner.style.width = '';
+      var cs = window.getComputedStyle(page);
+      var padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      var padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      var availW = page.clientWidth - padX;
+      var availH = page.clientHeight - padY;
+      if (availW <= 10 || availH <= 10) continue;
+      var needW = inner.scrollWidth;
+      var needH = inner.scrollHeight;
+      if (needW <= 0 || needH <= 0) continue;
+      var scale = Math.min(1, availW / needW, availH / needH);
+      if (scale < 0.995) {
+        var s = Math.max(0.5, Math.floor(scale * 1000) / 1000);
+        inner.style.transformOrigin = 'top left';
+        inner.style.width = (availW / s) + 'px';
+        inner.style.transform = 'scale(' + s + ')';
+      }
+    }
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', fitAll);
+  } else {
+    fitAll();
+  }
+  window.addEventListener('load', fitAll);
+  window.addEventListener('beforeprint', fitAll);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(fitAll);
+  }
+  setTimeout(fitAll, 120);
+  setTimeout(fitAll, 450);
+})();
+</script>`;
+}
+
+/**
  * Canonical self-hosted `@font-face` declarations mapping all Thai government Sarabun names
  * (`TH Sarabun New`, `TH SarabunPSK`, `TH SarabunIT๙`, `Sarabun`) to our bundled local
  * `/fonts/THSarabunNew-*.ttf` files.
@@ -576,14 +628,23 @@ export async function generateA4PdfFromIframe(
 
     const rect = el.getBoundingClientRect();
     const isA4Section = el.classList.contains('a4-page') || el.classList.contains('a4-sheet');
+    const isAutoFitA4 = el.getAttribute('data-auto-fit') === 'true';
     const rawW = isA4Section ? el.offsetWidth || stdPx.w : Math.max(el.scrollWidth, rect.width, stdPx.w);
     const rawH = isA4Section ? el.offsetHeight || stdPx.h : Math.max(el.scrollHeight, rect.height, stdPx.h);
-    // Avoid micro-shrink from 1-4px rounding when an .a4-page matches standard A4 dimensions
+    // Lock auto-fit A4 infographic sheets strictly to canonical A4 dimensions (zero clipping/overflow!)
     const captureW = Math.round(
-      isA4Section && Math.abs(rawW - stdPx.w) <= 6 ? stdPx.w : Math.max(rawW, stdPx.w)
+      isAutoFitA4
+        ? stdPx.w
+        : isA4Section && Math.abs(rawW - stdPx.w) <= 6
+        ? stdPx.w
+        : Math.max(rawW, stdPx.w)
     );
     const captureH = Math.round(
-      isA4Section && Math.abs(rawH - stdPx.h) <= 6 ? stdPx.h : Math.max(rawH, stdPx.h)
+      isAutoFitA4
+        ? stdPx.h
+        : isA4Section && Math.abs(rawH - stdPx.h) <= 6
+        ? stdPx.h
+        : Math.max(rawH, stdPx.h)
     );
 
     let canvas: HTMLCanvasElement;
@@ -804,8 +865,8 @@ export async function exportInfographicPngFromIframe(
 }
 
 /**
- * Exports a colorful full-width Infographic Poster to a SINGLE-SHEET full-bleed PDF
- * sized cleanly to the exact aspect ratio of the infographic (NEVER cuts or splits to A4!).
+ * Exports a colorful Infographic Poster into a SINGLE standard A4 PDF page
+ * (297×210mm Landscape or 210×297mm Portrait), proportionally fitted to A4 with zero overflow.
  */
 export async function generateSingleSheetInfographicPdfFromIframe(
   iframe: HTMLIFrameElement,
@@ -826,19 +887,34 @@ export async function generateSingleSheetInfographicPdfFromIframe(
   const target = doc.querySelector<HTMLElement>(selector) || doc.body;
   const canvas = await renderInfographicElementToCanvas(target, doc, compactSvgFontCss, 2);
 
-  const widthMm = 360;
-  const heightMm = Math.max(160, Math.round((canvas.height / Math.max(1, canvas.width)) * widthMm));
-  const orientation = widthMm >= heightMm ? 'landscape' : 'portrait';
+  const isLandscape = canvas.width >= canvas.height;
+  const pageWidthMm = isLandscape ? 297 : 210;
+  const pageHeightMm = isLandscape ? 210 : 297;
+  const orientation = isLandscape ? 'landscape' : 'portrait';
 
   const pdf = new jsPDF({
     orientation,
     unit: 'mm',
-    format: [widthMm, heightMm],
+    format: 'a4',
     compress: true,
   });
 
+  const marginMm = 4;
+  const maxW = pageWidthMm - marginMm * 2;
+  const maxH = pageHeightMm - marginMm * 2;
+  const ratio = canvas.width / Math.max(1, canvas.height);
+
+  let drawW = maxW;
+  let drawH = drawW / ratio;
+  if (drawH > maxH) {
+    drawH = maxH;
+    drawW = drawH * ratio;
+  }
+  const offsetX = (pageWidthMm - drawW) / 2;
+  const offsetY = (pageHeightMm - drawH) / 2;
+
   const imgData = canvas.toDataURL('image/png');
-  pdf.addImage(imgData, 'PNG', 0, 0, widthMm, heightMm, undefined, 'FAST');
+  pdf.addImage(imgData, 'PNG', offsetX, offsetY, drawW, drawH, undefined, 'FAST');
 
   const safeName = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
   const blob = pdf.output('blob');

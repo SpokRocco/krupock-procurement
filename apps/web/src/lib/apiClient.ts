@@ -82,6 +82,8 @@ export interface SiteSettingsDto {
   tagline_th: string;
   organization_name_th: string;
   director_name_th: string;
+  active_academic_year?: string;
+  active_semester?: '1' | '2';
   show_room_number?: boolean;
   logo_light_url: string;
   logo_dark_url: string;

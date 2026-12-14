@@ -1,5 +1,9 @@
 import React, { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import {
+  resolveObecAcademicInfoFromDate,
+  resolveObecAcademicYearFromMonthKey,
+} from '@obec/shared';
 import { Check, Edit3, GraduationCap, Sparkles } from 'lucide-react';
 import { apiRequest } from '../../lib/apiClient';
 import { useAuth } from '../../context/AuthContext';
@@ -54,6 +58,14 @@ export function formatThaiMonthKey(monthKey: string): string {
   return `${found?.label || m[2]} พ.ศ. ${m[1]}`;
 }
 
+export function formatThaiMonthWithObecYear(monthKey: string): string {
+  return resolveObecAcademicYearFromMonthKey(monthKey).monthWithAcademicLabel;
+}
+
+export function getDefaultObecMonthKey(): string {
+  return resolveObecAcademicInfoFromDate().monthKey;
+}
+
 interface ThaiMonthYearPickerProps {
   monthKey: string; // e.g. '2569-12'
   onChange: (nextMonthKey: string) => void;
@@ -66,9 +78,10 @@ export const ThaiMonthYearPicker: React.FC<ThaiMonthYearPickerProps> = ({
   label = 'เดือน / ปี พ.ศ.:',
 }) => {
   const parts = /^(\d{4})-(\d{2})$/.exec(monthKey);
-  const curYearNum = Number(parts ? parts[1] : 2569) || 2569;
+  const obecMeta = resolveObecAcademicYearFromMonthKey(monthKey);
+  const curYearNum = Number(parts ? parts[1] : obecMeta.calendarBeYear) || Number(obecMeta.calendarBeYear);
   const curYear = String(curYearNum);
-  const curMonth = parts ? parts[2] : '12';
+  const curMonth = parts ? parts[2] : obecMeta.monthNum;
   const minYear = Math.min(2565, curYearNum - 3);
   const maxYear = Math.max(2585, curYearNum + 10);
   const years = Array.from({ length: maxYear - minYear + 1 }, (_, i) => String(minYear + i));
@@ -129,6 +142,12 @@ export const ThaiMonthYearPicker: React.FC<ThaiMonthYearPickerProps> = ({
       >
         ▶
       </button>
+      <span
+        title="นับปีการศึกษาตามหลักสูตร สพฐ. (เทอม 1: พ.ค.–ต.ค. · เทอม 2: พ.ย.–เม.ย.)"
+        className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-[10.5px] font-black whitespace-nowrap"
+      >
+        {obecMeta.termFullLabel}
+      </span>
     </div>
   );
 };

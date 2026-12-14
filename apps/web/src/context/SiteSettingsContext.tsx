@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { resolveObecAcademicInfoFromDate } from '@obec/shared';
 import {
   apiRequest,
   CmsPublicBootstrapDto,
@@ -105,6 +106,9 @@ export function formatGradeRoom(
 interface SiteSettingsContextValue {
   siteSettings: SiteSettingsDto;
   showRoomNumber: boolean;
+  activeAcademicYear: string;
+  activeSemester: '1' | '2';
+  activeTermLabel: string;
   formatGrade: (grade: string, room?: string | null) => string;
   publicMenus: MenuNodeDto[];
   contents: CmsPublicContentDto[];
@@ -126,6 +130,13 @@ export const SiteSettingsProvider: React.FC<{ children: React.ReactNode }> = ({ 
   });
 
   const siteSettings = data?.siteSettings || FALLBACK_SITE_SETTINGS;
+  const obecNow = resolveObecAcademicInfoFromDate();
+  const activeAcademicYear = siteSettings.active_academic_year || obecNow.academicYear;
+  const activeSemester: '1' | '2' =
+    siteSettings.active_semester === '1' || siteSettings.active_semester === '2'
+      ? siteSettings.active_semester
+      : obecNow.semester;
+  const activeTermLabel = `ภาคเรียนที่ ${activeSemester} ปีการศึกษา ${activeAcademicYear}`;
   const showRoomNumber = Boolean(siteSettings.show_room_number ?? false);
   const formatGrade = (grade: string, room?: string | null) =>
     formatGradeRoom(grade, room, showRoomNumber);
@@ -181,6 +192,9 @@ export const SiteSettingsProvider: React.FC<{ children: React.ReactNode }> = ({ 
       value={{
         siteSettings,
         showRoomNumber,
+        activeAcademicYear,
+        activeSemester,
+        activeTermLabel,
         formatGrade,
         publicMenus,
         contents,

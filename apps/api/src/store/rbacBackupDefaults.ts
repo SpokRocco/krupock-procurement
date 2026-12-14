@@ -61,6 +61,38 @@ export function ensureRbacBackupDefaults(db: PlatformDatabase): void {
     });
   }
 
+  // Ensure Classroom Administration Menu: Academic Calendar & Teacher PA Work Log (/classroom/academic-calendar)
+  if (
+    !db.navigationMenus.some(
+      (m) => m.id === 'menu-cls-academic-calendar' || m.route_path === '/classroom/academic-calendar'
+    )
+  ) {
+    db.navigationMenus.push({
+      id: 'menu-cls-academic-calendar',
+      parent_id: 'menu-cls-root',
+      pillar_group: 'CLASSROOM',
+      title_th: 'ปฏิทินปีการศึกษา & บันทึกงาน PA',
+      title_en: 'Academic Calendar & PA Evidence',
+      slug: 'classroom-academic-calendar',
+      route_path: '/classroom/academic-calendar',
+      icon_name: 'Calendar',
+      sort_order: 19,
+      is_visible: true,
+      is_system_locked: false,
+      allowed_role_codes: ['SUPER_ADMIN', 'EXECUTIVE', 'MODULE_LEAD', 'TEACHER_STAFF'],
+      menu_type: 'INTERNAL',
+      menu_scope: 'ADMIN',
+      config_json: {
+        subtitle:
+          'ตารางงานประจำปีการศึกษา สพฐ. ประชุม อบรม กิจกรรม แนบภาพถ่ายหลักฐาน เพื่อวางแผนจัดทำรายงานผลการปฏิบัติงาน ว PA',
+        badgeText: 'ปฏิทิน PA',
+        iconGradient: 'violet',
+        fields: [],
+      },
+      updatedAt: nowIso,
+    });
+  }
+
   // Ensure Super Admin Menu: Teacher Permissions & Invite Codes (/system/permissions)
   if (
     !db.navigationMenus.some(

@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { resolveObecAcademicYearFromMonthKey } from '@obec/shared';
 import { FileDown, FileText, Loader2, Printer, X } from 'lucide-react';
 import { generateA4PdfFromIframe, OFFICIAL_TH_SARABUN_FONT_CSS, triggerBlobDownload } from '../../lib/pdfGenerator';
 import { downloadGenuineDocxFromHtml } from '../../lib/apiClient';
@@ -65,11 +66,19 @@ function fmtMoney(n: number): string {
   return Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function parseThaiMonthAndYear(monthKey: string): { monthName: string; beYear: string } {
-  const m = /^(\d{4})-(\d{2})$/.exec(monthKey.trim());
-  const beYear = m ? m[1] : '2569';
-  const found = m ? THAI_MONTHS.find((x) => x.num === m[2]) : null;
-  return { monthName: found?.label || 'ธันวาคม', beYear };
+function parseThaiMonthAndYear(monthKey: string): {
+  monthName: string;
+  beYear: string;
+  academicYear: string;
+  semester: '1' | '2';
+} {
+  const info = resolveObecAcademicYearFromMonthKey(monthKey);
+  return {
+    monthName: info.monthName,
+    beYear: info.calendarBeYear,
+    academicYear: info.academicYear,
+    semester: info.semester,
+  };
 }
 
 /**
@@ -111,7 +120,7 @@ export function buildHadketBookFormA4LandscapeHtml(params: {
     forWord = false,
   } = params;
 
-  const { monthName, beYear } = parseThaiMonthAndYear(monthKey);
+  const { monthName, beYear, academicYear, semester } = parseThaiMonthAndYear(monthKey);
   const wordNs = forWord
     ? 'xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"'
     : '';
@@ -308,7 +317,8 @@ export function buildHadketBookFormA4LandscapeHtml(params: {
         <div class="hdr-line1">${esc(customHeaderText.trim() || 'แบบบันทึกการออมทรัพย์')}</div>
         <div class="hdr-line2">${esc(schoolName)} สังกัด${esc(affiliation)}</div>
         <div class="hdr-line3">
-          <b>ปีการศึกษา</b><span class="dot-val">${esc(beYear)}</span>
+          <b>ภาคเรียนที่</b><span class="dot-val" style="min-width:34pt;">${esc(semester)}</span>
+          &nbsp;&nbsp;<b>ปีการศึกษา</b><span class="dot-val">${esc(academicYear)}</span>
           &nbsp;&nbsp;<b>ชั้น</b><span class="dot-val" style="min-width:110pt;">${esc(gradeLevel)}</span>
         </div>
       </div>

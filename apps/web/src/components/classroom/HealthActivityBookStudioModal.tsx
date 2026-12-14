@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getObecTermMonthRange } from '@obec/shared';
 import {
   Activity,
   BookOpen,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, downloadGenuineDocxFromHtml } from '../../lib/apiClient';
+import { useSiteSettings } from '../../context/SiteSettingsContext';
 import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGenerator';
 import { formatThaiMonthKey, ThaiMonthYearPicker } from './HomeroomSetupBar';
 import {
@@ -78,21 +80,24 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
   onToast,
 }) => {
   const qc = useQueryClient();
+  const { siteSettings, activeAcademicYear, activeSemester } = useSiteSettings();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [activity, setActivity] = useState<HealthBookActivity>(initialActivity);
   const [mode, setMode] = useState<'monthly' | 'full_bound_book'>(initialMode);
   const [pdfBusy, setPdfBusy] = useState(false);
 
-  // Term / Month Range for Full Bound Book
-  const [startMonth, setStartMonth] = useState('2569-11');
-  const [endMonth, setEndMonth] = useState('2570-03');
-  const [termRangeLabel, setTermRangeLabel] = useState('ภาคเรียนที่ 2 ปีการศึกษา 2569');
-  const [academicYearLabel, setAcademicYearLabel] = useState('ปีการศึกษา 2569');
-
-  // Cover & Optional Health Criteria Analysis Toggle
-  const [coverTheme, setCoverTheme] = useState<HealthCoverThemeKey>(
-    initialActivity === 'brushing' ? 'sky_dental' : 'emerald_school'
+  const initPreset = getObecTermMonthRange(
+    activeAcademicYear,
+    activeSemester === '1' ? 'TERM_1' : 'TERM_2'
   );
+  // Term / Month Range for Full Bound Book (strictly OBEC Academic Year!)
+  const [startMonth, setStartMonth] = useState(initPreset.startMonth);
+  const [endMonth, setEndMonth] = useState(initPreset.endMonth);
+  const [termRangeLabel, setTermRangeLabel] = useState(initPreset.termRangeLabel);
+  const [academicYearLabel, setAcademicYearLabel] = useState(initPreset.academicYearLabel);
+
+  // Cover (Default: Official ปพ.5 Double-Border Standard!) & Optional Student Analysis Toggle
+  const [coverTheme, setCoverTheme] = useState<HealthCoverThemeKey>('obec_pp5');
   const [showAutoStrengths, setShowAutoStrengths] = useState(true);
   const [includeHealthAnalysis, setIncludeHealthAnalysis] = useState(true);
 
@@ -123,22 +128,20 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
     if (!open) return;
     setActivity(initialActivity);
     setMode(initialMode);
-    setCoverTheme(initialActivity === 'brushing' ? 'sky_dental' : 'emerald_school');
   }, [open, initialActivity, initialMode]);
 
   // Update cover defaults smoothly when switching between Milk and Brushing books
   useEffect(() => {
-    setCoverTheme(activity === 'brushing' ? 'sky_dental' : 'emerald_school');
     setTpl((prev) => ({
       ...prev,
       coverTitle:
         activity === 'brushing'
-          ? 'สมุดบันทึกการแปรงฟันนักเรียน'
-          : 'สมุดบันทึกการดื่มนมโรงเรียน',
+          ? 'แบบบันทึกการแปรงฟันนักเรียน'
+          : 'แบบบันทึกการดื่มนมโรงเรียน',
       coverSubtitle:
         activity === 'brushing'
-          ? 'โครงการส่งเสริมทันตสุขภาพในโรงเรียน · ฝึกวินัยแปรงฟันหลังอาหารกลางวัน สพฐ.'
-          : 'โครงการอาหารเสริม (นม) โรงเรียน · ส่งเสริมภาวะโภชนาการสูงดีสมวัย สพฐ.',
+          ? 'เอกสารธุรการชั้นเรียน · โครงการส่งเสริมทันตสุขภาพในโรงเรียน สพฐ.'
+          : 'เอกสารธุรการชั้นเรียน · โครงการอาหารเสริม (นม) โรงเรียน สพฐ.',
     }));
   }, [activity]);
 
@@ -224,6 +227,7 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
       termRangeLabel: mode === 'full_bound_book' ? termRangeLabel : formatThaiMonthKey(monthKey),
       academicYearLabel,
       coverTheme,
+      logoUrl: siteSettings.logo_light_url || '',
       showAutoStrengths,
       includeHealthAnalysis,
       tpl,
@@ -249,14 +253,19 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
     includeHealthAnalysis,
     tpl,
     homeroomTeachers,
+    siteSettings.logo_light_url,
   ]);
 
   if (!open) return null;
 
+  const indPagesCount =
+    includeHealthAnalysis && (b?.studentCount || 0) > 0
+      ? Math.ceil((b?.studentCount || 0) / 14)
+      : 0;
   const totalPages =
-    (mode === 'full_bound_book' ? 1 : 0) +
+    (mode === 'full_bound_book' ? 2 : 0) +
     (b?.months?.length || 1) +
-    (includeHealthAnalysis ? 1 : 0);
+    (includeHealthAnalysis ? 1 + indPagesCount : 0);
 
   const actTag = activity === 'milk' ? 'ดื่มนมโรงเรียน' : 'แปรงฟันนักเรียน';
   const baseName = `${actTag}_${mode === 'full_bound_book' ? 'ทั้งเล่ม' : 'รายเดือน'}_${gradeLevel}_${effectiveStart}`;
@@ -317,7 +326,7 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
           <div>
             <h3 className="text-sm sm:text-base font-black flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-amber-300" />
-              สตูดิโอออกรายงาน &amp; รูปเล่ม{actTag} (เทมเพลตมาตรฐานเดียวกับสมุดออมเงิน · A4 แนวนอน)
+              สตูดิโอออกรายงาน &amp; รูปเล่ม{actTag} (ต้นแบบ ปพ.5 สพฐ. · A4 แนวนอน)
             </h3>
             <p className="text-[11px] text-white/90">
               ชั้น {gradeLevel} · รวม {totalPages} หน้า A4 แนวนอน · ฟอนต์ TH Sarabun New ตรงตัวอย่างก่อนพิมพ์ 100%
@@ -438,7 +447,7 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
               className="accent-emerald-600 w-3.5 h-3.5"
             />
             <Activity className="w-3.5 h-3.5 text-emerald-600" />
-            <span>เพิ่มหน้าวิเคราะห์ตามเกณฑ์สุขภาพ (กรมอนามัย / สพฐ.) ท้ายรายงาน</span>
+            <span>แนบหน้าวิเคราะห์ผู้เรียน &amp; เกณฑ์สุขภาพ (กรมอนามัย / สพฐ.) ท้ายเล่ม</span>
           </label>
         </div>
 
@@ -456,40 +465,31 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
         {mode === 'full_bound_book' && (
           <div className="px-4 py-2 bg-amber-50 dark:bg-slate-900 border-b border-amber-200 dark:border-slate-800 flex flex-wrap items-center gap-3 text-[11px]">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-black text-amber-900 dark:text-amber-200">ช่วงรูปเล่ม:</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setStartMonth('2569-05');
-                  setEndMonth('2569-10');
-                  setTermRangeLabel('ภาคเรียนที่ 1 ปีการศึกษา 2569 (พ.ค. – ต.ค. 69)');
-                }}
-                className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
-              >
-                เทอม 1/2569
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStartMonth('2569-11');
-                  setEndMonth('2570-03');
-                  setTermRangeLabel('ภาคเรียนที่ 2 ปีการศึกษา 2569 (พ.ย. 69 – มี.ค. 70)');
-                }}
-                className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
-              >
-                เทอม 2/2569
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStartMonth('2569-05');
-                  setEndMonth('2570-03');
-                  setTermRangeLabel('ตลอดปีการศึกษา 2569 (พ.ค. 69 – มี.ค. 70)');
-                }}
-                className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
-              >
-                ทั้งปี 2569
-              </button>
+              <span className="font-black text-amber-900 dark:text-amber-200">ช่วงรูปเล่ม (ปีการศึกษา สพฐ.):</span>
+              {(['TERM_1', 'TERM_2', 'FULL_YEAR'] as const).map((presetKey) => {
+                const rng = getObecTermMonthRange(activeAcademicYear, presetKey);
+                const lbl =
+                  presetKey === 'TERM_1'
+                    ? `เทอม 1/${activeAcademicYear}`
+                    : presetKey === 'TERM_2'
+                    ? `เทอม 2/${activeAcademicYear}`
+                    : `ทั้งปี ${activeAcademicYear}`;
+                return (
+                  <button
+                    key={presetKey}
+                    type="button"
+                    onClick={() => {
+                      setStartMonth(rng.startMonth);
+                      setEndMonth(rng.endMonth);
+                      setTermRangeLabel(rng.termRangeLabel);
+                      setAcademicYearLabel(rng.academicYearLabel);
+                    }}
+                    className="px-2 py-0.5 rounded-full bg-white border border-amber-300 font-bold cursor-pointer hover:bg-amber-100"
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
               <ThaiMonthYearPicker monthKey={startMonth} onChange={setStartMonth} label="ตั้งแต่" />
               <ThaiMonthYearPicker monthKey={endMonth} onChange={setEndMonth} label="ถึง" />
             </div>
@@ -500,6 +500,7 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
                 onChange={(e) => setCoverTheme(e.target.value as HealthCoverThemeKey)}
                 className="rounded-lg border border-amber-300 bg-white px-2 py-1 font-bold"
               >
+                <option value="obec_pp5">ปกมาตรฐาน ปพ.5 สพฐ. (กรอบคู่ราชการ · แนะนำ)</option>
                 <option value="emerald_school">ปกสีเขียวมรกต (นมโรงเรียน)</option>
                 <option value="sky_dental">ปกสีฟ้าสดใส (ทันตสุขภาพ)</option>
                 <option value="royal_gold">ปกสีทองราชการ</option>

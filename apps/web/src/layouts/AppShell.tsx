@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BRAND_CREATOR_INFO,
+  getObecAcademicYearOptions,
   PILLAR_METADATA,
   PillarGroup,
+  resolveObecAcademicInfoFromDate,
   ROLE_METADATA,
 } from '@obec/shared';
 import {
@@ -101,7 +103,12 @@ const ICON_GRADIENT_MAP: Record<string, string> = {
   violet: 'from-violet-500 to-fuchsia-600',
 };
 
-const TERMS = ['ภาคเรียนที่ 2/2569', 'ภาคเรียนที่ 1/2569', 'ภาคเรียนที่ 1/2570'];
+const OBEC_DEFAULT_INFO = resolveObecAcademicInfoFromDate();
+const OBEC_YEAR_RANGE = getObecAcademicYearOptions(OBEC_DEFAULT_INFO.academicYear, 1, 2);
+const TERMS = OBEC_YEAR_RANGE.flatMap((y) => [
+  `ภาคเรียนที่ 2/${y}`,
+  `ภาคเรียนที่ 1/${y}`,
+]);
 
 export const AppShell: React.FC<AppShellProps> = ({
   currentRoute,
@@ -892,9 +899,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                 <select
                   value={academicTerm}
                   onChange={(e) => setAcademicTerm(e.target.value)}
+                  title="ปีการศึกษาและภาคเรียนตามหลักสูตร สพฐ. (เทอม 1: พ.ค.–ต.ค. · เทอม 2: พ.ย.–เม.ย.)"
                   className="appearance-none rounded-full border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 pl-3 pr-7 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus:border-amber-400"
                 >
-                  {TERMS.map((t) => (
+                  {Array.from(new Set([academicTerm, ...TERMS])).map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { TeacherTimetableSlotDto, TimetableColorKey } from '../../lib/apiClient';
 import {
+  buildA4AutoFitScript,
   exportInfographicPngFromIframe,
   generateA4PdfFromIframe,
   generateSingleSheetInfographicPdfFromIframe,
@@ -361,7 +362,7 @@ export function buildTimetableInfographicHtml(params: {
   <title>${esc(docTitle)} (อินโฟกราฟิกสีสัน) — ${esc(teacherName)}</title>
   <style>
     ${OFFICIAL_TH_SARABUN_FONT_CSS}
-    @page { size: landscape; margin: 0; }
+    @page { size: A4 landscape; margin: 0; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     html, body {
       margin: 0;
@@ -371,12 +372,11 @@ export function buildTimetableInfographicHtml(params: {
     }
     .infographic-poster {
       position: relative;
-      width: 100%;
-      min-width: 1120px;
-      max-width: 1440px;
+      width: 297mm;
+      height: 210mm;
       margin: 0 auto;
-      padding: 24px 28px 22px;
-      border-radius: 28px;
+      padding: 16px 20px 14px;
+      border-radius: 18px;
       overflow: hidden;
       ${posterBgStyle}
       box-shadow: 0 22px 60px rgba(0,0,0,0.35);
@@ -390,9 +390,11 @@ export function buildTimetableInfographicHtml(params: {
     .poster-inner {
       position: relative;
       z-index: 2;
+      min-height: 100%;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      justify-content: space-between;
+      gap: 12px;
     }
     .hero-banner {
       border-radius: 24px;
@@ -649,20 +651,19 @@ export function buildTimetableInfographicHtml(params: {
     @media print {
       html, body { background: transparent !important; padding: 0 !important; margin: 0 !important; }
       .infographic-poster {
-        width: 100% !important;
-        max-width: none !important;
+        width: 297mm !important;
+        height: 210mm !important;
         border-radius: 0 !important;
         box-shadow: none !important;
         margin: 0 !important;
-        zoom: 0.72;
       }
     }
   </style>
 </head>
 <body data-orientation="landscape">
-  <div class="infographic-poster">
+  <div class="a4-page infographic-poster" data-orientation="landscape" data-preserve-bg="true" data-auto-fit="true">
     <div class="bg-overlay"></div>
-    <div class="poster-inner">
+    <div class="poster-inner a4-fit-content">
       <div class="hero-banner">
         <div>
           <span class="hero-tag">✨ ${esc(schoolName)} · ${esc(affiliation)}</span>
@@ -714,6 +715,7 @@ export function buildTimetableInfographicHtml(params: {
       }
     </div>
   </div>
+  ${buildA4AutoFitScript()}
 </body>
 </html>`;
 }

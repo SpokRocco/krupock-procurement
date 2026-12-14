@@ -86,6 +86,14 @@ cmsRouter.put(
       organization_name_th: data.organization_name_th ?? current.organization_name_th,
       director_name_th:
         data.director_name_th !== undefined ? data.director_name_th : current.director_name_th,
+      active_academic_year:
+        data.active_academic_year !== undefined
+          ? data.active_academic_year
+          : current.active_academic_year || db.settings.academicYear,
+      active_semester:
+        data.active_semester !== undefined
+          ? data.active_semester
+          : current.active_semester || (db.settings.semester === '1' ? '1' : '2'),
       show_room_number:
         data.show_room_number !== undefined
           ? Boolean(data.show_room_number)
@@ -154,6 +162,21 @@ cmsRouter.put(
     // Keep legacy school settings fields synced cleanly
     if (data.director_name_th !== undefined) {
       db.settings.directorName = data.director_name_th;
+    }
+    if (data.active_academic_year !== undefined) {
+      db.settings.academicYear = data.active_academic_year;
+      if (db.academicSchoolConfig) {
+        db.academicSchoolConfig.academic_year = data.active_academic_year;
+      }
+    }
+    if (data.active_semester !== undefined) {
+      db.settings.semester = data.active_semester;
+      if (db.academicSchoolConfig) {
+        db.academicSchoolConfig.semester = data.active_semester;
+      }
+    }
+    if ((data.active_academic_year !== undefined || data.active_semester !== undefined) && db.academicSchoolConfig) {
+      db.academicSchoolConfig.timetable_term_label = `ภาคเรียนที่ ${db.settings.semester} ปีการศึกษา ${db.settings.academicYear}`;
     }
     if (data.footer_config?.address !== undefined && data.footer_config.address.trim()) {
       db.settings.address = data.footer_config.address;

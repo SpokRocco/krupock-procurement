@@ -1,4 +1,4 @@
-import { THAI_MONTHS } from './HomeroomSetupBar';
+import { resolveObecAcademicYearFromMonthKey } from '@obec/shared';
 import { OFFICIAL_TH_SARABUN_FONT_CSS } from '../../lib/pdfGenerator';
 import {
   resolveEffectiveReportDateThai,
@@ -6,7 +6,12 @@ import {
 } from '../common/ReportTemplateSettingsPanel';
 
 export type HealthBookActivity = 'milk' | 'brushing';
-export type HealthCoverThemeKey = 'emerald_school' | 'sky_dental' | 'royal_gold' | 'indigo_obec';
+export type HealthCoverThemeKey =
+  | 'obec_pp5'
+  | 'emerald_school'
+  | 'sky_dental'
+  | 'royal_gold'
+  | 'indigo_obec';
 
 export interface HealthBookMonthSliceDto {
   month_key: string;
@@ -64,8 +69,8 @@ export interface HealthCriteriaAnalysisDto {
   recommendationsTh: string[];
 }
 
-const HEALTH_COVER_THEMES: Record<
-  HealthCoverThemeKey,
+const COLOR_HEALTH_THEMES: Record<
+  Exclude<HealthCoverThemeKey, 'obec_pp5'>,
   { bg: string; accent: string; pill: string; headingColor: string }
 > = {
   emerald_school: {
@@ -100,13 +105,6 @@ function esc(v: unknown): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function monthNameOf(mk: string): { monthName: string; beYear: string } {
-  const m = /^(\d{4})-(\d{2})$/.exec((mk || '').trim());
-  const beYear = m ? m[1] : '2569';
-  const found = m ? THAI_MONTHS.find((x) => x.num === m[2]) : null;
-  return { monthName: found?.label || mk, beYear };
 }
 
 function symbolForActivityCell(activity: HealthBookActivity, status: string): { text: string; cls: string } {
@@ -154,6 +152,112 @@ function buildSignatoriesRowHtml(tpl: ReportTemplateConfig, extraCoTeachers: Arr
   return `<div class="sig-row" style="justify-content:${teacherBlocks.length > 1 ? 'space-around' : 'flex-end'};">${teacherBlocks.join('')}</div>`;
 }
 
+interface HealthIndividualStudentAnalysisRow {
+  student_id: string;
+  student_number: number;
+  full_name: string;
+  doneDays: number;
+  recordedDays: number;
+  pct: number;
+  levelTh: string;
+  healthStatusText: string;
+  guidanceTh: string;
+}
+
+function computeHealthIndividualStudentAnalysis(
+  activity: HealthBookActivity,
+  months: HealthBookMonthSliceDto[],
+  healthAnalysis?: HealthCriteriaAnalysisDto | null
+): {
+  rows: HealthIndividualStudentAnalysisRow[];
+  excellentCount: number;
+  passCount: number;
+  supportCount: number;
+} {
+  const isMilk = activity === 'milk';
+  const attentionMap = new Map(
+    (healthAnalysis?.attentionStudents || []).map((a) => [a.student_id, a])
+  );
+  const byStu = new Map<
+    string,
+    {
+      student_id: string;
+      student_number: number;
+      full_name: string;
+      doneDays: number;
+      recordedDays: number;
+    }
+  >();
+
+  for (const mo of months) {
+    for (const r of mo.rows || []) {
+      const cur = byStu.get(r.student_id) || {
+        student_id: r.student_id,
+        student_number: r.student_number,
+        full_name: r.full_name,
+        doneDays: 0,
+        recordedDays: 0,
+      };
+      cur.doneDays += Number(r.doneDays || 0);
+      cur.recordedDays += Number(r.recordedDays || 0);
+      byStu.set(r.student_id, cur);
+    }
+  }
+
+  const list = Array.from(byStu.values()).sort((a, b) => a.student_number - b.student_number);
+  let excellentCount = 0;
+  let passCount = 0;
+  let supportCount = 0;
+
+  const rows: HealthIndividualStudentAnalysisRow[] = list.map((s) => {
+    const pct = s.recordedDays > 0 ? Math.round((s.doneDays / s.recordedDays) * 100) : 0;
+    const att = attentionMap.get(s.student_id);
+    const healthStatusText = att
+      ? `${att.wfh_status} / ${att.hfa_status}${att.bmi ? ` (BMI ${att.bmi})` : ''}`
+      : 'เกณฑ์ปกติ / สมส่วน';
+
+    let levelTh = '';
+    let guidanceTh = '';
+    if (s.recordedDays === 0) {
+      levelTh = 'รอข้อมูลบันทึก';
+      supportCount += 1;
+      guidanceTh = isMilk
+        ? 'เริ่มบันทึกการดื่มนมรายวันและตรวจติดตามภาวะโภชนาการตามเกณฑ์กรมอนามัย'
+        : 'เริ่มบันทึกการแปรงฟันหลังอาหารกลางวันและตรวจความพร้อมอุปกรณ์แปรงฟัน';
+    } else if (pct >= 90 && !att) {
+      levelTh = 'ดีเยี่ยม (≥90%)';
+      excellentCount += 1;
+      guidanceTh = isMilk
+        ? 'มีวินัยการดื่มนมดีเยี่ยม ชื่นชมเสริมแรงและรักษาพฤติกรรมโภชนาการสมวัยต่อเนื่อง'
+        : 'มีวินัยการแปรงฟันดีเยี่ยม เป็นแบบอย่างสุขอนามัยช่องปากประจำชั้นเรียน';
+    } else if (pct >= 80 && !att) {
+      levelTh = 'ผ่านเกณฑ์ (80–89%)';
+      passCount += 1;
+      guidanceTh = isMilk
+        ? 'ส่งเสริมให้ดื่มนมหมดกล่องครบทุกวันเรียนเพื่อเพิ่มความสูงสมวัย'
+        : 'กระตุ้นให้แปรงฟันหลังอาหารกลางวันอย่างสม่ำเสมอครบทุกวันเรียน';
+    } else {
+      levelTh = pct < 80 ? 'ต้องติดตาม (<80%)' : 'เฝ้าระวังโภชนาการ';
+      supportCount += 1;
+      guidanceTh =
+        att?.recommendation ||
+        (isMilk
+          ? 'ตรวจสอบสาเหตุการไม่ดื่มนม/แพ้นม และประสานผู้ปกครองดูแลโภชนาการรายบุคคล'
+          : 'ตรวจสอบอุปกรณ์แปรงสีฟัน-ยาสีฟัน และฝึกทักษะการแปรงฟันที่ถูกวิธีรายบุคคล');
+    }
+
+    return {
+      ...s,
+      pct,
+      levelTh,
+      healthStatusText,
+      guidanceTh,
+    };
+  });
+
+  return { rows, excellentCount, passCount, supportCount };
+}
+
 function buildHealthCriteriaAnalysisPageHtml(params: {
   activity: HealthBookActivity;
   gradeLabel: string;
@@ -162,8 +266,18 @@ function buildHealthCriteriaAnalysisPageHtml(params: {
   tpl: ReportTemplateConfig;
   homeroomTeachers: Array<{ fullName: string; position: string }>;
   pageNumberLabel: string;
+  showSignatures: boolean;
 }): string {
-  const { activity, gradeLabel, termRangeLabel, analysis, tpl, homeroomTeachers, pageNumberLabel } = params;
+  const {
+    activity,
+    gradeLabel,
+    termRangeLabel,
+    analysis,
+    tpl,
+    homeroomTeachers,
+    pageNumberLabel,
+    showSignatures,
+  } = params;
   const actLabel = activity === 'milk' ? 'การดื่มนมโรงเรียน' : 'การแปรงฟันหลังอาหารกลางวัน';
   const effectiveDate = resolveEffectiveReportDateThai(tpl);
   const badgeColor =
@@ -209,7 +323,7 @@ function buildHealthCriteriaAnalysisPageHtml(params: {
     analysis.attentionStudents.length === 0
       ? `<tr><td colspan="5" class="c" style="padding:8pt;color:#065f46;font-weight:700;">✓ นักเรียนทุกคนในชั้น ${esc(gradeLabel)} ผ่านเกณฑ์มาตรฐานสุขภาพและวินัย${esc(actLabel)}อย่างครบถ้วน</td></tr>`
       : analysis.attentionStudents
-          .slice(0, 7)
+          .slice(0, 6)
           .map(
             (st, idx) => `<tr>
               <td class="c">${idx + 1}</td>
@@ -223,17 +337,11 @@ function buildHealthCriteriaAnalysisPageHtml(params: {
 
   return `<div class="a4-page analysis-page" data-orientation="landscape">
     <div>
-      ${
-        tpl.headerText.trim()
-          ? `<div class="custom-hdr-strip"><span>${esc(tpl.headerText.trim())}</span><span>${esc(pageNumberLabel)}</span></div>`
-          : ''
-      }
       <div class="lhdr" style="margin-bottom:4pt;">
-        <div class="lh1">รายงานการวิเคราะห์ผลการปฏิบัติกิจกรรม${esc(actLabel)}ตามเกณฑ์สุขภาพ (กรมอนามัย / สพฐ.)</div>
+        <div class="lh1">ภาคผนวก ๑: รายงานการวิเคราะห์ผู้เรียนและเกณฑ์สุขภาพด้าน${esc(actLabel)} (กรมอนามัย / สพฐ.)</div>
         <div class="lh2">${esc(tpl.schoolName)} สังกัด${esc(tpl.affiliation)} · ชั้น ${esc(gradeLabel)} · ${esc(termRangeLabel)}</div>
       </div>
 
-      <!-- Summary Verdict Strip -->
       <div class="ana-kpi-row">
         <div class="ana-kpi">
           <div class="ana-kpi-l">อัตราปฏิบัติ${esc(actLabel)}</div>
@@ -261,7 +369,6 @@ function buildHealthCriteriaAnalysisPageHtml(params: {
         ผลการประเมินตามเกณฑ์โรงเรียนส่งเสริมสุขภาพ (กรมอนามัย กระทรวงสาธารณสุข): ${esc(analysis.activityEvaluationLevelTh)}
       </div>
 
-      <!-- 2-Column Criteria Charts + Recommendations -->
       <div class="ana-grid-2">
         <div class="ana-card">
           <div class="ana-card-title">1. เกณฑ์น้ำหนักตามเกณฑ์ส่วนสูง (กรมอนามัย 6 ระดับ)</div>
@@ -299,7 +406,7 @@ function buildHealthCriteriaAnalysisPageHtml(params: {
     </div>
 
     <div>
-      ${buildSignatoriesRowHtml(tpl, homeroomTeachers)}
+      ${showSignatures ? buildSignatoriesRowHtml(tpl, homeroomTeachers) : ''}
       <div class="page-footer-bar">
         <span>${esc(tpl.footerText.trim() || `${tpl.schoolName} · ระบบบริหารจัดการงานอนามัยโรงเรียน KRUPOCK.COM`)}</span>
         <span>${tpl.showReportDate ? `วันที่ออกรายงาน: ${esc(effectiveDate)}` : ''} · ${esc(pageNumberLabel)}</span>
@@ -309,8 +416,8 @@ function buildHealthCriteriaAnalysisPageHtml(params: {
 }
 
 /**
- * Unified Official A4 Landscape Report & Full Bound Book Builder
- * for BOTH School Milk Drinking & Toothbrushing (using exact same template architecture as Savings Book!)
+ * Unified Official A4 Landscape Book Builder — MODELED ON OFFICIAL OBEC ปพ.5 BOOK ARCHITECTURE
+ * Separate books for BOTH School Milk Drinking & Toothbrushing, with optional Student Analysis Appendix!
  */
 export function buildHealthActivityBookA4Html(params: {
   activity: HealthBookActivity;
@@ -319,6 +426,7 @@ export function buildHealthActivityBookA4Html(params: {
   termRangeLabel: string;
   academicYearLabel: string;
   coverTheme: HealthCoverThemeKey;
+  logoUrl?: string;
   showAutoStrengths: boolean;
   includeHealthAnalysis: boolean;
   tpl: ReportTemplateConfig;
@@ -338,6 +446,7 @@ export function buildHealthActivityBookA4Html(params: {
     termRangeLabel,
     academicYearLabel,
     coverTheme,
+    logoUrl = '',
     showAutoStrengths,
     includeHealthAnalysis,
     tpl,
@@ -352,30 +461,50 @@ export function buildHealthActivityBookA4Html(params: {
   } = params;
 
   const isMilk = activity === 'milk';
+  const isPp5Official = coverTheme === 'obec_pp5';
   const defaultTitle = isMilk
     ? 'แบบบันทึกการดื่มนมโรงเรียน'
     : 'แบบบันทึกการแปรงฟันหลังอาหารกลางวัน';
   const defaultCoverTitle = isMilk
-    ? 'สมุดบันทึกการดื่มนมโรงเรียน'
-    : 'สมุดบันทึกการแปรงฟันนักเรียน';
+    ? 'แบบบันทึกการดื่มนมโรงเรียน'
+    : 'แบบบันทึกการแปรงฟันนักเรียน';
   const defaultCoverSub = isMilk
-    ? 'โครงการอาหารเสริม (นม) โรงเรียน · ส่งเสริมภาวะโภชนาการสูงดีสมวัย สพฐ.'
-    : 'โครงการส่งเสริมทันตสุขภาพในโรงเรียน · ฝึกวินัยแปรงฟันหลังอาหารกลางวัน สพฐ.';
+    ? 'เอกสารธุรการชั้นเรียน · โครงการอาหารเสริม (นม) โรงเรียน สพฐ.'
+    : 'เอกสารธุรการชั้นเรียน · โครงการส่งเสริมทันตสุขภาพในโรงเรียน สพฐ.';
 
   const coverTitle = tpl.coverTitle.trim() || defaultCoverTitle;
   const coverSub = tpl.coverSubtitle.trim() || defaultCoverSub;
   const pageHeading = tpl.headerText.trim() || defaultTitle;
   const effectiveDate = resolveEffectiveReportDateThai(tpl);
-  const th = HEALTH_COVER_THEMES[coverTheme] || (isMilk ? HEALTH_COVER_THEMES.emerald_school : HEALTH_COVER_THEMES.sky_dental);
+  const colorTh =
+    coverTheme !== 'obec_pp5'
+      ? COLOR_HEALTH_THEMES[coverTheme] ||
+        (isMilk ? COLOR_HEALTH_THEMES.emerald_school : COLOR_HEALTH_THEMES.sky_dental)
+      : isMilk
+      ? COLOR_HEALTH_THEMES.emerald_school
+      : COLOR_HEALTH_THEMES.sky_dental;
+
   const wordNs = forWord
     ? 'xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"'
     : '';
 
   const days31 = Array.from({ length: 31 }, (_, i) => i + 1);
-  const totalPages =
-    (mode === 'full_bound_book' ? 1 : 0) +
-    months.length +
-    (includeHealthAnalysis && healthAnalysis ? 1 : 0);
+
+  // Individual student analysis chunks (14 students per landscape A4 page)
+  const indAnalysis = computeHealthIndividualStudentAnalysis(activity, months, healthAnalysis);
+  const indChunkSize = 14;
+  const indChunks: HealthIndividualStudentAnalysisRow[][] = [];
+  if (includeHealthAnalysis) {
+    if (indAnalysis.rows.length > 0) {
+      for (let i = 0; i < indAnalysis.rows.length; i += indChunkSize) {
+        indChunks.push(indAnalysis.rows.slice(i, i + indChunkSize));
+      }
+    }
+  }
+
+  const frontPagesCount = mode === 'full_bound_book' ? 2 : 0; // Cover + Guide/Summary (Pp.5 style)
+  const criteriaPagesCount = includeHealthAnalysis && healthAnalysis ? 1 : 0;
+  const totalPages = frontPagesCount + months.length + criteriaPagesCount + indChunks.length;
 
   const teacherDisplay =
     tpl.teacherName.trim() ||
@@ -385,74 +514,181 @@ export function buildHealthActivityBookA4Html(params: {
       .join(' · ') ||
     '(...................................................)';
 
+  // PAGE 1: OFFICIAL ปพ.5 COVER OR COLOR COVER
   const coverHtml =
     mode === 'full_bound_book'
-      ? `<div class="a4-page cover-page" data-orientation="landscape">
-          <div class="cover-frame">
-            <div class="cover-top">
-              <span class="badge">${isMilk ? '🥛 โครงการอาหารเสริม (นม) โรงเรียน · มาตรฐาน สพฐ.' : '🪥 โครงการส่งเสริมทันตสุขภาพ · มาตรฐานกรมอนามัย / สพฐ.'}</span>
-              <span class="badge">ระบบฐานข้อมูล KRUPOCK.COM · ${esc(academicYearLabel)}</span>
-            </div>
+      ? isPp5Official
+        ? `<div class="a4-page pp5-cover-page" data-orientation="landscape">
+            <div class="pp5-cover-box">
+              <div>
+                <p class="c" style="font-size:13.5pt;margin:0;">ตามหลักสูตรแกนกลางการศึกษาขั้นพื้นฐาน พุทธศักราช ๒๕๕๑ · งานธุรการชั้นเรียนและอนามัยโรงเรียน</p>
+                <div class="pp5-logo-box">
+                  ${
+                    logoUrl
+                      ? `<img src="${esc(logoUrl)}" crossorigin="anonymous" alt="ตราสถานศึกษา" style="max-width:68pt;max-height:68pt;object-fit:contain;" />`
+                      : 'ตราสถานศึกษา<br/>(ประทับ/วางโลโก้)'
+                  }
+                </div>
+                <p class="c b" style="font-size:24pt;margin:4pt 0 1pt;line-height:1.15;">${esc(coverTitle)}</p>
+                <p class="c b" style="font-size:15.5pt;margin:0 0 8pt;">(${esc(coverSub)})</p>
+                <p class="c" style="font-size:16pt;margin:3pt 0;">ระดับชั้น <b>${esc(gradeLabel)}</b> &nbsp;&nbsp;ช่วงเวลา <b>${esc(termRangeLabel)}</b></p>
+                <p class="c" style="font-size:16pt;margin:3pt 0;"><b>${esc(academicYearLabel)}</b> (นับปีการศึกษาตามหลักสูตรแกนกลาง สพฐ. พ.ค. – เม.ย.)</p>
+                <p class="c" style="font-size:15.5pt;margin:3pt 0;">ครูประจำชั้น <b>${esc(teacherDisplay)}</b>${tpl.directorName.trim() ? ` &nbsp;·&nbsp; ${esc(tpl.directorPosition || 'ผู้อำนวยการสถานศึกษา')} <b>${esc(tpl.directorName.trim())}</b>` : ''}</p>
+                <p class="c b" style="font-size:16.5pt;margin:8pt 0 1pt;">${esc(tpl.schoolName)}</p>
+                <p class="c" style="font-size:14pt;margin:0 0 8pt;">สำนักงานเขตพื้นที่การศึกษา/สังกัด ${esc(tpl.affiliation)}</p>
 
-            <div class="cover-center">
-              <div class="cover-school">${esc(tpl.schoolName)} · ${esc(tpl.affiliation)}</div>
-              <div class="cover-title">${esc(coverTitle)}</div>
-              <div class="cover-sub">${esc(coverSub)}</div>
-              <div class="cover-meta-pill">ชั้น ${esc(gradeLabel)} · ${esc(termRangeLabel)}</div>
-
-              <div class="kpi-grid">
-                <div class="kpi">
-                  <div class="kpi-l">นักเรียนทั้งหมด</div>
-                  <div class="kpi-v">${studentCount} คน</div>
-                </div>
-                <div class="kpi">
-                  <div class="kpi-l">${isMilk ? 'อัตราการดื่มนมครบ' : 'อัตราการแปรงฟันครบ'}</div>
-                  <div class="kpi-v">${overallCompliancePct}%</div>
-                </div>
-                <div class="kpi">
-                  <div class="kpi-l">ปฏิบัติครบ 100%</div>
-                  <div class="kpi-v">${perfect100StudentsCount} คน</div>
-                </div>
-                <div class="kpi">
-                  <div class="kpi-l">รวมจำนวนเดือนในเล่ม</div>
-                  <div class="kpi-v">${months.length} เดือน (${totalActiveDays} วัน)</div>
-                </div>
+                <table class="pp5-summary-tbl" style="width:84%;margin:4pt auto 0;">
+                  <thead>
+                    <tr>
+                      <th>นักเรียนทั้งหมด</th>
+                      <th>${isMilk ? 'อัตราการดื่มนมครบ' : 'อัตราการแปรงฟันครบ'}</th>
+                      <th>ปฏิบัติครบ 100%</th>
+                      <th>วันทำการที่บันทึก</th>
+                      <th>จำนวนเดือน / หน้า</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="c b">${studentCount} คน</td>
+                      <td class="c b">${overallCompliancePct}%</td>
+                      <td class="c b">${perfect100StudentsCount} คน</td>
+                      <td class="c b">${totalActiveDays} วัน</td>
+                      <td class="c b">${months.length} เดือน (${totalPages} หน้า)</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
 
-              ${
-                showAutoStrengths && healthAnalysis?.autoStrengths?.length
-                  ? `<div class="strength-box">
-                      <div class="strength-title" style="color:${th.headingColor};">จุดเด่นผลการดำเนินงานจากฐานข้อมูลจริง</div>
-                      <div class="strength-grid">
-                        ${healthAnalysis.autoStrengths.map((s) => `<div>• ${esc(s)}</div>`).join('')}
-                      </div>
-                    </div>`
-                  : ''
-              }
+              <div style="display:flex;justify-content:space-between;align-items:flex-end;border-top:0.8pt solid #94a3b8;padding-top:5pt;margin-top:6pt;font-size:12pt;color:#334155;">
+                <span>เอกสารงานธุรการชั้นเรียนรูปแบบมาตรฐาน ปพ.5 · ${esc(tpl.schoolName)}</span>
+                <span>${tpl.showReportDate ? `วันที่จัดทำรูปเล่ม: ${esc(effectiveDate)}` : ''}</span>
+              </div>
             </div>
-
-            <div class="cover-bottom">
-              <div>
-                <div><b>ครูประจำชั้น / ผู้รับผิดชอบ:</b> ${esc(teacherDisplay)}</div>
+          </div>`
+        : `<div class="a4-page cover-page" data-orientation="landscape">
+            <div class="cover-frame">
+              <div class="cover-top">
+                <span class="badge">${isMilk ? '🥛 โครงการอาหารเสริม (นม) โรงเรียน · มาตรฐาน ปพ.5 สพฐ.' : '🪥 โครงการส่งเสริมทันตสุขภาพ · มาตรฐาน ปพ.5 สพฐ.'}</span>
+                <span class="badge">ระบบฐานข้อมูล KRUPOCK.COM · ${esc(academicYearLabel)}</span>
+              </div>
+              <div class="cover-center">
+                <div class="cover-school">${esc(tpl.schoolName)} · ${esc(tpl.affiliation)}</div>
+                <div class="cover-title">${esc(coverTitle)}</div>
+                <div class="cover-sub">${esc(coverSub)}</div>
+                <div class="cover-meta-pill">ชั้น ${esc(gradeLabel)} · ${esc(termRangeLabel)}</div>
+                <div class="kpi-grid">
+                  <div class="kpi"><div class="kpi-l">นักเรียนทั้งหมด</div><div class="kpi-v">${studentCount} คน</div></div>
+                  <div class="kpi"><div class="kpi-l">${isMilk ? 'อัตราการดื่มนมครบ' : 'อัตราการแปรงฟันครบ'}</div><div class="kpi-v">${overallCompliancePct}%</div></div>
+                  <div class="kpi"><div class="kpi-l">ปฏิบัติครบ 100%</div><div class="kpi-v">${perfect100StudentsCount} คน</div></div>
+                  <div class="kpi"><div class="kpi-l">รวมจำนวนเดือนในเล่ม</div><div class="kpi-v">${months.length} เดือน (${totalActiveDays} วัน)</div></div>
+                </div>
                 ${
-                  tpl.directorName.trim()
-                    ? `<div><b>ผู้อำนวยการสถานศึกษา:</b> ${esc(tpl.directorName.trim())}</div>`
+                  showAutoStrengths && healthAnalysis?.autoStrengths?.length
+                    ? `<div class="strength-box">
+                        <div class="strength-title" style="color:${colorTh.headingColor};">จุดเด่นผลการดำเนินงานจากฐานข้อมูลจริง</div>
+                        <div class="strength-grid">
+                          ${healthAnalysis.autoStrengths.map((s) => `<div>• ${esc(s)}</div>`).join('')}
+                        </div>
+                      </div>`
                     : ''
                 }
               </div>
-              <div style="text-align:right;">
-                ${tpl.showReportDate ? `<div><b>วันที่จัดทำรูปเล่ม:</b> ${esc(effectiveDate)}</div>` : ''}
-                <div>${esc(tpl.footerText.trim() || `เอกสารงานอนามัยและโภชนาการ · ${tpl.schoolName}`)}</div>
+              <div class="cover-bottom">
+                <div>
+                  <div><b>ครูประจำชั้น / ผู้รับผิดชอบ:</b> ${esc(teacherDisplay)}</div>
+                  ${tpl.directorName.trim() ? `<div><b>ผู้อำนวยการสถานศึกษา:</b> ${esc(tpl.directorName.trim())}</div>` : ''}
+                </div>
+                <div style="text-align:right;">
+                  ${tpl.showReportDate ? `<div><b>วันที่จัดทำรูปเล่ม:</b> ${esc(effectiveDate)}</div>` : ''}
+                  <div>${esc(tpl.footerText.trim() || `เอกสารงานอนามัยและโภชนาการ · ${tpl.schoolName}`)}</div>
+                </div>
               </div>
             </div>
+          </div>`
+      : '';
+
+  // PAGE 2: คำชี้แจง & เกณฑ์ประเมิน + สรุปรายเดือน (สไตล์ ปพ.5 หน้า 2)
+  const monthSummaryRowsHtml = months
+    .map((mo, i) => {
+      const ob = resolveObecAcademicYearFromMonthKey(mo.month_key);
+      const full100 = (mo.rows || []).filter((r) => r.recordedDays > 0 && r.pct >= 99.9).length;
+      return `<tr>
+        <td class="c">${i + 1}</td>
+        <td class="l" style="padding-left:6pt;">${esc(ob.monthName)} พ.ศ. ${esc(ob.calendarBeYear)}</td>
+        <td class="c">ภาคเรียนที่ ${esc(ob.semester)} / ${esc(ob.academicYear)}</td>
+        <td class="c">${mo.savedDaysCount} วัน</td>
+        <td class="c b">${mo.compliancePct}%</td>
+        <td class="c">${full100}/${mo.rows.length} คน</td>
+        <td class="c">${mo.compliancePct >= 90 ? 'ดีเยี่ยม' : mo.compliancePct >= 80 ? 'ผ่านเกณฑ์' : mo.savedDaysCount > 0 ? 'ควรส่งเสริม' : 'รอบันทึก'}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const guidePageHtml =
+    mode === 'full_bound_book'
+      ? `<div class="a4-page ledger-page" data-orientation="landscape">
+          <div>
+            <div class="lhdr" style="margin-bottom:6pt;">
+              <div class="lh1">คำชี้แจงการใช้เอกสาร และสรุปผล${isMilk ? 'การดื่มนมโรงเรียน' : 'การแปรงฟันนักเรียน'}ประจำเดือน</div>
+              <div class="lh2">${esc(tpl.schoolName)} สังกัด${esc(tpl.affiliation)} · ชั้น ${esc(gradeLabel)} · ${esc(termRangeLabel)}</div>
+            </div>
+            <div style="font-size:14.5pt;line-height:1.35;margin-bottom:7pt;">
+              <div><b>๑. วัตถุประสงค์ของเอกสาร:</b> ${
+                isMilk
+                  ? 'ใช้บันทึกการดื่มนมโรงเรียนรายวันของนักเรียนทุกคน เพื่อส่งเสริมภาวะโภชนาการ สูงดีสมวัย และติดตามสุขภาพนักเรียนตามเกณฑ์กรมอนามัยและ สพฐ.'
+                  : 'ใช้บันทึกการแปรงฟันหลังรับประทานอาหารกลางวันของนักเรียนทุกคน เพื่อปลูกฝังสุขนิสัยทันตสุขภาพ ป้องกันฟันผุ ตามมาตรฐานโรงเรียนส่งเสริมสุขภาพ สพฐ.'
+              }</div>
+              <div><b>๒. การนับปีการศึกษา (ตามระเบียบ สพฐ.):</b> ภาคเรียนที่ ๑ (พฤษภาคม – ตุลาคม) และภาคเรียนที่ ๒ (พฤศจิกายน – เมษายน ของปี พ.ศ. ถัดไป โดยเดือนมกราคม – เมษายน ยังนับอยู่ในปีการศึกษาเดิม)</div>
+              <div><b>๓. สัญลักษณ์ที่ใช้บันทึก:</b> ${
+                isMilk
+                  ? '<b>✓</b> = ดื่มหมดกล่อง · <b>½</b> = ดื่มบางส่วน · <b>✗</b> = ไม่ดื่ม/แพ้นม · <b>ข</b> = ขาดเรียน'
+                  : '<b>✓</b> = แปรงฟันครบถ้วน · <b>✗</b> = ไม่ได้แปรงฟัน · <b>ข</b> = ขาดเรียน'
+              }</div>
+            </div>
+
+            <table class="pp5-summary-tbl" style="margin-bottom:8pt;">
+              <thead>
+                <tr>
+                  <th style="width:20%;">ระดับผลการปฏิบัติ</th>
+                  <th style="width:26%;">เกณฑ์ร้อยละการปฏิบัติ</th>
+                  <th style="width:54%;">แนวทางการส่งเสริมและดูแลช่วยเหลือผู้เรียน</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td class="c b">ดีเยี่ยม</td><td class="c">ร้อยละ ๙๐ – ๑๐๐</td><td class="l" style="padding-left:6pt;">ชื่นชมยกย่องเป็นแบบอย่างด้านสุขภาพและวินัยในชั้นเรียนอย่างต่อเนื่อง</td></tr>
+                <tr><td class="c b">ผ่านเกณฑ์มาตรฐาน</td><td class="c">ร้อยละ ๘๐ – ๘๙</td><td class="l" style="padding-left:6pt;">กระตุ้นเตือนให้ปฏิบัติสม่ำเสมอครบทุกวันทำการเรียน</td></tr>
+                <tr><td class="c b">ต้องติดตามดูแล</td><td class="c">ต่ำกว่าร้อยละ ๘๐</td><td class="l" style="padding-left:6pt;">ติดตามสาเหตุรายบุคคล (เช่น แพ้นม/ไม่มีอุปกรณ์) และประสานผู้ปกครองร่วมดูแล</td></tr>
+              </tbody>
+            </table>
+
+            <div style="font-size:15pt;font-weight:700;margin-bottom:3pt;">๔. ตารางสรุปผลการปฏิบัติกิจกรรมรายเดือนตลอดช่วงเวลาในรูปเล่ม (${months.length} เดือน)</div>
+            <table class="pp5-summary-tbl">
+              <thead>
+                <tr>
+                  <th style="width:6%;">ที่</th>
+                  <th style="width:22%;">ประจำเดือน</th>
+                  <th style="width:19%;">ภาคเรียน / ปีการศึกษา สพฐ.</th>
+                  <th style="width:12%;">วันทำการ</th>
+                  <th style="width:13%;">อัตราปฏิบัติเฉลี่ย</th>
+                  <th style="width:14%;">ครบ 100%</th>
+                  <th style="width:14%;">ระดับผลประเมิน</th>
+                </tr>
+              </thead>
+              <tbody>${monthSummaryRowsHtml}</tbody>
+            </table>
+          </div>
+          <div class="page-footer-bar">
+            <span>${esc(tpl.footerText.trim() || `${tpl.schoolName} · รูปเล่มมาตรฐาน ปพ.5 งานอนามัยโรงเรียน สพฐ.`)}</span>
+            <span>${tpl.showReportDate ? `วันที่ออกรายงาน: ${esc(effectiveDate)} · ` : ''}หน้า 2/${totalPages}</span>
           </div>
         </div>`
       : '';
 
+  // MONTHLY LEDGER PAGES (WITH TRUE OBEC ACADEMIC YEAR!)
   const monthPagesHtml = months
     .map((mo, idx) => {
-      const { monthName, beYear } = monthNameOf(mo.month_key);
-      const pageNum = (mode === 'full_bound_book' ? 2 : 1) + idx;
+      const ob = resolveObecAcademicYearFromMonthKey(mo.month_key);
+      const pageNum = frontPagesCount + 1 + idx;
       const targetRows = Math.max(16, mo.rows.length);
       const rowH = targetRows <= 16 ? 23 : targetRows <= 22 ? 19.5 : 16.5;
       const bodyPt = targetRows <= 18 ? 13.5 : 11.5;
@@ -495,9 +731,10 @@ export function buildHealthActivityBookA4Html(params: {
             <div class="lh1">${esc(pageHeading)}</div>
             <div class="lh2">${esc(tpl.schoolName)} สังกัด${esc(tpl.affiliation)}</div>
             <div class="lh3">
-              <b>ปีการศึกษา</b><span class="dot">${esc(beYear)}</span>
+              <b>ภาคเรียนที่</b><span class="dot" style="min-width:28pt;">${esc(ob.semester)}</span>
+              &nbsp;<b>ปีการศึกษา</b><span class="dot">${esc(ob.academicYear)}</span>
               &nbsp;&nbsp;<b>ชั้น</b><span class="dot" style="min-width:95pt;">${esc(gradeLabel)}</span>
-              &nbsp;&nbsp;<b>ผลปฏิบัติเฉลี่ย</b><span class="dot" style="min-width:60pt;">${mo.compliancePct}%</span>
+              &nbsp;&nbsp;<b>ผลปฏิบัติเฉลี่ย</b><span class="dot" style="min-width:56pt;">${mo.compliancePct}%</span>
               <span style="float:right;font-size:11.5pt;color:#475569;">หน้า ${pageNum}/${totalPages}</span>
             </div>
           </div>
@@ -508,7 +745,7 @@ export function buildHealthActivityBookA4Html(params: {
                 <th rowspan="2" style="width:3%;">ที่</th>
                 <th rowspan="2" style="width:18.5%;">ชื่อ - สกุล</th>
                 <th colspan="31" style="font-size:14pt;">
-                  ประจำเดือน<span class="dot" style="min-width:130pt;">${esc(monthName)}</span>
+                  ประจำเดือน<span class="dot" style="min-width:140pt;">${esc(ob.monthName)} พ.ศ. ${esc(ob.calendarBeYear)}</span>
                 </th>
                 <th rowspan="2" style="width:11.8%;">สรุป (วัน / %)</th>
               </tr>
@@ -534,7 +771,8 @@ export function buildHealthActivityBookA4Html(params: {
     })
     .join('');
 
-  const analysisPageHtml =
+  // OPTIONAL APPENDIX 1: MOPH HEALTH CRITERIA OVERVIEW PAGE
+  const criteriaPageHtml =
     includeHealthAnalysis && healthAnalysis
       ? buildHealthCriteriaAnalysisPageHtml({
           activity,
@@ -543,9 +781,77 @@ export function buildHealthActivityBookA4Html(params: {
           analysis: healthAnalysis,
           tpl,
           homeroomTeachers,
-          pageNumberLabel: `หน้า ${totalPages}/${totalPages}`,
+          pageNumberLabel: `หน้า ${frontPagesCount + months.length + 1}/${totalPages}`,
+          showSignatures: indChunks.length === 0,
         })
       : '';
+
+  // OPTIONAL APPENDIX 2+: INDIVIDUAL STUDENT ANALYSIS TABLE PAGES (ALL STUDENTS IN CLASS!)
+  const indAnalysisPagesHtml = indChunks
+    .map((chunk, cIdx) => {
+      const pageNum = frontPagesCount + months.length + criteriaPagesCount + 1 + cIdx;
+      const isFirst = cIdx === 0;
+      const isLast = cIdx === indChunks.length - 1;
+      const totalStu = Math.max(1, indAnalysis.rows.length);
+
+      const rowsHtml = chunk
+        .map(
+          (st) => `<tr>
+            <td class="c">${st.student_number}</td>
+            <td class="l nm">${esc(st.full_name)}</td>
+            <td class="c">${st.doneDays}/${st.recordedDays} วัน</td>
+            <td class="c b">${st.pct}%</td>
+            <td class="c b">${esc(st.levelTh)}</td>
+            <td class="c" style="font-size:11.8pt;">${esc(st.healthStatusText)}</td>
+            <td class="l" style="padding-left:5pt;font-size:12pt;">${esc(st.guidanceTh)}</td>
+          </tr>`
+        )
+        .join('');
+
+      return `<div class="a4-page ledger-page" data-orientation="landscape">
+        <div>
+          <div class="lhdr" style="margin-bottom:4pt;">
+            <div class="lh1">ภาคผนวก ๒: แบบวิเคราะห์ผู้เรียนรายบุคคลด้าน${isMilk ? 'การดื่มนมโรงเรียน' : 'การแปรงฟันนักเรียน'}${indChunks.length > 1 ? ` (แผ่นที่ ${cIdx + 1}/${indChunks.length})` : ''}</div>
+            <div class="lh2">${esc(tpl.schoolName)} สังกัด${esc(tpl.affiliation)} · ชั้น ${esc(gradeLabel)} · ${esc(termRangeLabel)}</div>
+          </div>
+
+          ${
+            isFirst
+              ? `<div class="ana-kpi-row" style="margin-bottom:4pt;">
+                  <div class="ana-kpi"><div class="ana-kpi-l">นักเรียนทั้งหมด</div><div class="ana-kpi-v">${indAnalysis.rows.length} คน</div><div class="ana-kpi-s">อัตราปฏิบัติเฉลี่ย ${overallCompliancePct}%</div></div>
+                  <div class="ana-kpi"><div class="ana-kpi-l">กลุ่มดีเยี่ยม (≥90%)</div><div class="ana-kpi-v" style="color:#065f46;">${indAnalysis.excellentCount} คน (${Math.round((indAnalysis.excellentCount / totalStu) * 100)}%)</div><div class="ana-kpi-s">วินัยและสุขภาพดีเยี่ยม</div></div>
+                  <div class="ana-kpi"><div class="ana-kpi-l">กลุ่มผ่านเกณฑ์ (80–89%)</div><div class="ana-kpi-v" style="color:#0369a1;">${indAnalysis.passCount} คน (${Math.round((indAnalysis.passCount / totalStu) * 100)}%)</div><div class="ana-kpi-s">ส่งเสริมความสม่ำเสมอต่อเนื่อง</div></div>
+                  <div class="ana-kpi"><div class="ana-kpi-l">กลุ่มต้องติดตามดูแล</div><div class="ana-kpi-v" style="color:#b45309;">${indAnalysis.supportCount} คน (${Math.round((indAnalysis.supportCount / totalStu) * 100)}%)</div><div class="ana-kpi-s">วางแผนดูแลช่วยเหลือนักเรียน</div></div>
+                </div>`
+              : ''
+          }
+
+          <table class="pp5-summary-tbl" style="margin-top:3pt;">
+            <thead>
+              <tr>
+                <th style="width:4.5%;">ที่</th>
+                <th style="width:19%;">ชื่อ - สกุล</th>
+                <th style="width:9.5%;">ปฏิบัติ/วัน</th>
+                <th style="width:7%;">ร้อยละ</th>
+                <th style="width:13.5%;">กลุ่มการวิเคราะห์</th>
+                <th style="width:16.5%;">เกณฑ์สุขภาพ (สธ.)</th>
+                <th style="width:30%;">แนวทางส่งเสริมและดูแลช่วยเหลือผู้เรียนรายบุคคล</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+
+        <div>
+          ${isLast ? buildSignatoriesRowHtml(tpl, homeroomTeachers) : ''}
+          <div class="page-footer-bar">
+            <span>${esc(tpl.footerText.trim() || `${tpl.schoolName} · แบบวิเคราะห์ผู้เรียน (มาตรฐาน ปพ.5 สพฐ.)`)}</span>
+            <span>${tpl.showReportDate ? `วันที่ออกรายงาน: ${esc(effectiveDate)} · ` : ''}หน้า ${pageNum}/${totalPages}</span>
+          </div>
+        </div>
+      </div>`;
+    })
+    .join('');
 
   return `<!DOCTYPE html>
 <html lang="th" ${wordNs}>
@@ -576,83 +882,57 @@ export function buildHealthActivityBookA4Html(params: {
       overflow: hidden;
     }
     .a4-page:last-child { page-break-after: auto; }
-    /* Cover Page */
+    .b { font-weight: 700; } .c { text-align: center; } .l { text-align: left; } .r { text-align: right; }
+    /* Official Pp.5 Double-Border Cover */
+    .pp5-cover-page { padding: 10mm 12mm; color: #111; }
+    .pp5-cover-box {
+      border: 2.4pt double #222; padding: 12pt 22pt; height: 100%;
+      display: flex; flex-direction: column; justify-content: space-between; text-align: center;
+    }
+    .pp5-logo-box {
+      border: 1.1pt dashed #64748b; width: 72pt; height: 72pt; margin: 5pt auto 6pt;
+      display: flex; align-items: center; justify-content: center; font-size: 11pt; color: #64748b;
+    }
+    table.pp5-summary-tbl { width: 100%; border-collapse: collapse; }
+    table.pp5-summary-tbl th, table.pp5-summary-tbl td {
+      border: 0.8pt solid #222; padding: 2.5pt 4pt; font-size: 13pt; line-height: 1.18; vertical-align: middle;
+    }
+    table.pp5-summary-tbl thead th { background: #efefef; font-weight: 700; text-align: center; }
+    /* Optional Color Cover Page */
     .cover-page {
-      background: ${th.bg};
-      color: #ffffff;
-      padding: 13mm 15mm;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
+      background: ${colorTh.bg}; color: #ffffff; padding: 13mm 15mm;
+      display: flex; flex-direction: column; justify-content: space-between;
     }
     .cover-frame {
-      border: 2.5pt solid ${th.accent};
-      border-radius: 14pt;
-      padding: 11mm 14mm;
-      height: 100%;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
+      border: 2.5pt solid ${colorTh.accent}; border-radius: 14pt; padding: 11mm 14mm;
+      height: 100%; display: flex; flex-direction: column; justify-content: space-between;
       background: rgba(0,0,0,0.12);
     }
     .cover-top { display: flex; justify-content: space-between; align-items: center; }
     .badge {
-      background: ${th.pill};
-      border: 1pt solid rgba(255,255,255,0.35);
-      border-radius: 999px;
-      padding: 3pt 12pt;
-      font-size: 14pt;
-      font-weight: 700;
+      background: ${colorTh.pill}; border: 1pt solid rgba(255,255,255,0.35);
+      border-radius: 999px; padding: 3pt 12pt; font-size: 14pt; font-weight: 700;
     }
     .cover-center { text-align: center; }
-    .cover-school { font-size: 20pt; font-weight: 700; color: ${th.accent}; }
+    .cover-school { font-size: 20pt; font-weight: 700; color: ${colorTh.accent}; }
     .cover-title { font-size: 36pt; font-weight: 800; line-height: 1.1; margin: 4pt 0; text-shadow: 0 3px 12px rgba(0,0,0,0.3); }
     .cover-sub { font-size: 17.5pt; opacity: 0.94; margin: 2pt 0 8pt; }
     .cover-meta-pill {
-      display: inline-block;
-      background: #ffffff;
-      color: #0f172a;
-      font-weight: 800;
-      font-size: 18pt;
-      padding: 4pt 22pt;
-      border-radius: 999px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      display: inline-block; background: #ffffff; color: #0f172a; font-weight: 800;
+      font-size: 18pt; padding: 4pt 22pt; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.2);
     }
     .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8pt; margin-top: 10pt; }
-    .kpi {
-      background: rgba(255,255,255,0.14);
-      border: 1pt solid rgba(255,255,255,0.28);
-      border-radius: 10pt;
-      padding: 6pt 8pt;
-      text-align: center;
-    }
+    .kpi { background: rgba(255,255,255,0.14); border: 1pt solid rgba(255,255,255,0.28); border-radius: 10pt; padding: 6pt 8pt; text-align: center; }
     .kpi-l { font-size: 12.5pt; opacity: 0.9; }
-    .kpi-v { font-size: 20pt; font-weight: 800; color: ${th.accent}; line-height: 1.1; }
-    .strength-box {
-      background: rgba(255,255,255,0.95);
-      color: #0f172a;
-      border-radius: 10pt;
-      padding: 7pt 12pt;
-      margin-top: 8pt;
-      text-align: left;
-    }
+    .kpi-v { font-size: 20pt; font-weight: 800; color: ${colorTh.accent}; line-height: 1.1; }
+    .strength-box { background: rgba(255,255,255,0.95); color: #0f172a; border-radius: 10pt; padding: 7pt 12pt; margin-top: 8pt; text-align: left; }
     .strength-title { font-size: 13.5pt; font-weight: 800; margin-bottom: 2pt; }
     .strength-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3pt 14pt; font-size: 12.5pt; font-weight: 600; }
-    .cover-bottom {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      font-size: 14.5pt;
-      border-top: 1pt solid rgba(255,255,255,0.3);
-      padding-top: 7pt;
-    }
-    /* Monthly Ledger Pages */
+    .cover-bottom { display: flex; justify-content: space-between; align-items: flex-end; font-size: 14.5pt; border-top: 1pt solid rgba(255,255,255,0.3); padding-top: 7pt; }
+    /* Monthly Ledger & Analysis Pages */
     .ledger-page, .analysis-page {
       padding: 7.5mm 10mm 6.5mm 10mm;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      color: #000000;
+      display: flex; flex-direction: column; justify-content: space-between; color: #000000;
     }
     .lhdr { text-align: center; line-height: 1.22; margin-bottom: 4pt; }
     .lh1 { font-size: 18pt; font-weight: 700; }
@@ -660,61 +940,21 @@ export function buildHealthActivityBookA4Html(params: {
     .lh3 { font-size: 15pt; }
     .dot { display: inline-block; border-bottom: 1px dotted #000; padding: 0 10pt; font-weight: 700; }
     table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1.1pt solid #000; }
-    table.grid th, table.grid td {
-      border: 0.7pt solid #000;
-      padding: 1pt;
-      font-size: 13pt;
-      line-height: 1.08;
-      vertical-align: middle;
-    }
+    table.grid th, table.grid td { border: 0.7pt solid #000; padding: 1pt; font-size: 13pt; line-height: 1.08; vertical-align: middle; }
     table.grid thead th { font-weight: 700; text-align: center; background: #f8fafc; }
     .dth { width: 2.15%; font-size: 11.5pt !important; font-weight: 700; text-align: center; }
     .dtd { font-size: 12pt !important; font-weight: 700; }
-    .sym-ok { color: #047857; }
-    .sym-half { color: #b45309; }
-    .sym-no { color: #be123c; }
-    .sym-abs { color: #64748b; }
-    .c { text-align: center; } .l { text-align: left; } .r { text-align: right; }
+    .sym-ok { color: #047857; } .sym-half { color: #b45309; } .sym-no { color: #be123c; } .sym-abs { color: #64748b; }
     .nm { padding-left: 4pt !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .nt { font-size: 10.5pt !important; font-weight: 700; white-space: nowrap; }
-    .legend-strip {
-      display: flex;
-      justify-content: space-between;
-      font-size: 12pt;
-      color: #334155;
-      margin-top: 3pt;
-      font-weight: 600;
-    }
-    /* Analysis Page */
-    .custom-hdr-strip {
-      display: flex;
-      justify-content: space-between;
-      font-size: 11pt;
-      color: #475569;
-      border-bottom: 0.5pt solid #cbd5e1;
-      padding-bottom: 2pt;
-      margin-bottom: 3pt;
-    }
+    .legend-strip { display: flex; justify-content: space-between; font-size: 12pt; color: #334155; margin-top: 3pt; font-weight: 600; }
     .ana-kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7pt; margin-bottom: 5pt; }
-    .ana-kpi {
-      border: 1pt solid #cbd5e1;
-      border-radius: 8pt;
-      padding: 5pt 8pt;
-      text-align: center;
-      background: #f8fafc;
-    }
-    .ana-kpi-l { font-size: 12pt; font-weight: 700; color: #475569; }
-    .ana-kpi-v { font-size: 20pt; font-weight: 800; line-height: 1.05; margin: 1pt 0; }
-    .ana-kpi-s { font-size: 11pt; color: #64748b; }
-    .verdict-pill {
-      border-radius: 8pt;
-      padding: 4pt 10pt;
-      font-size: 14pt;
-      font-weight: 700;
-      text-align: center;
-      margin-bottom: 6pt;
-    }
-    .ana-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8pt; margin-bottom: 6pt; }
+    .ana-kpi { border: 0.9pt solid #334155; border-radius: 6pt; padding: 4.5pt 7pt; text-align: center; background: #f8fafc; }
+    .ana-kpi-l { font-size: 12pt; font-weight: 700; color: #334155; }
+    .ana-kpi-v { font-size: 17.5pt; font-weight: 700; line-height: 1.08; margin: 1pt 0; }
+    .ana-kpi-s { font-size: 11pt; color: #475569; }
+    .verdict-pill { border-radius: 8pt; padding: 4pt 10pt; font-size: 14pt; font-weight: 700; text-align: center; margin-bottom: 5pt; }
+    .ana-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8pt; margin-bottom: 5pt; }
     .ana-grid-bottom { display: grid; grid-template-columns: 1.45fr 1fr; gap: 8pt; }
     .ana-card { border: 0.8pt solid #94a3b8; border-radius: 8pt; padding: 6pt 8pt; background: #fff; }
     .ana-card-title { font-size: 13.5pt; font-weight: 800; color: #0f172a; margin-bottom: 3pt; }
@@ -723,22 +963,13 @@ export function buildHealthActivityBookA4Html(params: {
     .bar-lbl { display: flex; justify-content: space-between; margin-bottom: 1pt; }
     .bar-track { height: 6pt; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
     .bar-fill { height: 100%; border-radius: 99px; }
-    .rec-list { margin: 2pt 0 0 14pt; padding: 0; font-size: 12.5pt; line-height: 1.3; }
-    .rec-list li { margin-bottom: 2.5pt; }
-    /* Signatures & Footer */
+    .rec-list { margin: 2pt 0 0 14pt; padding: 0; font-size: 12.5pt; line-height: 1.28; }
+    .rec-list li { margin-bottom: 2pt; }
     .sig-row { margin-top: 8pt; display: flex; gap: 22pt; padding: 0 18mm 2mm 18mm; }
     .sig-box { text-align: center; font-size: 14pt; line-height: 1.3; min-width: 185pt; }
     .sig-name { font-weight: 700; }
     .sig-date { font-size: 12.5pt; color: #334155; }
-    .page-footer-bar {
-      display: flex;
-      justify-content: space-between;
-      font-size: 11pt;
-      color: #64748b;
-      border-top: 0.5pt solid #cbd5e1;
-      padding-top: 2pt;
-      margin-top: 3pt;
-    }
+    .page-footer-bar { display: flex; justify-content: space-between; font-size: 11pt; color: #64748b; border-top: 0.5pt solid #cbd5e1; padding-top: 2pt; margin-top: 3pt; }
     @media print {
       body { background: #fff !important; padding: 0 !important; }
       .a4-page { margin: 0 !important; box-shadow: none !important; }
@@ -748,8 +979,10 @@ export function buildHealthActivityBookA4Html(params: {
 <body data-orientation="landscape">
   <div class="${forWord ? 'WordSection1' : ''}">
     ${coverHtml}
+    ${guidePageHtml}
     ${monthPagesHtml}
-    ${analysisPageHtml}
+    ${criteriaPageHtml}
+    ${indAnalysisPagesHtml}
   </div>
 </body>
 </html>`;

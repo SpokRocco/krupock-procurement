@@ -1,3 +1,4 @@
+import { resolveObecAcademicInfoFromDate } from '@obec/shared';
 import type {
   CmsPublicContentEntity,
   PlatformDatabase,
@@ -6,6 +7,7 @@ import type {
 
 export function createDefaultSiteSettings(existingDirectorName = ''): SiteSettingsEntity {
   const nowIso = new Date().toISOString();
+  const obecNow = resolveObecAcademicInfoFromDate();
   return {
     id: 1,
     site_name_th: 'ระบบบริหารจัดการและนวัตกรรมครูมืออาชีพ',
@@ -13,6 +15,8 @@ export function createDefaultSiteSettings(existingDirectorName = ''): SiteSettin
     tagline_th: 'นวัตกรรมการเรียนรู้สู่ความเป็นเลิศ · โรงเรียนขยายโอกาส (ป.1–ม.3)',
     organization_name_th: 'โรงเรียนบ้านหาดเค็ด สังกัด สพป.น่าน เขต 1',
     director_name_th: existingDirectorName,
+    active_academic_year: obecNow.academicYear,
+    active_semester: obecNow.semester,
     show_room_number: false,
     logo_light_url: '',
     logo_dark_url: '',

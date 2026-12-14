@@ -1,6 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { resolveObecAcademicYearFromMonthKey } from '@obec/shared';
 import { FileDown, FileText, Loader2, Printer, X } from 'lucide-react';
-import { generateA4PdfFromIframe, OFFICIAL_TH_SARABUN_FONT_CSS, triggerBlobDownload } from '../../lib/pdfGenerator';
+import {
+  buildA4AutoFitScript,
+  generateA4PdfFromIframe,
+  OFFICIAL_TH_SARABUN_FONT_CSS,
+  triggerBlobDownload,
+} from '../../lib/pdfGenerator';
 import { downloadGenuineDocxFromHtml } from '../../lib/apiClient';
 import { formatThaiMonthKey } from './HomeroomSetupBar';
 import {
@@ -140,6 +146,7 @@ function buildHealthInfographicA4Html(params: {
     forWord = false,
   } = params;
   const thaiMonth = formatThaiMonthKey(data.monthKey);
+  const obecMeta = resolveObecAcademicYearFromMonthKey(data.monthKey);
   const wordNs = forWord
     ? 'xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"'
     : '';
@@ -182,7 +189,7 @@ function buildHealthInfographicA4Html(params: {
   <title>รายงานอินโฟกราฟิกสุขภาพและการดื่มนม ${esc(data.scopeTitle)}</title>
   <style>
     ${forWord ? '' : OFFICIAL_TH_SARABUN_FONT_CSS}
-    @page { size: A4 landscape; margin: 6mm 8mm; }
+    @page { size: A4 landscape; margin: 0; }
     @page WordSection1 { size: 841.9pt 595.3pt; mso-page-orientation: landscape; margin: 0.6cm 0.8cm; }
     div.WordSection1 { page: WordSection1; }
     * { box-sizing: border-box; }
@@ -199,8 +206,11 @@ function buildHealthInfographicA4Html(params: {
       ${
         forWord
           ? 'width: 100%;'
-          : 'width: 297mm; min-height: 210mm; margin: 0 auto; padding: 6mm 8mm; box-shadow: 0 8px 28px rgba(15,23,42,0.16); border-radius: 3px;'
+          : 'width: 297mm; height: 210mm; margin: 0 auto; padding: 6mm 8mm; box-shadow: 0 8px 28px rgba(15,23,42,0.16); border-radius: 3px; overflow: hidden;'
       }
+    }
+    .a4-fit-content {
+      min-height: 100%;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -274,12 +284,13 @@ function buildHealthInfographicA4Html(params: {
   </style>
 </head>
 <body data-orientation="landscape">
-  <div class="${forWord ? 'WordSection1' : 'a4-page timetable-a4-landscape'}" data-orientation="landscape">
+  <div class="${forWord ? 'WordSection1' : 'a4-page timetable-a4-landscape'}" data-orientation="landscape" data-auto-fit="true">
+    <div class="a4-fit-content">
     <div>
       <div class="banner">
         <div>
           <div class="b-title">${esc(customHeaderText.trim() || 'รายงานอินโฟกราฟิกสุขภาวะนักเรียน & การดื่มนมโรงเรียน (เกณฑ์กรมอนามัย สธ.)')}</div>
-          <div class="b-sub">${esc(schoolName)} · ${esc(affiliation)} · ขอบเขต: ${esc(data.scopeTitle)}</div>
+          <div class="b-sub">${esc(schoolName)} · ${esc(affiliation)} · ขอบเขต: ${esc(data.scopeTitle)} · ${esc(obecMeta.termFullLabel)}</div>
         </div>
         <div class="b-badge">ประจำเดือน ${esc(thaiMonth)}${showReportDate && reportDateThai ? `<div style="font-size:11pt;font-weight:600;">วันที่ ${esc(reportDateThai)}</div>` : ''}</div>
       </div>
@@ -350,7 +361,9 @@ function buildHealthInfographicA4Html(params: {
           : ''
       }
     </div>
+    </div>
   </div>
+  ${forWord ? '' : buildA4AutoFitScript()}
 </body>
 </html>`;
 }
