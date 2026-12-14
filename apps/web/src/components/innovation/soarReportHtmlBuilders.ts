@@ -517,7 +517,7 @@ export function buildSoarOfficialA4BookHtml(params: {
   };
 
   const radarSvg = renderSoarRadarSvg(snapshot.radarAxes, {
-    width: isLand ? 370 : 350,
+    width: isLand ? 340 : 270,
     stroke: '#1e3a8a',
     fill: 'rgba(30,58,138,0.18)',
   });
@@ -544,10 +544,10 @@ export function buildSoarOfficialA4BookHtml(params: {
     }
     .a4-page {
       width: ${pageW};
-      min-height: ${pageH};
+      ${forWord ? `min-height: ${pageH};` : `height: ${pageH}; overflow: hidden;`}
       background: #ffffff;
       margin: ${forWord ? '0' : '12px auto'};
-      padding: 14mm 15mm;
+      padding: 11mm 13mm;
       position: relative;
       page-break-after: always;
       break-after: page;
@@ -556,44 +556,44 @@ export function buildSoarOfficialA4BookHtml(params: {
     .a4-page:last-child { page-break-after: auto; break-after: auto; }
     .cover-outer {
       border: 3px double #1e3a8a;
-      padding: 12mm 14mm;
-      min-height: calc(${pageH} - 28mm);
+      padding: 10mm 12mm;
+      min-height: calc(${pageH} - 22mm);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       text-align: center;
     }
-    .cover-title { font-size: 24pt; font-weight: 700; color: #0f172a; line-height: 1.25; margin: 10px 0 6px; }
-    .cover-sub { font-size: 18pt; font-weight: 700; color: #1e3a8a; margin: 4px 0; }
+    .cover-title { font-size: 22pt; font-weight: 700; color: #0f172a; line-height: 1.22; margin: 8px 0 4px; }
+    .cover-sub { font-size: 17pt; font-weight: 700; color: #1e3a8a; margin: 3px 0; }
     .page-head {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
       border-bottom: 2px solid #1e3a8a;
-      padding-bottom: 4px;
-      margin-bottom: 10px;
-      font-size: 14pt;
+      padding-bottom: 3px;
+      margin-bottom: 7px;
+      font-size: 13.5pt;
       color: #334155;
     }
-    .sec-title { font-size: 18pt; font-weight: 700; color: #1e3a8a; margin: 8px 0 6px; }
-    .sec-head { padding: 5px 10px; font-size: 16pt; margin-bottom: 4px; border-radius: 4px; }
-    .gov-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 14.5pt; }
-    .gov-table th, .gov-table td { border: 1px solid #475569; padding: 5px 7px; vertical-align: top; }
+    .sec-title { font-size: 16.5pt; font-weight: 700; color: #1e3a8a; margin: 6px 0 4px; }
+    .sec-head { padding: 4px 9px; font-size: 15pt; margin-bottom: 4px; border-radius: 4px; }
+    .gov-table { width: 100%; border-collapse: collapse; margin-bottom: 7px; font-size: 13.5pt; line-height: 1.25; }
+    .gov-table th, .gov-table td { border: 1px solid #475569; padding: 3.5px 6px; vertical-align: top; }
     .gov-table th { background: #eef2ff; font-weight: 700; color: #0f172a; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
-    .kpi-box { border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 7px 10px; background: #f8fafc; text-align: center; }
-    .kpi-val { font-size: 20pt; font-weight: 700; color: #1e3a8a; line-height: 1.1; }
-    .kpi-lbl { font-size: 13pt; color: #475569; }
-    .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 12.5pt; font-weight: 700; }
-    .vision-box { border: 1.5px solid #059669; background: #ecfdf5; border-radius: 8px; padding: 10px 14px; text-align: left; margin: 10px 0; font-size: 15.5pt; }
-    .sign-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 18px; text-align: center; font-size: 15.5pt; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 6px 0; }
+    .kpi-box { border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 5px 8px; background: #f8fafc; text-align: center; }
+    .kpi-val { font-size: 18pt; font-weight: 700; color: #1e3a8a; line-height: 1.1; }
+    .kpi-lbl { font-size: 12pt; color: #475569; }
+    .pill { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 12pt; font-weight: 700; }
+    .vision-box { border: 1.5px solid #059669; background: #ecfdf5; border-radius: 8px; padding: 8px 12px; text-align: left; margin: 8px 0; font-size: 15pt; }
+    .sign-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 12px; text-align: center; font-size: 14.5pt; line-height: 1.35; }
     .page-foot {
-      margin-top: 10px;
-      padding-top: 5px;
+      margin-top: 8px;
+      padding-top: 4px;
       border-top: 1px solid #cbd5e1;
       display: flex;
       justify-content: space-between;
-      font-size: 12.5pt;
+      font-size: 12pt;
       color: #64748b;
     }
     @media print {
@@ -675,7 +675,8 @@ export function buildSoarOfficialA4BookHtml(params: {
   </section>
 
   <!-- PAGE 2: LIVE SCHOOL SYSTEM SYNTHESIS + SWOT-TO-SOAR TRANSFORMATION -->
-  <section class="a4-page">
+  <section class="a4-page" ${forWord ? '' : 'data-auto-fit="true"'}>
+    <div class="a4-fit-content">
     <div class="page-head">
       <span><strong>${esc(schoolName)}</strong> · ${esc(tpl.headerText || 'รายงานการวิเคราะห์ SOAR เชิงบวก & ต่อยอด SAR')}</span>
       <span>ภาคเรียนที่ ${esc(soar.semester)} ปีการศึกษา ${esc(soar.academic_year)}</span>
@@ -755,10 +756,12 @@ export function buildSoarOfficialA4BookHtml(params: {
       <span>${esc(tpl.footerText || `${schoolName} · KRUPOCK.COM Smart Teacher Platform`)}</span>
       <span>หน้า 2</span>
     </div>
+    </div>
   </section>
 
   <!-- PAGE 3: SOAR MATRIX (S & O) -->
-  <section class="a4-page">
+  <section class="a4-page" ${forWord ? '' : 'data-auto-fit="true"'}>
+    <div class="a4-fit-content">
     <div class="page-head">
       <span><strong>ส่วนที่ 3 การวิเคราะห์ SOAR 4 มิติแบบมีส่วนร่วม 4 ฝ่าย</strong> (S: จุดแข็ง · O: โอกาส)</span>
       <span>ภาคเรียนที่ ${esc(soar.semester)} ปีการศึกษา ${esc(soar.academic_year)}</span>
@@ -769,10 +772,12 @@ export function buildSoarOfficialA4BookHtml(params: {
       <span>${esc(tpl.footerText || `${schoolName} · วิเคราะห์ SOAR เพื่อพัฒนา SAR`)}</span>
       <span>หน้า 3</span>
     </div>
+    </div>
   </section>
 
   <!-- PAGE 4: SOAR MATRIX (A & R) -->
-  <section class="a4-page">
+  <section class="a4-page" ${forWord ? '' : 'data-auto-fit="true"'}>
+    <div class="a4-fit-content">
     <div class="page-head">
       <span><strong>ส่วนที่ 3 (ต่อ) การวาดฝันร่วมกันและผลลัพธ์ที่วัดได้</strong> (A: ความมุ่งฝัน · R: ผลลัพธ์)</span>
       <span>ภาคเรียนที่ ${esc(soar.semester)} ปีการศึกษา ${esc(soar.academic_year)}</span>
@@ -783,10 +788,12 @@ export function buildSoarOfficialA4BookHtml(params: {
       <span>${esc(tpl.footerText || `${schoolName} · วิเคราะห์ SOAR เพื่อพัฒนา SAR`)}</span>
       <span>หน้า 4</span>
     </div>
+    </div>
   </section>
 
   <!-- PAGE 5: ACTION PLANS, INNOVATION ROADMAP & OFFICIAL SIGNATURES -->
-  <section class="a4-page">
+  <section class="a4-page" ${forWord ? '' : 'data-auto-fit="true"'}>
+    <div class="a4-fit-content">
     <div class="page-head">
       <span><strong>ส่วนที่ 4–5 แผนพัฒนาเชิงกลยุทธ์ การต่อยอดนวัตกรรม และการรับรองรายงาน</strong></span>
       <span>ภาคเรียนที่ ${esc(soar.semester)} ปีการศึกษา ${esc(soar.academic_year)}</span>
@@ -877,7 +884,9 @@ export function buildSoarOfficialA4BookHtml(params: {
       <span>${esc(tpl.footerText || `${schoolName} · KRUPOCK.COM Smart Teacher Platform`)}</span>
       <span>หน้า 5</span>
     </div>
+    </div>
   </section>
+  ${forWord ? '' : buildA4AutoFitScript()}
 </body>
 </html>`;
 }
