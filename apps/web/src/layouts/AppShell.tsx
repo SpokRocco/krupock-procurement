@@ -9,12 +9,14 @@ import {
   ROLE_METADATA,
 } from '@obec/shared';
 import {
+  AlertTriangle,
   Bell,
   ChevronDown,
   ChevronRight,
   Command,
   ExternalLink,
   Home,
+  KeyRound,
   LayoutDashboard,
   LayoutGrid,
   LogOut,
@@ -39,6 +41,7 @@ import { useSiteSettings } from '../context/SiteSettingsContext';
 import { apiRequest, MenuNodeDto } from '../lib/apiClient';
 import { DynamicLucideIcon } from '../components/DynamicIcon';
 import { SiteFooter } from '../components/SiteFooter';
+import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import {
   QuickCreatePopupModal,
   TeacherWelcomePopupModal,
@@ -143,6 +146,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [welcomePopupOpen, setWelcomePopupOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [defaultPwBannerDismissed, setDefaultPwBannerDismissed] = useState(false);
 
   const { data: menuTreeData, isLoading: menusLoading } = useQuery({
     queryKey: [
@@ -588,6 +593,48 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   return (
     <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+      {/* Security Alert Strip if account is still using factory default password */}
+      {user?.usingDefaultPassword && !defaultPwBannerDismissed && (
+        <div
+          data-testid="default-password-security-banner"
+          className="bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2 z-50 shadow-sm"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              <strong>แจ้งเตือนความปลอดภัยบัญชี (@{user.username}):</strong> ขณะนี้ยังใช้รหัสผ่านเริ่มต้นของระบบ กรุณาตั้งรหัสผ่านใหม่ส่วนตัวของคุณทันที
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setChangePasswordOpen(true)}
+              className="px-3.5 py-1 rounded-full bg-white text-rose-700 hover:bg-amber-50 font-black text-xs inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>ตั้งรหัสผ่านใหม่เดี๋ยวนี้</span>
+            </button>
+            {user.role === 'SUPER_ADMIN' && (
+              <button
+                type="button"
+                onClick={() => onNavigate('/system/permissions')}
+                className="px-3 py-1 rounded-full bg-slate-950/30 hover:bg-slate-950/45 text-white font-bold text-xs cursor-pointer hidden sm:inline-flex"
+              >
+                จัดการบัญชีแอดมินทั้งหมด
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDefaultPwBannerDismissed(true)}
+              aria-label="ซ่อนแถบแจ้งเตือนชั่วคราว"
+              className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Homeroom Teacher Scope Banner (when Super Admin switches to Homeroom Teacher Mode) */}
       {user?.role === 'SUPER_ADMIN' && effectiveRole !== 'SUPER_ADMIN' && (
         <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2 z-50">
@@ -963,6 +1010,18 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </div>
                 <button
                   type="button"
+                  onClick={() => setChangePasswordOpen(true)}
+                  className={`p-1.5 rounded-lg cursor-pointer transition ${
+                    user?.usingDefaultPassword
+                      ? 'text-amber-600 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 ring-1 ring-amber-300'
+                      : 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40'
+                  }`}
+                  title="ตั้งค่ารหัสผ่าน / เปลี่ยนชื่อผู้ใช้"
+                >
+                  <KeyRound className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
                   onClick={logout}
                   className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                   title="ออกจากระบบ"
@@ -1113,6 +1172,11 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </div>
       )}
+
+      <ChangePasswordModal
+        open={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+      />
     </div>
   );
 };

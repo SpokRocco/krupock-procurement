@@ -1,5 +1,7 @@
 import { Router } from 'express';
+import bcrypt from 'bcryptjs';
 import {
+  AdminUpdateUserCredentialsSchema,
   CreateInviteCodeSchema,
   PillarGroup,
   UpdateInviteCodeSchema,
@@ -216,7 +218,7 @@ adminRbacRouter.get(
   '/rbac-matrix',
   authenticateJwt,
   requireRole('SUPER_ADMIN'),
-  (_req, res) => {
+  async (_req, res) => {
     const db = getDb();
     const adminMenus = [...db.navigationMenus]
       .filter((m) => m.is_visible && (m.menu_scope || 'ADMIN') !== 'PUBLIC')
@@ -244,26 +246,35 @@ adminRbacRouter.get(
       }))
     );
 
-    const users = db.users.map(({ passwordHash: _ph, ...u }) => {
-      // Compute effective menu IDs so Admin sees accurate initial toggle states even for legacy users
-      const effectiveMenuIds =
-        u.role === 'SUPER_ADMIN'
-          ? adminMenus.map((m) => m.id)
-          : u.useCustomMenuPermissions
-          ? u.allowedMenuIds || []
-          : adminMenus
-              .filter(
-                (m) =>
-                  m.pillar_group !== 'SYSTEM' && m.allowed_role_codes.includes(u.role)
-              )
-              .map((m) => m.id);
+    const users = await Promise.all(
+      db.users.map(async ({ passwordHash, ...u }) => {
+        let usingDefaultPassword = false;
+        try {
+          usingDefaultPassword = await bcrypt.compare('1234', passwordHash);
+        } catch {
+          usingDefaultPassword = false;
+        }
+        // Compute effective menu IDs so Admin sees accurate initial toggle states even for legacy users
+        const effectiveMenuIds =
+          u.role === 'SUPER_ADMIN'
+            ? adminMenus.map((m) => m.id)
+            : u.useCustomMenuPermissions
+            ? u.allowedMenuIds || []
+            : adminMenus
+                .filter(
+                  (m) =>
+                    m.pillar_group !== 'SYSTEM' && m.allowed_role_codes.includes(u.role)
+                )
+                .map((m) => m.id);
 
-      return {
-        ...u,
-        useCustomMenuPermissions: Boolean(u.useCustomMenuPermissions),
-        allowedMenuIds: effectiveMenuIds,
-      };
-    });
+        return {
+          ...u,
+          useCustomMenuPermissions: Boolean(u.useCustomMenuPermissions),
+          allowedMenuIds: effectiveMenuIds,
+          usingDefaultPassword,
+        };
+      })
+    );
 
     res.json({
       ok: true,
@@ -419,5 +430,136 @@ adminRbacRouter.delete(
     );
 
     res.json({ ok: true, deletedId: target.id });
+  }
+);
+
+// ============================================================================
+// 3. SUPER ADMIN ACCOUNT CREDENTIALS & DEFAULT-PASSWORD LOCKDOWN
+// ============================================================================
+adminRbacRouter.put(
+  '/users/:id/credentials',
+  authenticateJwt,
+  requireRole('SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res) => {
+    const parsed = AdminUpdateUserCredentialsSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: parsed.error.issues[0]?.message || 'ข้อมูลการตั้งค่ารหัสผ่านไม่ถูกต้อง',
+      });
+      return;
+    }
+
+    const { newUsername, newPassword, isActive } = parsed.data;
+    if (!newUsername && !newPassword && isActive === undefined) {
+      res.status(400).json({ ok: false, error: 'กรุณาระบุชื่อผู้ใช้ รหัสผ่านใหม่ หรือสถานะบัญชี' });
+      return;
+    }
+
+    if (newPassword && newPassword.trim() === '1234') {
+      res.status(400).json({
+        ok: false,
+        error: 'ไม่อนุญาตให้ตั้งรหัสผ่านเป็นค่าเริ่มต้น (1234) กรุณากำหนดรหัสผ่านใหม่ที่ปลอดภัย',
+      });
+      return;
+    }
+
+    const db = getDb();
+    const target = db.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ ok: false, error: 'ไม่พบบัญชีผู้ใช้ที่ระบุ' });
+      return;
+    }
+
+    if (target.id === 'usr-super-admin' && isActive === false) {
+      res.status(400).json({ ok: false, error: 'ไม่สามารถปิดการใช้งานบัญชี Super Admin หลักได้' });
+      return;
+    }
+
+    const changes: string[] = [];
+    if (newUsername && newUsername.trim()) {
+      const cleanU = newUsername.trim().toLowerCase();
+      if (db.users.some((u) => u.id !== target.id && u.username.toLowerCase() === cleanU)) {
+        res.status(409).json({ ok: false, error: `ชื่อผู้ใช้ "${cleanU}" ถูกใช้งานแล้ว` });
+        return;
+      }
+      if (cleanU !== target.username) {
+        changes.push(`เปลี่ยนชื่อผู้ใช้เป็น @${cleanU}`);
+        target.username = cleanU;
+      }
+    }
+
+    if (newPassword) {
+      target.passwordHash = await bcrypt.hash(newPassword, 10);
+      target.passwordUpdatedAt = new Date().toISOString();
+      changes.push('ตั้งรหัสผ่านใหม่');
+    }
+
+    if (isActive !== undefined && target.id !== 'usr-super-admin') {
+      target.isActive = isActive;
+      changes.push(isActive ? 'เปิดใช้งานบัญชี' : 'ปิดใช้งานบัญชี');
+    }
+
+    saveDb(db);
+
+    logAudit(
+      req.authUser!,
+      'UPDATE',
+      'USERS_RBAC',
+      'UserCredentials',
+      `Super Admin อัปเดตความปลอดภัยบัญชี ${target.fullName} (@${target.username}): ${changes.join(', ') || 'อัปเดตข้อมูล'}`,
+      target.id
+    );
+
+    const { passwordHash, ...safe } = target;
+    let usingDefaultPassword = false;
+    try {
+      usingDefaultPassword = await bcrypt.compare('1234', passwordHash);
+    } catch {
+      usingDefaultPassword = false;
+    }
+    res.json({ ok: true, user: { ...safe, usingDefaultPassword } });
+  }
+);
+
+adminRbacRouter.post(
+  '/security/lock-default-accounts',
+  authenticateJwt,
+  requireRole('SUPER_ADMIN'),
+  async (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const lockedNames: string[] = [];
+
+    for (const u of db.users) {
+      if (u.id === 'usr-super-admin' || u.id === req.authUser?.id || !u.isActive) continue;
+      let isDefault = false;
+      try {
+        isDefault = await bcrypt.compare('1234', u.passwordHash);
+      } catch {
+        isDefault = false;
+      }
+      if (isDefault) {
+        u.isActive = false;
+        lockedNames.push(`${u.fullName} (@${u.username})`);
+      }
+    }
+
+    if (lockedNames.length > 0) {
+      saveDb(db);
+      logAudit(
+        req.authUser!,
+        'UPDATE',
+        'USERS_RBAC',
+        'SecurityLockdown',
+        `ปิดการใช้งานบัญชีที่ยังใช้รหัสเริ่มต้นจำนวน ${lockedNames.length} บัญชี: ${lockedNames.join(', ')}`,
+        'security-lockdown'
+      );
+    }
+
+    res.json({
+      ok: true,
+      lockedCount: lockedNames.length,
+      lockedAccounts: lockedNames,
+    });
   }
 );

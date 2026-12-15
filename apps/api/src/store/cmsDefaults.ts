@@ -1,4 +1,4 @@
-import { resolveObecAcademicInfoFromDate } from '@obec/shared';
+import { DEFAULT_WELCOME_POPUP_QUICK_LINKS, resolveObecAcademicInfoFromDate } from '@obec/shared';
 import type {
   CmsPublicContentEntity,
   PlatformDatabase,
@@ -88,6 +88,10 @@ export function createDefaultSiteSettings(existingDirectorName = ''): SiteSettin
       creatorPhotoUrl: '',
       primaryCtaLabel: 'เข้าสู่เว็บไซต์',
       secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+      quickLinks: DEFAULT_WELCOME_POPUP_QUICK_LINKS.map((l) => ({ ...l })),
+      slides: [],
+      autoSlide: true,
+      slideIntervalSec: 5,
     },
     updated_by: 'usr-super-admin',
     updated_at: nowIso,
@@ -275,6 +279,20 @@ export function ensureCmsDefaults(db: PlatformDatabase): void {
       welcome_popup: {
         ...defaults.welcome_popup!,
         ...(db.siteSettings.welcome_popup || {}),
+        quickLinks: Array.isArray(db.siteSettings.welcome_popup?.quickLinks)
+          ? db.siteSettings.welcome_popup.quickLinks
+          : defaults.welcome_popup!.quickLinks,
+        slides: Array.isArray(db.siteSettings.welcome_popup?.slides)
+          ? db.siteSettings.welcome_popup.slides
+          : defaults.welcome_popup!.slides,
+        autoSlide:
+          typeof db.siteSettings.welcome_popup?.autoSlide === 'boolean'
+            ? db.siteSettings.welcome_popup.autoSlide
+            : defaults.welcome_popup!.autoSlide,
+        slideIntervalSec:
+          typeof db.siteSettings.welcome_popup?.slideIntervalSec === 'number'
+            ? Math.max(2, Math.min(60, db.siteSettings.welcome_popup.slideIntervalSec))
+            : defaults.welcome_popup!.slideIntervalSec,
       },
     };
   }

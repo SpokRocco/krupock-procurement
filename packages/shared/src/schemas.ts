@@ -374,6 +374,59 @@ export const SiteSeoConfigSchema = z.object({
   keywords: z.array(z.string().max(80)).default([]),
 });
 
+export const WelcomePopupQuickLinkSchema = z.object({
+  id: z.string().min(1).max(80),
+  labelTh: z.string().min(1, 'กรุณาระบุชื่อปุ่มลิงก์').max(120),
+  descriptionTh: z.string().max(180).default(''),
+  url: z.string().min(1, 'กรุณาระบุลิงก์ URL หรือเส้นทางเมนู').max(500),
+  iconName: z.string().max(50).default('Sparkles'),
+  colorTheme: z.enum(['indigo', 'emerald', 'amber', 'rose', 'sky', 'violet']).default('indigo'),
+  openInNewTab: z.boolean().default(false),
+  enabled: z.boolean().default(true),
+});
+
+export const WelcomePopupSlideSchema = z.object({
+  id: z.string().min(1).max(80),
+  imageUrl: z.string().min(1).max(2_000_000),
+  titleTh: z.string().max(160).default(''),
+  captionTh: z.string().max(300).default(''),
+  linkUrl: z.string().max(500).default(''),
+  openInNewTab: z.boolean().default(false),
+});
+
+export const DEFAULT_WELCOME_POPUP_QUICK_LINKS: Array<z.infer<typeof WelcomePopupQuickLinkSchema>> = [
+  {
+    id: 'wp-link-talent',
+    labelTh: 'วัดแววความสามารถพิเศษ 8 ด้าน',
+    descriptionTh: 'เด็กเข้าทำแบบสำรวจ สพฐ. ได้เองทันที (มีเสียงอ่าน)',
+    url: '/talent-kiosk',
+    iconName: 'Sparkles',
+    colorTheme: 'violet',
+    openInNewTab: false,
+    enabled: true,
+  },
+  {
+    id: 'wp-link-lychee',
+    labelTh: 'คุยกับน้องลิ้นจี่ AI โรงเรียน',
+    descriptionTh: 'ผู้ช่วยอัจฉริยะตอบคำถามและข้อมูลโรงเรียนบ้านหาดเค็ด',
+    url: '/lychee',
+    iconName: 'Bot',
+    colorTheme: 'rose',
+    openInNewTab: true,
+    enabled: true,
+  },
+  {
+    id: 'wp-link-showcase',
+    labelTh: 'คลังนวัตกรรม & ข่าวสาธารณะ',
+    descriptionTh: 'ชมผลงานนักเรียนและข่าวสารโดยไม่ต้องเข้าสู่ระบบ',
+    url: '/showcase',
+    iconName: 'Globe',
+    colorTheme: 'emerald',
+    openInNewTab: false,
+    enabled: true,
+  },
+];
+
 export const SiteWelcomePopupConfigSchema = z.object({
   enabled: z.boolean().default(true),
   badgeText: z.string().max(120).default('KRUPOCK.COM · SMART SCHOOL PLATFORM'),
@@ -399,6 +452,10 @@ export const SiteWelcomePopupConfigSchema = z.object({
   creatorPhotoUrl: z.string().max(2_000_000).default(''),
   primaryCtaLabel: z.string().max(80).default('เข้าสู่เว็บไซต์'),
   secondaryCtaLabel: z.string().max(80).default('เข้าสู่ระบบสำหรับคุณครู'),
+  quickLinks: z.array(WelcomePopupQuickLinkSchema).max(12).default(DEFAULT_WELCOME_POPUP_QUICK_LINKS),
+  slides: z.array(WelcomePopupSlideSchema).max(20).default([]),
+  autoSlide: z.boolean().default(true),
+  slideIntervalSec: z.number().min(2).max(60).default(5),
 });
 
 export const UpdateSiteSettingsSchema = z.object({
@@ -744,6 +801,38 @@ export type SiteThemeConfig = z.infer<typeof SiteThemeConfigSchema>;
 export type SiteHeaderConfig = z.infer<typeof SiteHeaderConfigSchema>;
 export type SiteFooterConfig = z.infer<typeof SiteFooterConfigSchema>;
 export type SiteSeoConfig = z.infer<typeof SiteSeoConfigSchema>;
+export const ChangePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'กรุณากรอกรหัสผ่านปัจจุบัน').max(120),
+  newPassword: z
+    .string()
+    .min(6, 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร')
+    .max(120),
+  newUsername: z
+    .string()
+    .min(3, 'ชื่อผู้ใช้ต้องมีอย่างน้อย 3 ตัวอักษร')
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/, 'ชื่อผู้ใช้ใช้ได้เฉพาะตัวอักษรภาษาอังกฤษ ตัวเลข . _ หรือ -')
+    .optional(),
+  refreshToken: z.string().optional(),
+});
+
+export const AdminUpdateUserCredentialsSchema = z.object({
+  newUsername: z
+    .string()
+    .min(3, 'ชื่อผู้ใช้ต้องมีอย่างน้อย 3 ตัวอักษร')
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/, 'ชื่อผู้ใช้ใช้ได้เฉพาะตัวอักษรภาษาอังกฤษ ตัวเลข . _ หรือ -')
+    .optional(),
+  newPassword: z
+    .string()
+    .min(6, 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร')
+    .max(120)
+    .optional(),
+  isActive: z.boolean().optional(),
+});
+
+export type WelcomePopupQuickLink = z.infer<typeof WelcomePopupQuickLinkSchema>;
+export type WelcomePopupSlide = z.infer<typeof WelcomePopupSlideSchema>;
 export type SiteWelcomePopupConfig = z.infer<typeof SiteWelcomePopupConfigSchema>;
 export type UpdateSiteSettingsInput = z.infer<typeof UpdateSiteSettingsSchema>;
 export type CreateCmsContentInput = z.infer<typeof CreateCmsContentSchema>;

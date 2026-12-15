@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   CmsContentTypeSchema,
   CreateCmsContentSchema,
+  DEFAULT_WELCOME_POPUP_QUICK_LINKS,
   UpdateCmsContentSchema,
   UpdateSiteSettingsSchema,
 } from '@obec/shared';
@@ -152,6 +153,26 @@ cmsRouter.put(
         secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
         ...(current.welcome_popup || {}),
         ...(data.welcome_popup || {}),
+        quickLinks:
+          data.welcome_popup?.quickLinks !== undefined
+            ? data.welcome_popup.quickLinks
+            : Array.isArray(current.welcome_popup?.quickLinks)
+            ? current.welcome_popup.quickLinks
+            : DEFAULT_WELCOME_POPUP_QUICK_LINKS.map((l) => ({ ...l })),
+        slides:
+          data.welcome_popup?.slides !== undefined
+            ? data.welcome_popup.slides
+            : Array.isArray(current.welcome_popup?.slides)
+            ? current.welcome_popup.slides
+            : [],
+        autoSlide:
+          data.welcome_popup?.autoSlide !== undefined
+            ? data.welcome_popup.autoSlide
+            : current.welcome_popup?.autoSlide ?? true,
+        slideIntervalSec:
+          data.welcome_popup?.slideIntervalSec !== undefined
+            ? Math.max(2, Math.min(60, Number(data.welcome_popup.slideIntervalSec) || 5))
+            : current.welcome_popup?.slideIntervalSec ?? 5,
       },
       updated_by: req.authUser!.id,
       updated_at: nowIso,

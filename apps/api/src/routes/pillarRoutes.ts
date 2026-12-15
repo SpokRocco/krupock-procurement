@@ -547,6 +547,13 @@ pillarRouter.post(
       res.status(400).json({ ok: false, error: 'กรุณาระบุ username, fullName และ role' });
       return;
     }
+    if (!password || password.trim().length < 6 || password.trim() === '1234') {
+      res.status(400).json({
+        ok: false,
+        error: 'กรุณากำหนดรหัสผ่านอย่างน้อย 6 ตัวอักษร (ไม่ใช้รหัสเริ่มต้น 1234)',
+      });
+      return;
+    }
     const db = getDb();
     if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
       res.status(409).json({ ok: false, error: 'Username ซ้ำในระบบ' });
@@ -554,15 +561,16 @@ pillarRouter.post(
     }
     const created = {
       id: `usr-${Date.now()}`,
-      username: username.trim(),
-      email: email?.trim() || `${username.trim()}@krupock.com`,
-      passwordHash: await bcrypt.hash(password || '1234', 10),
+      username: username.trim().toLowerCase(),
+      email: email?.trim() || `${username.trim().toLowerCase()}@krupock.com`,
+      passwordHash: await bcrypt.hash(password.trim(), 10),
       fullName: fullName.trim(),
       position: position?.trim() || 'ครู/บุคลากรทางการศึกษา',
       academicStanding: '',
       role,
       assignedPillars: [],
       isActive: true,
+      passwordUpdatedAt: new Date().toISOString(),
     };
     db.users.push(created);
     saveDb(db);

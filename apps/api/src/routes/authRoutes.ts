@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import {
+  ChangePasswordSchema,
   LoginSchema,
   RefreshTokenSchema,
   RegisterTeacherSchema,
@@ -19,7 +20,13 @@ import type { InviteCodeEntity, PlatformDatabase, UserEntity } from '../types/st
 
 export const authRouter = Router();
 
-function serializeAuthUser(user: UserEntity) {
+async function serializeAuthUser(user: UserEntity) {
+  let usingDefaultPassword = false;
+  try {
+    usingDefaultPassword = await bcrypt.compare('1234', user.passwordHash);
+  } catch {
+    usingDefaultPassword = false;
+  }
   return {
     id: user.id,
     username: user.username,
@@ -38,6 +45,8 @@ function serializeAuthUser(user: UserEntity) {
     homeroomRoomNumber: user.homeroomRoomNumber || '1',
     homeroomLevelGroup: user.homeroomLevelGroup || 'UPPER_PRIMARY',
     homeroomConfigured: Boolean(user.homeroomConfigured),
+    usingDefaultPassword,
+    passwordUpdatedAt: user.passwordUpdatedAt || undefined,
   };
 }
 
@@ -127,7 +136,7 @@ authRouter.post('/login', async (req, res) => {
     (u) => u.username.toLowerCase() === parsed.data.username.trim().toLowerCase()
   );
   if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
-    res.status(401).json({ ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง (ทดสอบใช้รหัส 1234)' });
+    res.status(401).json({ ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง' });
     return;
   }
   if (!user.isActive) {
@@ -155,7 +164,7 @@ authRouter.post('/login', async (req, res) => {
     ok: true,
     accessToken,
     refreshToken,
-    user: serializeAuthUser(user),
+    user: await serializeAuthUser(user),
   });
 });
 
@@ -394,7 +403,7 @@ authRouter.post('/register-teacher', async (req, res) => {
     ok: true,
     accessToken,
     refreshToken,
-    user: serializeAuthUser(newUser),
+    user: await serializeAuthUser(newUser),
   });
 });
 
@@ -439,7 +448,7 @@ authRouter.post('/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-authRouter.get('/me', authenticateJwt, (req: AuthenticatedRequest, res) => {
+authRouter.get('/me', authenticateJwt, async (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const fullUser = db.users.find((u) => u.id === req.authUser?.id);
   if (!fullUser) {
@@ -448,7 +457,91 @@ authRouter.get('/me', authenticateJwt, (req: AuthenticatedRequest, res) => {
   }
   res.json({
     ok: true,
-    user: serializeAuthUser(fullUser),
+    user: await serializeAuthUser(fullUser),
     settings: db.settings,
+  });
+});
+
+// Self-service password (and optional Super Admin username) update
+authRouter.post('/change-password', authenticateJwt, async (req: AuthenticatedRequest, res) => {
+  const parsed = ChangePasswordSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    res.status(400).json({
+      ok: false,
+      error: parsed.error.issues[0]?.message || 'ข้อมูลการเปลี่ยนรหัสผ่านไม่ถูกต้อง',
+    });
+    return;
+  }
+
+  const { currentPassword, newPassword, newUsername, refreshToken } = parsed.data;
+  if (newPassword.trim() === '1234') {
+    res.status(400).json({
+      ok: false,
+      error: 'ไม่อนุญาตให้ตั้งรหัสผ่านเป็นค่าเริ่มต้น (1234) กรุณากำหนดรหัสผ่านใหม่ที่ปลอดภัยกว่านี้',
+    });
+    return;
+  }
+
+  const db = getDb();
+  const fullUser = db.users.find((u) => u.id === req.authUser?.id);
+  if (!fullUser) {
+    res.status(404).json({ ok: false, error: 'ไม่พบบัญชีผู้ใช้งาน' });
+    return;
+  }
+
+  const currentOk = await bcrypt.compare(currentPassword, fullUser.passwordHash);
+  if (!currentOk) {
+    res.status(401).json({ ok: false, error: 'รหัสผ่านปัจจุบันไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง' });
+    return;
+  }
+
+  const oldUsername = fullUser.username;
+  if (newUsername && newUsername.trim() && fullUser.role === 'SUPER_ADMIN') {
+    const cleanNextUsername = newUsername.trim().toLowerCase();
+    const taken = db.users.some(
+      (u) => u.id !== fullUser.id && u.username.toLowerCase() === cleanNextUsername
+    );
+    if (taken) {
+      res.status(409).json({
+        ok: false,
+        error: `ชื่อผู้ใช้ "${cleanNextUsername}" ถูกใช้งานแล้ว กรุณาใช้ชื่ออื่น`,
+      });
+      return;
+    }
+    fullUser.username = cleanNextUsername;
+  }
+
+  const nowIso = new Date().toISOString();
+  fullUser.passwordHash = await bcrypt.hash(newPassword, 10);
+  fullUser.passwordUpdatedAt = nowIso;
+
+  if (refreshToken && !db.revokedRefreshTokens.includes(refreshToken)) {
+    db.revokedRefreshTokens.push(refreshToken);
+  }
+
+  saveDb(db);
+
+  const payload = { sub: fullUser.id, username: fullUser.username, role: fullUser.role };
+  const nextAccessToken = signAccessToken(payload);
+  const nextRefreshToken = signRefreshToken(payload);
+
+  const usernameChangedMsg =
+    oldUsername !== fullUser.username
+      ? ` และเปลี่ยนชื่อผู้ใช้จาก @${oldUsername} เป็น @${fullUser.username}`
+      : '';
+  logAudit(
+    fullUser,
+    'UPDATE',
+    'AUTH',
+    'UserSecurity',
+    `${fullUser.fullName} เปลี่ยนรหัสผ่านใหม่สำเร็จ${usernameChangedMsg}`,
+    fullUser.id
+  );
+
+  res.json({
+    ok: true,
+    accessToken: nextAccessToken,
+    refreshToken: nextRefreshToken,
+    user: await serializeAuthUser(fullUser),
   });
 });

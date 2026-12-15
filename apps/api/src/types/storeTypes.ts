@@ -62,6 +62,7 @@ export interface UserEntity {
   isActive: boolean;
   createdAt?: string;
   lastLoginAt?: string;
+  passwordUpdatedAt?: string;
 }
 
 export interface InviteCodeEntity {

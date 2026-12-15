@@ -161,6 +161,8 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
     prelim?: PrelimScoringResult;
     specific?: SpecificScoringResult;
     recommendedDomains: ObecTalentDomainKey[];
+    justCompletedDomain?: ObecTalentDomainKey;
+    justCompletedFormKind: ObecTalentFormKind;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const advanceTimerRef = useRef<number | null>(null);
@@ -402,17 +404,54 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
     onSuccess: (data) => {
       const prelim = data.session.prelim_result;
       const specific = data.session.specific_result;
+      const completedDomKey = specific?.domainKey || partialDomain;
+      const completedKind = formKind;
+
+      // Optimistically update selectedStudent immediately so the result screen shows
+      // accurate completed vs remaining 8 OBEC domains with zero delay!
+      let nextRemainingCount = OBEC_TALENT_DOMAINS.length;
+      setSelectedStudent((prev) => {
+        if (!prev) return prev;
+        const nextSpecificDone =
+          completedKind === 'SPECIFIC' && completedDomKey
+            ? Array.from(new Set([...(prev.specific_done || []), completedDomKey]))
+            : prev.specific_done || [];
+        const nextCleared =
+          completedKind === 'PRELIMINARY' && partialDomain
+            ? (prev.cleared_domains || []).filter((dk) => dk !== partialDomain)
+            : completedKind === 'PRELIMINARY'
+            ? []
+            : prev.cleared_domains || [];
+        const nextPassed = prelim?.passedDomains ?? prev.passed_domains;
+        nextRemainingCount = OBEC_TALENT_DOMAINS.filter(
+          (d) => !nextSpecificDone.includes(d.key)
+        ).length;
+        return {
+          ...prev,
+          has_prelim_done: completedKind === 'PRELIMINARY' ? true : prev.has_prelim_done,
+          passed_domains: nextPassed,
+          cleared_domains: nextCleared,
+          specific_done: nextSpecificDone,
+        };
+      });
+
       setSavedResult({
         prelim,
         specific,
         recommendedDomains: prelim?.passedDomains || [],
+        justCompletedDomain: completedDomKey,
+        justCompletedFormKind: completedKind,
       });
       setStage('result');
       void rosterQuery.refetch();
       onCompleted?.();
       if (audioEnabled && selectedStudent) {
+        const nextHint =
+          nextRemainingCount > 0
+            ? ` ยังเหลืออีก ${nextRemainingCount} ด้าน หนูสามารถกดปุ่มทำด้านถัดไปด้านล่างได้เลยนะคะ`
+            : ' สุดยอดมากเลย หนูทำครบทั้ง 8 ด้านเรียบร้อยแล้วค่ะ';
         void playInteractiveSpeech(
-          `เก่งมากเลยค่ะ ${selectedStudent.full_name} บันทึกผลแบบสำรวจแววความสามารถพิเศษเรียบร้อยแล้วค่ะ`
+          `เก่งมากเลยค่ะ ${selectedStudent.full_name} บันทึกผลแบบสำรวจแววความสามารถพิเศษเรียบร้อยแล้วค่ะ${nextHint}`
         );
       }
     },
@@ -828,11 +867,16 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
 
             {/* Stage 2 Specific-Domain Deep Dive (8 Official OBEC Specific Forms) */}
             <div className="space-y-2.5">
-              <div className="font-black text-sm text-slate-800 dark:text-slate-100">
-                หรือเลือกทำแบบสำรวจเจาะลึกเฉพาะด้าน (ขั้นตอนที่ 2 — ครบทั้ง 8 ด้านตามคู่มือ สพฐ.)
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-black text-sm text-slate-800 dark:text-slate-100">
+                  หรือเลือกทำแบบสำรวจเจาะลึกเฉพาะด้าน (ขั้นตอนที่ 2 — ครบทั้ง 8 ด้านตามคู่มือ สพฐ.)
+                </div>
+                <span className="px-3 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 text-xs font-black">
+                  ทำแล้ว {selectedStudent.specific_done.length} / {OBEC_TALENT_DOMAINS.length} ด้าน
+                </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                {OBEC_TALENT_DOMAINS.map((dom) => {
+                {OBEC_TALENT_DOMAINS.map((dom, domIdx) => {
                   const isSuggested = selectedStudent.passed_domains.includes(dom.key);
                   const isDone = selectedStudent.specific_done.includes(dom.key);
                   const formMeta = getObecTalentQuestions(
@@ -846,22 +890,31 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
                       type="button"
                       onClick={() => handleStartForm('SPECIFIC', dom.key)}
                       className={`rounded-2xl border-2 p-3.5 text-left transition cursor-pointer space-y-1.5 ${
-                        isSuggested
+                        isDone
+                          ? 'border-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20 hover:border-emerald-500'
+                          : isSuggested
                           ? 'border-amber-400 bg-amber-50/70 dark:bg-amber-950/30 shadow-xs hover:shadow-md'
                           : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 hover:border-indigo-400'
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-2xl">{dom.emoji}</span>
+                        <span className="text-2xl flex items-center gap-1">
+                          <span>{dom.emoji}</span>
+                          <span className="text-[10px] font-black text-slate-400">#{domIdx + 1}</span>
+                        </span>
                         <div className="flex items-center gap-1">
-                          {isSuggested && (
+                          {isSuggested && !isDone && (
                             <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
                               แนะนำต่อ!
                             </span>
                           )}
-                          {isDone && (
+                          {isDone ? (
                             <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                              ✓ แล้ว
+                              ✓ ทำแล้ว
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-black">
+                              ยังไม่ได้ทำ
                             </span>
                           )}
                         </div>
@@ -1161,6 +1214,265 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
               </div>
             )}
 
+            {/* ================================================================= */}
+            {/* SEAMLESS NEXT DOMAIN & REMAINING 8 OBEC DOMAINS PANEL             */}
+            {/* (Click directly to continue without returning to main menu!)      */}
+            {/* ================================================================= */}
+            {(() => {
+              const completedSpecificSet = new Set<ObecTalentDomainKey>([
+                ...(selectedStudent.specific_done || []),
+                ...(savedResult.specific?.domainKey ? [savedResult.specific.domainKey] : []),
+              ]);
+              const passedSet = new Set<ObecTalentDomainKey>([
+                ...(selectedStudent.passed_domains || []),
+                ...(savedResult.recommendedDomains || []),
+              ]);
+              const remainingDomains = OBEC_TALENT_DOMAINS.filter(
+                (d) => !completedSpecificSet.has(d.key)
+              );
+              const remainingCleared = selectedStudent.cleared_domains || [];
+              const completedCount = completedSpecificSet.size;
+              const progressPct = Math.round((completedCount / OBEC_TALENT_DOMAINS.length) * 100);
+
+              // Pick smart next domain:
+              // - After SPECIFIC domain #k: pick next uncompleted domain in OBEC order (k+1..8, then wrap 1..k-1)
+              // - After PRELIMINARY: prioritize first uncompleted passed domain, else first uncompleted domain
+              let nextDomain = remainingDomains[0] || null;
+              if (remainingDomains.length > 0) {
+                if (savedResult.justCompletedFormKind === 'SPECIFIC' && savedResult.justCompletedDomain) {
+                  const curIdx = OBEC_TALENT_DOMAINS.findIndex(
+                    (d) => d.key === savedResult.justCompletedDomain
+                  );
+                  if (curIdx >= 0) {
+                    const orderedAfter = [
+                      ...OBEC_TALENT_DOMAINS.slice(curIdx + 1),
+                      ...OBEC_TALENT_DOMAINS.slice(0, curIdx),
+                    ];
+                    nextDomain =
+                      orderedAfter.find((d) => !completedSpecificSet.has(d.key)) || remainingDomains[0];
+                  }
+                } else {
+                  nextDomain =
+                    remainingDomains.find((d) => passedSet.has(d.key)) || remainingDomains[0];
+                }
+              }
+
+              const nextDomainQuestionsCount = nextDomain
+                ? getObecTalentQuestions(selectedStudent.level_band, 'SPECIFIC', nextDomain.key)
+                    .items.length
+                : 0;
+
+              return (
+                <div
+                  data-testid="talent-next-domain-panel"
+                  className="rounded-[24px] border-2 border-violet-200 dark:border-violet-800 bg-gradient-to-br from-violet-50/70 via-white to-sky-50/70 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950/40 p-4 sm:p-5 space-y-4 shadow-sm"
+                >
+                  {/* Header + 8-Domain Progress Bar */}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-xs">
+                          <Sparkles className="w-4 h-4" />
+                        </span>
+                        <div>
+                          <div className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                            {remainingDomains.length > 0
+                              ? 'ทำแบบประเมินด้านถัดไปได้เลย! (ไม่ต้องกลับหน้าหลัก)'
+                              : 'ยอดเยี่ยมมาก! ทำแบบวัดแววครบทั้ง 8 ด้าน สพฐ. แล้ว!'}
+                          </div>
+                          <div className="text-[11px] font-bold text-slate-500">
+                            ความคืบหน้าของ {selectedStudent.full_name} · ปีการศึกษา {effectiveAcademicYear}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-black ${
+                          remainingDomains.length === 0
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-200'
+                        }`}
+                      >
+                        เสร็จแล้ว {completedCount} / {OBEC_TALENT_DOMAINS.length} ด้าน ({progressPct}%)
+                      </span>
+                    </div>
+
+                    <div className="w-full h-3 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-violet-600 via-indigo-500 to-emerald-500 transition-all duration-500"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Remaining Teacher-Cleared Retake Strip (if any) */}
+                  {remainingCleared.length > 0 && (
+                    <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/40 p-3.5 space-y-2">
+                      <div className="text-xs font-black text-amber-900 dark:text-amber-200">
+                        ยังมีด้านที่คุณครูเปิดสิทธิ์ให้ตอบคำถามขั้นต้นใหม่อีก {remainingCleared.length} ด้าน (คลิกทำต่อได้เลย):
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {remainingCleared.map((dk) => {
+                          const dom = OBEC_TALENT_DOMAIN_MAP[dk];
+                          return (
+                            <button
+                              key={`next-clear-${dk}`}
+                              type="button"
+                              onClick={() => handleStartForm('PRELIMINARY', undefined, dk)}
+                              className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition"
+                            >
+                              <span>{dom.emoji}</span>
+                              <span>ตอบใหม่ด้าน{dom.shortTh}</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Primary 1-Click Hero Button: Next Uncompleted Domain */}
+                  {nextDomain ? (
+                    <button
+                      type="button"
+                      data-testid="talent-start-next-domain-btn"
+                      onClick={() => handleStartForm('SPECIFIC', nextDomain!.key)}
+                      className="w-full rounded-[22px] bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 hover:brightness-105 text-white p-4 sm:p-5 text-left shadow-lg shadow-indigo-500/20 transition cursor-pointer flex flex-wrap items-center justify-between gap-3 group"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <span className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center text-3xl shrink-0 shadow-inner">
+                          {nextDomain.emoji}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10.5px] font-black mb-1">
+                            ⚡ ทำด้านถัดไปทันที · เหลืออีก {remainingDomains.length} ด้าน
+                            {passedSet.has(nextDomain.key) ? ' · ⭐ ด้านที่หนูมีแววเด่น' : ''}
+                          </div>
+                          <div className="text-base sm:text-xl font-black truncate">
+                            ทำต่อ: {nextDomain.nameTh} ({nextDomainQuestionsCount} ข้อ)
+                          </div>
+                          <div className="text-xs text-white/90">
+                            กดปุ่มนี้เพื่อเริ่มตอบคำถามทันที ไม่ต้องกลับไปเลือกชื่อหรือหน้าหลักใหม่
+                          </div>
+                        </div>
+                      </div>
+                      <span className="px-5 py-2.5 rounded-full bg-white text-indigo-700 font-black text-sm inline-flex items-center gap-1.5 shadow-md group-hover:translate-x-0.5 transition shrink-0">
+                        <span>เริ่มทำด้านนี้เลย</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white p-4 text-center space-y-1 shadow-md">
+                      <div className="text-lg sm:text-xl font-black">
+                        🏆 สุดยอดมาก! {selectedStudent.full_name} ทำครบทั้ง 8 ด้านของ สพฐ. เรียบร้อยแล้ว!
+                      </div>
+                      <div className="text-xs text-emerald-50">
+                        ข้อมูลทั้ง 8 ด้านถูกบันทึกครบถ้วนในฐานข้อมูลโรงเรียนแล้ว สามารถเลือกทำทบทวนด้านใดก็ได้ หรือให้เพื่อนคนต่อไปเข้าประเมินได้เลย
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Interactive 8-Domain Grid: Uncompleted (Click to start!) vs Completed */}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-black text-slate-800 dark:text-slate-100">
+                        เลือกคลิกด้านที่ยังไม่ได้ทำได้ทันที (ครบทั้ง 8 ด้าน สพฐ.):
+                      </span>
+                      <div className="flex items-center gap-2 text-[10.5px] font-bold">
+                        <span className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300">
+                          <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" /> ยังไม่ได้ทำ ({remainingDomains.length})
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> ทำเสร็จแล้ว ({completedCount})
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {OBEC_TALENT_DOMAINS.map((dom, domIdx) => {
+                        const isDone = completedSpecificSet.has(dom.key);
+                        const isJustDone =
+                          savedResult.justCompletedFormKind === 'SPECIFIC' &&
+                          savedResult.justCompletedDomain === dom.key;
+                        const isSuggested = passedSet.has(dom.key);
+                        const isNextPick = nextDomain?.key === dom.key;
+                        const itemCount = getObecTalentQuestions(
+                          selectedStudent.level_band,
+                          'SPECIFIC',
+                          dom.key
+                        ).items.length;
+
+                        return (
+                          <button
+                            key={`result-dom-${dom.key}`}
+                            type="button"
+                            data-testid={`talent-result-domain-${dom.key}`}
+                            onClick={() => handleStartForm('SPECIFIC', dom.key)}
+                            className={`group rounded-2xl border-2 p-3 text-left transition cursor-pointer space-y-1.5 relative ${
+                              isJustDone
+                                ? 'border-emerald-500 bg-emerald-50/90 dark:bg-emerald-950/40 shadow-xs'
+                                : isDone
+                                ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/40 dark:bg-emerald-950/20 hover:border-emerald-400'
+                                : isNextPick
+                                ? 'border-indigo-500 bg-indigo-50/90 dark:bg-indigo-950/50 shadow-md ring-2 ring-indigo-300/60 hover:scale-[1.01]'
+                                : isSuggested
+                                ? 'border-amber-400 bg-amber-50/80 dark:bg-amber-950/30 hover:border-indigo-500 hover:shadow-md'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-indigo-500 hover:shadow-md'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xl flex items-center gap-1">
+                                <span>{dom.emoji}</span>
+                                <span className="text-[10px] font-black text-slate-400">
+                                  #{domIdx + 1}
+                                </span>
+                              </span>
+                              {isJustDone ? (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9.5px] font-black">
+                                  ✓ เพิ่งทำเสร็จ
+                                </span>
+                              ) : isDone ? (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 text-[9.5px] font-black">
+                                  ✓ ทำแล้ว
+                                </span>
+                              ) : isNextPick ? (
+                                <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[9.5px] font-black">
+                                  ด้านถัดไป →
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-200 text-[9.5px] font-black">
+                                  ยังไม่ได้ทำ
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="font-black text-xs text-slate-900 dark:text-white leading-snug">
+                              {dom.shortTh}
+                            </div>
+
+                            <div className="flex items-center justify-between text-[10.5px] font-bold">
+                              <span className="text-slate-500">
+                                {itemCount} ข้อ{isSuggested && !isDone ? ' · ⭐ แนะนำ' : ''}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-0.5 font-black ${
+                                  isDone
+                                    ? 'text-emerald-700 dark:text-emerald-300'
+                                    : 'text-indigo-600 dark:text-indigo-300 group-hover:translate-x-0.5 transition'
+                                }`}
+                              >
+                                {isDone ? 'ทำซ้ำได้' : 'คลิกทำเลย'}
+                                <ArrowRight className="w-3 h-3" />
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 px-3.5 py-2.5 text-[11px] text-amber-900 dark:text-amber-200">
               <b>หมายเหตุจริยธรรมการวัดผล สพฐ.:</b> {OBEC_ETHICAL_CAUTION_TH}
             </div>
@@ -1171,7 +1483,7 @@ export const StudentInteractiveTalentKiosk: React.FC<StudentInteractiveTalentKio
                 onClick={() => setStage('choose_form')}
                 className="px-5 py-2.5 rounded-full border-2 border-indigo-300 bg-indigo-50 text-indigo-800 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4" /> เลือกทำแบบสำรวจเฉพาะด้านอื่นของคนนี้
+                <RotateCcw className="w-4 h-4" /> ดูหน้ารวมแบบประเมินของคนนี้
               </button>
               <button
                 type="button"

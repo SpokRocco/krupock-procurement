@@ -171,6 +171,25 @@ function MainRouter() {
             setPublicShowcaseOpen(true);
             window.history.pushState({}, '', '/showcase');
           }}
+          onNavigatePublic={(url, openInNewTab) => {
+            const clean = url.trim();
+            if (!clean) return;
+            if (openInNewTab || /^https?:\/\//i.test(clean)) {
+              const target = /^https?:\/\//i.test(clean)
+                ? clean
+                : `${window.location.origin}${clean.startsWith('/') ? clean : `/${clean}`}`;
+              window.open(target, '_blank', 'noopener,noreferrer');
+              return;
+            }
+            const normalized = clean.startsWith('/') ? clean : `/${clean}`;
+            if (normalized === '/showcase' || normalized.startsWith('/showcase#')) {
+              setPublicShowcaseOpen(true);
+              window.history.pushState({}, '', normalized);
+              return;
+            }
+            setPublicShowcaseOpen(false);
+            navigate(normalized);
+          }}
         />
         <NongLycheeFloatingLauncher />
       </>

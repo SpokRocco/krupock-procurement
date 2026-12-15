@@ -2,21 +2,26 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PILLAR_METADATA, PillarGroup, ROLE_METADATA, RoleCode } from '@obec/shared';
 import {
+  AlertTriangle,
   CheckCircle2,
   Copy,
   KeyRound,
   Link2,
   Loader2,
+  Lock,
   Plus,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import { apiRequest, MenuNodeDto } from '../../lib/apiClient';
-import { SCHOOL_GRADES_LIST } from '../../context/AuthContext';
+import { SCHOOL_GRADES_LIST, useAuth } from '../../context/AuthContext';
+import { ChangePasswordModal } from '../../components/ChangePasswordModal';
 
 interface RbacUserRow {
   id: string;
@@ -36,6 +41,8 @@ interface RbacUserRow {
   invitedByCode?: string;
   isActive: boolean;
   lastLoginAt?: string;
+  usingDefaultPassword?: boolean;
+  passwordUpdatedAt?: string;
 }
 
 interface InviteCodeRow {
@@ -60,10 +67,19 @@ const PILLAR_GROUPS_FOR_TEACHERS: PillarGroup[] = [
 
 export const AdminPermissionsPage: React.FC = () => {
   const qc = useQueryClient();
-  const [activeTab, setActiveTab] = useState<'MATRIX' | 'INVITES'>('MATRIX');
+  const { user: currentUser } = useAuth();
+  const [activeTab, setActiveTab] = useState<'MATRIX' | 'INVITES' | 'SECURITY'>('MATRIX');
   const [search, setSearch] = useState('');
   const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [toast, setToast] = useState('');
+  const [ownPasswordModalOpen, setOwnPasswordModalOpen] = useState(false);
+
+  // Per-account credentials reset modal state
+  const [credTarget, setCredTarget] = useState<RbacUserRow | null>(null);
+  const [credUsername, setCredUsername] = useState('');
+  const [credPassword, setCredPassword] = useState('');
+  const [credConfirmPassword, setCredConfirmPassword] = useState('');
+  const [credError, setCredError] = useState('');
 
   // Invite creation form
   const [newCode, setNewCode] = useState('');
@@ -204,6 +220,62 @@ export const AdminPermissionsPage: React.FC = () => {
     },
   });
 
+  const updateCredentialsMutation = useMutation({
+    mutationFn: (payload: {
+      userId: string;
+      newUsername?: string;
+      newPassword?: string;
+      isActive?: boolean;
+    }) =>
+      apiRequest<{ ok: boolean; user: RbacUserRow }>(`/admin/users/${payload.userId}/credentials`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          newUsername: payload.newUsername,
+          newPassword: payload.newPassword,
+          isActive: payload.isActive,
+        }),
+      }),
+    onSuccess: async (res) => {
+      setCredTarget(null);
+      setCredPassword('');
+      setCredConfirmPassword('');
+      setCredError('');
+      await qc.invalidateQueries({ queryKey: ['admin-rbac-matrix'] });
+      showToast(`อัปเดตรหัสผ่าน/ชื่อผู้ใช้ของ ${res.user.fullName} (@${res.user.username}) เรียบร้อยแล้ว!`);
+    },
+    onError: (e) => setCredError(e instanceof Error ? e.message : 'อัปเดตรหัสผ่านไม่สำเร็จ'),
+  });
+
+  const lockDefaultsMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ ok: boolean; lockedCount: number; lockedAccounts: string[] }>(
+        '/admin/security/lock-default-accounts',
+        { method: 'POST' }
+      ),
+    onSuccess: async (res) => {
+      await qc.invalidateQueries({ queryKey: ['admin-rbac-matrix'] });
+      showToast(
+        res.lockedCount > 0
+          ? `ปิดการใช้งานบัญชีที่ยังใช้รหัสเริ่มต้นแล้ว ${res.lockedCount} บัญชีเรียบร้อย!`
+          : 'ไม่มีบัญชีอื่นที่เปิดใช้งานอยู่ด้วยรหัสผ่านเริ่มต้นแล้ว'
+      );
+    },
+    onError: (e) => showToast(e instanceof Error ? e.message : 'ดำเนินการไม่สำเร็จ'),
+  });
+
+  const defaultPasswordUsersCount = useMemo(
+    () => users.filter((u) => u.isActive && u.usingDefaultPassword).length,
+    [users]
+  );
+
+  const openCredentialsModal = (u: RbacUserRow) => {
+    setCredTarget(u);
+    setCredUsername(u.username);
+    setCredPassword('');
+    setCredConfirmPassword('');
+    setCredError('');
+  };
+
   const handleToggleSingleMenu = (user: RbacUserRow, menu: MenuNodeDto) => {
     if (user.role === 'SUPER_ADMIN') return;
     const current = new Set(user.allowedMenuIds || []);
@@ -311,6 +383,22 @@ export const AdminPermissionsPage: React.FC = () => {
             }`}
           >
             <KeyRound className="w-4 h-4" /> รหัสคำเชิญครู ({invites.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('SECURITY')}
+            className={`px-4 py-2 rounded-full text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
+              activeTab === 'SECURITY'
+                ? 'bg-amber-400 text-slate-950 shadow-md'
+                : 'bg-white/20 hover:bg-white/30 text-white'
+            }`}
+          >
+            <Lock className="w-4 h-4" /> ตั้งค่ารหัสผ่านแอดมิน
+            {defaultPasswordUsersCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">
+                {defaultPasswordUsersCount}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -451,6 +539,17 @@ export const AdminPermissionsPage: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        selectedUser.id === currentUser?.id
+                          ? setOwnPasswordModalOpen(true)
+                          : openCredentialsModal(selectedUser)
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-black inline-flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" /> ตั้งรหัสผ่านใหม่
+                    </button>
                     {selectedUser.id !== 'usr-super-admin' && (
                       <>
                         <select
@@ -658,7 +757,7 @@ export const AdminPermissionsPage: React.FC = () => {
             )}
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'INVITES' ? (
         /* TAB 2: INVITE CODES MANAGEMENT */
         <div className="space-y-5">
           {/* Create Invite Code Form */}
@@ -840,6 +939,304 @@ export const AdminPermissionsPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      ) : (
+        /* TAB 3: SUPER ADMIN SECURITY & PASSWORD MANAGEMENT */
+        <div className="space-y-5">
+          {/* Card 1: My Super Admin Account Password & Username */}
+          <div className="rounded-[24px] border-2 border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50/70 via-white to-amber-50/50 dark:from-slate-900 dark:to-slate-950 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 text-[11px] font-black">
+                <ShieldCheck className="w-3.5 h-3.5" /> ความปลอดภัยบัญชี Super Admin ของคุณ
+              </div>
+              <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+                ตั้งค่ารหัสผ่านและชื่อผู้ใช้ Super Admin ใหม่ทั้งหมด (@{currentUser?.username})
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                หน้าเข้าสู่ระบบได้ล้างรหัสผ่านเริ่มต้นที่เคยติดมากับเว็บไซต์ออกหมดแล้ว กรุณาตั้งรหัสผ่านใหม่ส่วนตัวของคุณเอง (และสามารถเปลี่ยนชื่อผู้ใช้จาก <code>admin</code> เป็นชื่อส่วนตัวได้) เพื่อป้องกันการเข้าสู่ระบบจากเครื่องอื่น
+              </p>
+              {currentUser?.usingDefaultPassword ? (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-black">
+                  <AlertTriangle className="w-3.5 h-3.5" /> บัญชี Super Admin นี้ยังใช้รหัสผ่านเริ่มต้นอยู่ แนะนำให้เปลี่ยนทันที!
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> บัญชี Super Admin นี้ตั้งรหัสผ่านส่วนตัวเรียบร้อยแล้ว
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setOwnPasswordModalOpen(true)}
+                className="px-5 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-105 text-white font-black text-xs inline-flex items-center gap-2 shadow-lg cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4" />
+                <span>เปลี่ยนชื่อผู้ใช้ &amp; รหัสผ่าน Super Admin ของฉัน</span>
+              </button>
+              <button
+                type="button"
+                disabled={lockDefaultsMutation.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'ยืนยันปิดการใช้งานบัญชีทดสอบ/บัญชีอื่นทั้งหมดที่ยังใช้รหัสผ่านเริ่มต้นอยู่? (จะไม่กระทบกับบัญชี Super Admin ของคุณ)'
+                    )
+                  ) {
+                    lockDefaultsMutation.mutate();
+                  }
+                }}
+                className="px-4 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
+              >
+                <ShieldAlert className="w-4 h-4" />
+                <span>ปิดบัญชีอื่นที่ยังใช้รหัสเริ่มต้นทั้งหมด</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Card 2: All System Accounts Security Audit & Password Reset Table */}
+          <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-indigo-600" />
+                  ตรวจสอบรหัสผ่านและความปลอดภัยบัญชีผู้ดูแลระบบและครูทั้งหมด ({users.length} บัญชี)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  คุณสามารถตั้งรหัสผ่านใหม่ เปลี่ยนชื่อผู้ใช้ หรือปิดการใช้งานบัญชีที่ไม่ได้ใช้ได้ทันที บันทึกลง Supabase แบบเข้ารหัส bcrypt
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-black">ผู้ใช้งาน</th>
+                    <th className="px-4 py-3 text-left font-black">Username</th>
+                    <th className="px-4 py-3 text-left font-black">บทบาท</th>
+                    <th className="px-4 py-3 text-left font-black">ความปลอดภัยรหัสผ่าน</th>
+                    <th className="px-4 py-3 text-left font-black">สถานะบัญชี</th>
+                    <th className="px-4 py-3 text-right font-black">จัดการรหัสผ่าน</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {users.map((u) => {
+                    const isMe = u.id === currentUser?.id;
+                    return (
+                      <tr key={u.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                        <td className="px-4 py-3">
+                          <div className="font-black text-slate-900 dark:text-white">
+                            {u.fullName}{' '}
+                            {isMe && (
+                              <span className="ml-1 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[9.5px]">
+                                คุณ
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500">{u.position}</div>
+                        </td>
+                        <td className="px-4 py-3 font-mono font-bold text-slate-700 dark:text-slate-200">
+                          @{u.username}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${ROLE_METADATA[u.role].pillClass}`}
+                          >
+                            {u.role === 'SUPER_ADMIN' ? 'Super Admin' : u.role}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          {u.usingDefaultPassword ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 text-[10.5px] font-black">
+                              <AlertTriangle className="w-3 h-3" /> ยังใช้รหัสเริ่มต้น!
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-black">
+                              <CheckCircle2 className="w-3 h-3" /> รหัสผ่านส่วนตัวปลอดภัย
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${
+                              u.isActive
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {u.isActive ? '● เปิดใช้งาน' : '○ ปิดใช้งาน'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                isMe ? setOwnPasswordModalOpen(true) : openCredentialsModal(u)
+                              }
+                              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" /> ตั้งรหัสผ่านใหม่
+                            </button>
+                            {u.id !== 'usr-super-admin' && !isMe && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateCredentialsMutation.mutate({
+                                    userId: u.id,
+                                    isActive: !u.isActive,
+                                  })
+                                }
+                                className={`px-2.5 py-1.5 rounded-xl font-black text-[11px] cursor-pointer ${
+                                  u.isActive
+                                    ? 'bg-rose-50 hover:bg-rose-100 text-rose-700'
+                                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                                }`}
+                              >
+                                {u.isActive ? 'ปิดบัญชี' : 'เปิดบัญชี'}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Own Super Admin Password Modal */}
+      <ChangePasswordModal
+        open={ownPasswordModalOpen}
+        onClose={() => setOwnPasswordModalOpen(false)}
+      />
+
+      {/* Super Admin Reset Other User's Credentials Modal */}
+      {credTarget && (
+        <div
+          className="fixed inset-0 z-[110] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setCredTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-[26px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
+          >
+            <div className="bg-gradient-to-r from-amber-500 to-orange-600 px-5 py-4 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black">ตั้งรหัสผ่าน / ชื่อผู้ใช้ใหม่ให้บัญชี</h3>
+                <p className="text-[11px] text-white/90">
+                  {credTarget.fullName} (@{credTarget.username})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCredTarget(null)}
+                className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setCredError('');
+                if (credPassword && credPassword.trim().length < 6) {
+                  setCredError('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร');
+                  return;
+                }
+                if (credPassword && credPassword !== credConfirmPassword) {
+                  setCredError('รหัสผ่านใหม่และยืนยันรหัสผ่านไม่ตรงกัน');
+                  return;
+                }
+                if (!credPassword && credUsername.trim().toLowerCase() === credTarget.username.toLowerCase()) {
+                  setCredError('กรุณากรอกรหัสผ่านใหม่หรือเปลี่ยนชื่อผู้ใช้');
+                  return;
+                }
+                updateCredentialsMutation.mutate({
+                  userId: credTarget.id,
+                  newUsername:
+                    credUsername.trim().toLowerCase() !== credTarget.username.toLowerCase()
+                      ? credUsername.trim().toLowerCase()
+                      : undefined,
+                  newPassword: credPassword || undefined,
+                });
+              }}
+              className="p-5 space-y-3 text-xs"
+            >
+              {credError && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-rose-700 font-bold">
+                  {credError}
+                </div>
+              )}
+
+              <label className="block space-y-1">
+                <span className="font-black text-slate-700 dark:text-slate-200">
+                  ชื่อผู้ใช้งาน (Username)
+                </span>
+                <input
+                  value={credUsername}
+                  onChange={(e) => setCredUsername(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono font-bold"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-black text-slate-700 dark:text-slate-200">
+                  รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)
+                </span>
+                <input
+                  type="password"
+                  minLength={6}
+                  value={credPassword}
+                  onChange={(e) => setCredPassword(e.target.value)}
+                  placeholder="ตั้งรหัสผ่านใหม่ส่วนตัว..."
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-black text-slate-700 dark:text-slate-200">
+                  ยืนยันรหัสผ่านใหม่
+                </span>
+                <input
+                  type="password"
+                  minLength={6}
+                  value={credConfirmPassword}
+                  onChange={(e) => setCredConfirmPassword(e.target.value)}
+                  placeholder="พิมพ์รหัสผ่านใหม่อีกครั้ง..."
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-bold"
+                />
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setCredTarget(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={updateCredentialsMutation.isPending}
+                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {updateCredentialsMutation.isPending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                  )}
+                  <span>บันทึกรหัสผ่านใหม่</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

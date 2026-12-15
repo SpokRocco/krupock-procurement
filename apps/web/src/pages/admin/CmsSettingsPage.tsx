@@ -2,10 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type CmsContentType,
+  DEFAULT_WELCOME_POPUP_QUICK_LINKS,
   getObecAcademicYearOptions,
   resolveObecAcademicInfoFromDate,
+  type SiteWelcomePopupConfig,
+  type WelcomePopupQuickLink,
+  type WelcomePopupSlide,
 } from '@obec/shared';
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   Edit3,
   ExternalLink,
@@ -15,11 +21,13 @@ import {
   Image as ImageIcon,
   KeyRound,
   Layout,
+  Link2,
   Loader2,
   Megaphone,
   Newspaper,
   Palette,
   Pin,
+  Play,
   Plus,
   Save,
   Search,
@@ -35,6 +43,7 @@ import {
   SiteSettingsDto,
 } from '../../lib/apiClient';
 import { SiteFooter } from '../../components/SiteFooter';
+import { WelcomeIntroModal } from '../../components/WelcomeIntroModal';
 import { AiVoiceSettingsPanel } from '../../components/admin/AiVoiceSettingsPanel';
 import {
   uploadImageToGoogleDrive,
@@ -295,28 +304,46 @@ export const CmsSettingsPage: React.FC<{
     }
   };
 
+  const [previewWelcomeOpen, setPreviewWelcomeOpen] = useState(false);
+  const [newSlideUrl, setNewSlideUrl] = useState('');
+
+  const getBaseWelcomePopup = (prevWp?: Partial<SiteWelcomePopupConfig>): SiteWelcomePopupConfig => ({
+    enabled: true,
+    badgeText: 'KRUPOCK.COM · SMART SCHOOL PLATFORM',
+    titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
+    subtitleTh: 'แพลตฟอร์มบริหารจัดการงานโรงเรียนและนวัตกรรมการศึกษา โรงเรียนบ้านหาดเค็ด (สพฐ.)',
+    descriptionTh: '',
+    creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
+    creatorPositionTh: 'ครู วิทยฐานะครูชำนาญการ · โรงเรียนบ้านหาดเค็ด สพป.น่าน เขต 1',
+    creatorPhotoUrl: '',
+    primaryCtaLabel: 'เข้าสู่เว็บไซต์',
+    secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+    ...(prevWp || {}),
+    quickLinks: Array.isArray(prevWp?.quickLinks)
+      ? prevWp.quickLinks
+      : DEFAULT_WELCOME_POPUP_QUICK_LINKS.map((l) => ({ ...l })),
+    slides: Array.isArray(prevWp?.slides) ? prevWp.slides : [],
+    autoSlide: prevWp?.autoSlide ?? true,
+    slideIntervalSec: prevWp?.slideIntervalSec ?? 5,
+  });
+
+  const patchWelcomePopup = (patch: Partial<SiteWelcomePopupConfig>) => {
+    setDraft((prev) => ({
+      ...prev,
+      welcome_popup: {
+        ...getBaseWelcomePopup(prev.welcome_popup),
+        ...patch,
+      },
+    }));
+  };
+
   const handleWelcomePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingField('welcome_popup_photo');
     try {
       const directUrl = await uploadCmsImageViaDrive(file, 'welcome_popup');
-      setDraft((prev) => ({
-        ...prev,
-        welcome_popup: {
-          enabled: true,
-          badgeText: 'KRUPOCK.COM · SMART SCHOOL PLATFORM',
-          titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
-          subtitleTh: 'แพลตฟอร์มบริหารจัดการงานโรงเรียนและนวัตกรรมการศึกษา โรงเรียนบ้านหาดเค็ด (สพฐ.)',
-          descriptionTh: '',
-          creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
-          creatorPositionTh: 'ครู วิทยฐานะครูชำนาญการ · โรงเรียนบ้านหาดเค็ด สพป.น่าน เขต 1',
-          primaryCtaLabel: 'เข้าสู่เว็บไซต์',
-          secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
-          ...(prev.welcome_popup || {}),
-          creatorPhotoUrl: directUrl,
-        },
-      }));
+      patchWelcomePopup({ creatorPhotoUrl: directUrl });
       showSuccessToast('อัปโหลดรูปภาพหน้า Welcome Popup ไปยัง Google Drive เรียบร้อยแล้ว!');
     } catch (err) {
       showSuccessToast(err instanceof Error ? err.message : 'อัปโหลดรูปภาพไม่สำเร็จ');
@@ -324,6 +351,115 @@ export const CmsSettingsPage: React.FC<{
       setUploadingField(null);
       e.target.value = '';
     }
+  };
+
+  const handleWelcomeSlideUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setUploadingField('welcome_popup_slide');
+    try {
+      const addedSlides: WelcomePopupSlide[] = [];
+      for (const file of files) {
+        const directUrl = await uploadCmsImageViaDrive(file, 'welcome_popup');
+        addedSlides.push({
+          id: `wp-slide-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          imageUrl: directUrl,
+          titleTh: '',
+          captionTh: '',
+          linkUrl: '',
+          openInNewTab: false,
+        });
+      }
+      setDraft((prev) => {
+        const base = getBaseWelcomePopup(prev.welcome_popup);
+        return {
+          ...prev,
+          welcome_popup: {
+            ...base,
+            slides: [...base.slides, ...addedSlides].slice(0, 20),
+          },
+        };
+      });
+      showSuccessToast(`อัปโหลดภาพสไลด์ป๊อปอัป ${addedSlides.length} ภาพ เรียบร้อยแล้ว! อย่าลืมกดบันทึก`);
+    } catch (err) {
+      showSuccessToast(err instanceof Error ? err.message : 'อัปโหลดภาพสไลด์ไม่สำเร็จ');
+    } finally {
+      setUploadingField(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddWelcomeSlideByUrl = () => {
+    const clean = newSlideUrl.trim();
+    if (!clean) return;
+    const newSlide: WelcomePopupSlide = {
+      id: `wp-slide-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      imageUrl: clean,
+      titleTh: '',
+      captionTh: '',
+      linkUrl: '',
+      openInNewTab: false,
+    };
+    const base = getBaseWelcomePopup(draft.welcome_popup);
+    patchWelcomePopup({ slides: [...base.slides, newSlide].slice(0, 20) });
+    setNewSlideUrl('');
+  };
+
+  const handleAddQuickLink = (preset?: Partial<WelcomePopupQuickLink>) => {
+    const base = getBaseWelcomePopup(draft.welcome_popup);
+    const nextItem: WelcomePopupQuickLink = {
+      id: `wp-link-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      labelTh: preset?.labelTh || 'เมนูลัดใหม่',
+      descriptionTh: preset?.descriptionTh || '',
+      url: preset?.url || '/talent-kiosk',
+      iconName: preset?.iconName || 'Sparkles',
+      colorTheme: preset?.colorTheme || 'indigo',
+      openInNewTab: preset?.openInNewTab ?? false,
+      enabled: true,
+    };
+    patchWelcomePopup({ quickLinks: [...base.quickLinks, nextItem].slice(0, 12) });
+  };
+
+  const handleUpdateQuickLink = (id: string, patch: Partial<WelcomePopupQuickLink>) => {
+    const base = getBaseWelcomePopup(draft.welcome_popup);
+    patchWelcomePopup({
+      quickLinks: base.quickLinks.map((lnk) => (lnk.id === id ? { ...lnk, ...patch } : lnk)),
+    });
+  };
+
+  const handleMoveQuickLink = (idx: number, dir: -1 | 1) => {
+    const base = getBaseWelcomePopup(draft.welcome_popup);
+    const next = [...base.quickLinks];
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= next.length) return;
+    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+    patchWelcomePopup({ quickLinks: next });
+  };
+
+  const handleRemoveQuickLink = (id: string) => {
+    const base = getBaseWelcomePopup(draft.welcome_popup);
+    patchWelcomePopup({ quickLinks: base.quickLinks.filter((lnk) => lnk.id !== id) });
+  };
+
+  const handleUpdateSlide = (id: string, patch: Partial<WelcomePopupSlide>) => {
+    const base = getBaseWelcomePopup(draft.welcome_popup);
+    patchWelcomePopup({
+      slides: base.slides.map((sl) => (sl.id === id ? { ...sl, ...patch } : sl)),
+    });
+  };
+
+  const handleMoveSlide = (idx: number, dir: -1 | 1) => {
+    const base = getBaseWelcomePopup(draft.welcome_popup);
+    const next = [...base.slides];
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= next.length) return;
+    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+    patchWelcomePopup({ slides: next });
+  };
+
+  const handleRemoveSlide = (id: string) => {
+    const base = getBaseWelcomePopup(draft.welcome_popup);
+    patchWelcomePopup({ slides: base.slides.filter((sl) => sl.id !== id) });
   };
 
   const allContents = contentsQuery.data?.items || [];
@@ -634,38 +770,31 @@ export const CmsSettingsPage: React.FC<{
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-amber-500" />
-                  ตั้งค่าป๊อปอัปต้อนรับก่อนเข้าสู่เว็บไซต์ (Welcome Intro Popup Modal)
+                  ตั้งค่าป๊อปอัปต้อนรับหน้าแรก (Welcome Intro Popup + ลิงก์ไม่ต้องล็อกอิน + สไลด์ภาพ)
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  ปรับแต่งรูปภาพผู้จัดทำ ข้อความแนะนำเว็บไซต์ krupock.com และปุ่ม Call-to-Action ที่เด้งต้อนรับผู้เข้าชมครั้งแรก
+                  ปรับแต่งรูปภาพผู้จัดทำ ข้อความแนะนำ ลิงก์เข้าใช้งานด่วนที่ไม่ต้องเข้าระบบ (เช่น วัดแวว 8 ด้าน) และภาพสไลด์ Auto Slide ตั้งค่าวินาทีได้
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 cursor-pointer font-black text-indigo-800 dark:text-indigo-200">
-                <input
-                  type="checkbox"
-                  checked={draft.welcome_popup?.enabled ?? true}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      welcome_popup: {
-                        badgeText: 'KRUPOCK.COM · SMART SCHOOL PLATFORM',
-                        titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
-                        subtitleTh: 'แพลตฟอร์มบริหารจัดการงานโรงเรียนและนวัตกรรมการศึกษา โรงเรียนบ้านหาดเค็ด (สพฐ.)',
-                        descriptionTh: '',
-                        creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
-                        creatorPositionTh: 'ครู วิทยฐานะครูชำนาญการ · โรงเรียนบ้านหาดเค็ด สพป.น่าน เขต 1',
-                        creatorPhotoUrl: '',
-                        primaryCtaLabel: 'เข้าสู่เว็บไซต์',
-                        secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
-                        ...(prev.welcome_popup || {}),
-                        enabled: e.target.checked,
-                      },
-                    }))
-                  }
-                  className="w-4 h-4 accent-indigo-600"
-                />
-                <span>เปิดแสดงป๊อปอัปต้อนรับ</span>
-              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreviewWelcomeOpen(true)}
+                  className="px-3.5 py-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 font-black text-[11px] inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>ดูตัวอย่างป๊อปอัปทันที</span>
+                </button>
+                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 cursor-pointer font-black text-indigo-800 dark:text-indigo-200">
+                  <input
+                    type="checkbox"
+                    checked={draft.welcome_popup?.enabled ?? true}
+                    onChange={(e) => patchWelcomePopup({ enabled: e.target.checked })}
+                    className="w-4 h-4 accent-indigo-600"
+                  />
+                  <span>เปิดแสดงป๊อปอัปต้อนรับ</span>
+                </label>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 rounded-2xl border border-indigo-200/70 dark:border-indigo-900/60 bg-gradient-to-br from-indigo-50/50 via-white to-amber-50/40 dark:from-slate-950 dark:to-slate-900 p-4">
@@ -706,25 +835,7 @@ export const CmsSettingsPage: React.FC<{
                   {draft.welcome_popup?.creatorPhotoUrl && (
                     <button
                       type="button"
-                      onClick={() =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          welcome_popup: {
-                            ...(prev.welcome_popup || {
-                              enabled: true,
-                              badgeText: '',
-                              titleTh: '',
-                              subtitleTh: '',
-                              descriptionTh: '',
-                              creatorNameTh: '',
-                              creatorPositionTh: '',
-                              primaryCtaLabel: 'เข้าสู่เว็บไซต์',
-                              secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
-                            }),
-                            creatorPhotoUrl: '',
-                          },
-                        }))
-                      }
+                      onClick={() => patchWelcomePopup({ creatorPhotoUrl: '' })}
                       className="text-rose-600 font-bold text-[11px] hover:underline cursor-pointer"
                     >
                       ลบรูป
@@ -742,25 +853,7 @@ export const CmsSettingsPage: React.FC<{
                   <span className="font-bold text-slate-700 dark:text-slate-300">หัวข้อหลัก (Welcome Title)</span>
                   <input
                     value={draft.welcome_popup?.titleTh || ''}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        welcome_popup: {
-                          ...(prev.welcome_popup || {
-                            enabled: true,
-                            badgeText: 'KRUPOCK.COM',
-                            subtitleTh: '',
-                            descriptionTh: '',
-                            creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
-                            creatorPositionTh: '',
-                            creatorPhotoUrl: '',
-                            primaryCtaLabel: 'เข้าสู่เว็บไซต์',
-                            secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
-                          }),
-                          titleTh: e.target.value,
-                        },
-                      }))
-                    }
+                    onChange={(e) => patchWelcomePopup({ titleTh: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
                   />
                 </label>
@@ -769,25 +862,7 @@ export const CmsSettingsPage: React.FC<{
                   <span className="font-bold text-slate-700 dark:text-slate-300">ชื่อผู้จัดทำบนป๊อปอัป</span>
                   <input
                     value={draft.welcome_popup?.creatorNameTh || ''}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        welcome_popup: {
-                          ...(prev.welcome_popup || {
-                            enabled: true,
-                            badgeText: 'KRUPOCK.COM',
-                            titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
-                            subtitleTh: '',
-                            descriptionTh: '',
-                            creatorPositionTh: '',
-                            creatorPhotoUrl: '',
-                            primaryCtaLabel: 'เข้าสู่เว็บไซต์',
-                            secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
-                          }),
-                          creatorNameTh: e.target.value,
-                        },
-                      }))
-                    }
+                    onChange={(e) => patchWelcomePopup({ creatorNameTh: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
                   />
                 </label>
@@ -796,25 +871,7 @@ export const CmsSettingsPage: React.FC<{
                   <span className="font-bold text-slate-700 dark:text-slate-300">ตำแหน่ง/สังกัดผู้จัดทำ</span>
                   <input
                     value={draft.welcome_popup?.creatorPositionTh || ''}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        welcome_popup: {
-                          ...(prev.welcome_popup || {
-                            enabled: true,
-                            badgeText: 'KRUPOCK.COM',
-                            titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
-                            subtitleTh: '',
-                            descriptionTh: '',
-                            creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
-                            creatorPhotoUrl: '',
-                            primaryCtaLabel: 'เข้าสู่เว็บไซต์',
-                            secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
-                          }),
-                          creatorPositionTh: e.target.value,
-                        },
-                      }))
-                    }
+                    onChange={(e) => patchWelcomePopup({ creatorPositionTh: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                   />
                 </label>
@@ -824,25 +881,7 @@ export const CmsSettingsPage: React.FC<{
                   <textarea
                     rows={2}
                     value={draft.welcome_popup?.descriptionTh || ''}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        welcome_popup: {
-                          ...(prev.welcome_popup || {
-                            enabled: true,
-                            badgeText: 'KRUPOCK.COM',
-                            titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
-                            subtitleTh: '',
-                            creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
-                            creatorPositionTh: '',
-                            creatorPhotoUrl: '',
-                            primaryCtaLabel: 'เข้าสู่เว็บไซต์',
-                            secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
-                          }),
-                          descriptionTh: e.target.value,
-                        },
-                      }))
-                    }
+                    onChange={(e) => patchWelcomePopup({ descriptionTh: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                   />
                 </label>
@@ -851,25 +890,7 @@ export const CmsSettingsPage: React.FC<{
                   <span className="font-bold text-slate-700 dark:text-slate-300">ปุ่ม CTA ที่ 1</span>
                   <input
                     value={draft.welcome_popup?.primaryCtaLabel || 'เข้าสู่เว็บไซต์'}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        welcome_popup: {
-                          ...(prev.welcome_popup || {
-                            enabled: true,
-                            badgeText: 'KRUPOCK.COM',
-                            titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
-                            subtitleTh: '',
-                            descriptionTh: '',
-                            creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
-                            creatorPositionTh: '',
-                            creatorPhotoUrl: '',
-                            secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
-                          }),
-                          primaryCtaLabel: e.target.value,
-                        },
-                      }))
-                    }
+                    onChange={(e) => patchWelcomePopup({ primaryCtaLabel: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                   />
                 </label>
@@ -878,30 +899,402 @@ export const CmsSettingsPage: React.FC<{
                   <span className="font-bold text-slate-700 dark:text-slate-300">ปุ่ม CTA ที่ 2 (ไปหน้าล็อกอิน)</span>
                   <input
                     value={draft.welcome_popup?.secondaryCtaLabel || 'เข้าสู่ระบบสำหรับคุณครู'}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        welcome_popup: {
-                          ...(prev.welcome_popup || {
-                            enabled: true,
-                            badgeText: 'KRUPOCK.COM',
-                            titleTh: 'ยินดีต้อนรับสู่ KRUPOCK.COM',
-                            subtitleTh: '',
-                            descriptionTh: '',
-                            creatorNameTh: 'นายปิยะพันธุ์ ขันไร่',
-                            creatorPositionTh: '',
-                            creatorPhotoUrl: '',
-                            primaryCtaLabel: 'เข้าสู่เว็บไซต์',
-                          }),
-                          secondaryCtaLabel: e.target.value,
-                        },
-                      }))
-                    }
+                    onChange={(e) => patchWelcomePopup({ secondaryCtaLabel: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                   />
                 </label>
               </div>
             </div>
+
+            {/* SUB-SECTION A: Public Quick-Access Links (No Login Required) */}
+            <div className="rounded-2xl border border-violet-200/80 dark:border-violet-900/60 bg-violet-50/40 dark:bg-slate-950/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs sm:text-sm font-black text-violet-950 dark:text-violet-200 flex items-center gap-1.5">
+                    <Link2 className="w-4 h-4 text-violet-600" />
+                    ลิงก์เมนูด่วนบนป๊อปอัป (เข้าใช้งานได้ทันทีโดยไม่ต้องเข้าสู่ระบบ)
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    เพิ่ม แก้ไข หรือเปิด-ปิดลิงก์สาธารณะ เช่น ลิงก์วัดแวว 8 ด้าน (<code>/talent-kiosk</code>), น้องลิ้นจี่ AI (<code>/lychee</code>), คลังผลงาน (<code>/showcase</code>) หรือ URL ภายนอกใดก็ได้
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleAddQuickLink({
+                        labelTh: 'วัดแววความสามารถพิเศษ 8 ด้าน',
+                        descriptionTh: 'นักเรียนทำแบบสำรวจ สพฐ. เองได้ทันที มีเสียงอ่าน',
+                        url: '/talent-kiosk',
+                        iconName: 'Sparkles',
+                        colorTheme: 'violet',
+                        openInNewTab: false,
+                      })
+                    }
+                    className="px-2.5 py-1.5 rounded-full bg-violet-600 hover:bg-violet-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> วัดแวว 8 ด้าน
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleAddQuickLink({
+                        labelTh: 'น้องลิ้นจี่ AI โรงเรียน',
+                        descriptionTh: 'ถาม-ตอบด้วยเสียงและฐานความรู้โรงเรียน',
+                        url: '/lychee',
+                        iconName: 'Bot',
+                        colorTheme: 'rose',
+                        openInNewTab: true,
+                      })
+                    }
+                    className="px-2.5 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> น้องลิ้นจี่ AI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleAddQuickLink({
+                        labelTh: 'ลิงก์เมนูด่วนใหม่',
+                        descriptionTh: 'ระบุคำอธิบายสั้นๆ',
+                        url: 'https://',
+                        iconName: 'Globe',
+                        colorTheme: 'indigo',
+                        openInNewTab: true,
+                      })
+                    }
+                    className="px-2.5 py-1.5 rounded-full bg-slate-900 dark:bg-indigo-600 hover:brightness-110 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> เพิ่มลิงก์กำหนดเอง
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {getBaseWelcomePopup(draft.welcome_popup).quickLinks.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-violet-300 dark:border-slate-700 p-4 text-center text-[11px] text-slate-500">
+                    ยังไม่มีลิงก์เมนูด่วนบนป๊อปอัป กดปุ่มด้านบนเพื่อเพิ่มลิงก์เข้าใช้งานโดยไม่ต้องล็อกอินได้เลย
+                  </div>
+                ) : (
+                  getBaseWelcomePopup(draft.welcome_popup).quickLinks.map((lnk, idx, arr) => (
+                    <div
+                      key={lnk.id}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-700 dark:text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={lnk.enabled !== false}
+                            onChange={(e) =>
+                              handleUpdateQuickLink(lnk.id, { enabled: e.target.checked })
+                            }
+                            className="w-3.5 h-3.5 accent-violet-600"
+                          />
+                          <span>ลิงก์ที่ {idx + 1} · {lnk.enabled !== false ? 'แสดงบนป๊อปอัป' : 'ซ่อนไว้ชั่วคราว'}</span>
+                        </label>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveQuickLink(idx, -1)}
+                            className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 disabled:opacity-35 cursor-pointer"
+                            title="เลื่อนขึ้น"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === arr.length - 1}
+                            onClick={() => handleMoveQuickLink(idx, 1)}
+                            className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 disabled:opacity-35 cursor-pointer"
+                            title="เลื่อนลง"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveQuickLink(lnk.id)}
+                            className="p-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            title="ลบลิงก์นี้"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <input
+                          value={lnk.labelTh}
+                          onChange={(e) => handleUpdateQuickLink(lnk.id, { labelTh: e.target.value })}
+                          placeholder="ชื่อปุ่มลิงก์ เช่น วัดแววความสามารถพิเศษ 8 ด้าน"
+                          className="sm:col-span-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-bold"
+                        />
+                        <input
+                          value={lnk.url}
+                          onChange={(e) => handleUpdateQuickLink(lnk.id, { url: e.target.value })}
+                          placeholder="เส้นทาง /talent-kiosk หรือ https://..."
+                          className="sm:col-span-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 font-mono"
+                        />
+                        <select
+                          value={lnk.colorTheme}
+                          onChange={(e) =>
+                            handleUpdateQuickLink(lnk.id, {
+                              colorTheme: e.target.value as WelcomePopupQuickLink['colorTheme'],
+                            })
+                          }
+                          className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-bold"
+                        >
+                          <option value="violet">สีม่วงนวัตกรรม</option>
+                          <option value="indigo">สีน้ำเงินคราม</option>
+                          <option value="emerald">สีเขียวมรกต</option>
+                          <option value="amber">สีส้มอำพัน</option>
+                          <option value="rose">สีชมพูกุหลาบ</option>
+                          <option value="sky">สีฟ้าสดใส</option>
+                        </select>
+                        <select
+                          value={lnk.iconName}
+                          onChange={(e) => handleUpdateQuickLink(lnk.id, { iconName: e.target.value })}
+                          className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-bold"
+                        >
+                          <option value="Sparkles">✨ ดาว/วัดแวว</option>
+                          <option value="Bot">🤖 น้องลิ้นจี่ AI</option>
+                          <option value="Globe">🌐 เว็บ/ผลงาน</option>
+                          <option value="BookOpenCheck">📘 การเรียนรู้</option>
+                          <option value="Award">🏆 รางวัล</option>
+                          <option value="Calendar">📅 ปฏิทิน</option>
+                          <option value="Megaphone">📣 ประชาสัมพันธ์</option>
+                          <option value="ExternalLink">🔗 ลิงก์ภายนอก</option>
+                        </select>
+                        <input
+                          value={lnk.descriptionTh || ''}
+                          onChange={(e) =>
+                            handleUpdateQuickLink(lnk.id, { descriptionTh: e.target.value })
+                          }
+                          placeholder="คำอธิบายสั้นๆ ใต้ชื่อปุ่ม (ไม่บังคับ)"
+                          className="sm:col-span-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
+                        />
+                        <label className="sm:col-span-3 inline-flex items-center gap-1.5 px-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(lnk.openInNewTab)}
+                            onChange={(e) =>
+                              handleUpdateQuickLink(lnk.id, { openInNewTab: e.target.checked })
+                            }
+                            className="w-3.5 h-3.5 accent-violet-600"
+                          />
+                          <span>เปิดแท็บใหม่</span>
+                        </label>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* SUB-SECTION B: Welcome Popup Image Slideshow + Auto-Slide Interval */}
+            <div className="rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-slate-950/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs sm:text-sm font-black text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
+                    <ImageIcon className="w-4 h-4 text-amber-600" />
+                    ภาพสไลด์เพิ่มเติมบนป๊อปอัป (Popup Image Slideshow &amp; Auto Slide)
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    อัปโหลดภาพโปสเตอร์ กิจกรรม หรือประกาศสำคัญหลายภาพให้เลื่อนสไลด์บนป๊อปอัปหน้าแรก พร้อมตั้งค่า Auto Slide และกำหนดเวลาเป็นวินาทีได้
+                  </p>
+                </div>
+                <label className="px-3.5 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-black text-[11px] inline-flex items-center gap-1.5 cursor-pointer shadow-sm">
+                  {uploadingField === 'welcome_popup_slide' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {uploadingField === 'welcome_popup_slide'
+                      ? 'กำลังอัปโหลดภาพสไลด์...'
+                      : 'อัปโหลดภาพสไลด์ (เลือกได้หลายภาพ)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => void handleWelcomeSlideUpload(e)}
+                  />
+                </label>
+              </div>
+
+              {/* Auto-Slide Controls + Seconds Interval + Paste URL */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/70 dark:border-slate-800 p-3 items-center">
+                <label className="lg:col-span-4 inline-flex items-center gap-2 font-black text-xs text-slate-800 dark:text-slate-100 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={getBaseWelcomePopup(draft.welcome_popup).autoSlide}
+                    onChange={(e) => patchWelcomePopup({ autoSlide: e.target.checked })}
+                    className="w-4 h-4 accent-amber-600"
+                  />
+                  <Play className="w-3.5 h-3.5 text-amber-600" />
+                  <span>เปิดเลื่อนสไลด์อัตโนมัติ (Auto Slide)</span>
+                </label>
+
+                <div className="lg:col-span-4 flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-[11px] text-slate-600 dark:text-slate-300">
+                    เปลี่ยนภาพทุก (วินาที):
+                  </span>
+                  <input
+                    type="number"
+                    min={2}
+                    max={60}
+                    value={getBaseWelcomePopup(draft.welcome_popup).slideIntervalSec}
+                    onChange={(e) =>
+                      patchWelcomePopup({
+                        slideIntervalSec: Math.max(2, Math.min(60, Number(e.target.value) || 5)),
+                      })
+                    }
+                    className="w-16 rounded-xl border border-amber-300 dark:border-slate-700 bg-amber-50/50 dark:bg-slate-950 px-2.5 py-1 font-black text-center"
+                  />
+                  <div className="flex items-center gap-1">
+                    {[3, 5, 8, 10, 15].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => patchWelcomePopup({ slideIntervalSec: sec })}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer transition ${
+                          getBaseWelcomePopup(draft.welcome_popup).slideIntervalSec === sec
+                            ? 'bg-amber-500 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-amber-100'
+                        }`}
+                      >
+                        {sec}วิ
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-4 flex items-center gap-1.5">
+                  <input
+                    value={newSlideUrl}
+                    onChange={(e) => setNewSlideUrl(e.target.value)}
+                    placeholder="หรือวาง URL รูปภาพสไลด์..."
+                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddWelcomeSlideByUrl}
+                    disabled={!newSlideUrl.trim()}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white font-black text-[11px] disabled:opacity-40 cursor-pointer shrink-0"
+                  >
+                    + เพิ่มภาพ
+                  </button>
+                </div>
+              </div>
+
+              {/* Slides List */}
+              {getBaseWelcomePopup(draft.welcome_popup).slides.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-amber-300 dark:border-slate-700 p-4 text-center text-[11px] text-slate-500">
+                  ยังไม่มีภาพสไลด์ (ป๊อปอัปจะแสดงข้อมูลผู้จัดทำและลิงก์ด่วนตามปกติ · หากเพิ่มภาพสไลด์อย่างน้อย 1 ภาพ แถบสไลด์จะปรากฏอัตโนมัติบนป๊อปอัป!)
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {getBaseWelcomePopup(draft.welcome_popup).slides.map((sl, idx, arr) => (
+                    <div
+                      key={sl.id}
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 flex gap-3"
+                    >
+                      <div className="w-24 h-20 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 shrink-0 relative">
+                        <img
+                          src={sl.imageUrl}
+                          alt={sl.titleTh || `สไลด์ที่ ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/75 text-white text-[9px] font-black">
+                          #{idx + 1}
+                        </span>
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex items-center justify-between gap-1">
+                          <input
+                            value={sl.titleTh || ''}
+                            onChange={(e) => handleUpdateSlide(sl.id, { titleTh: e.target.value })}
+                            placeholder="หัวข้อภาพสไลด์ (ไม่บังคับ)"
+                            className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1 text-[11px] font-bold"
+                          />
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveSlide(idx, -1)}
+                            className="p-1 rounded bg-slate-100 dark:bg-slate-800 disabled:opacity-35 cursor-pointer"
+                            title="เลื่อนขึ้น"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === arr.length - 1}
+                            onClick={() => handleMoveSlide(idx, 1)}
+                            className="p-1 rounded bg-slate-100 dark:bg-slate-800 disabled:opacity-35 cursor-pointer"
+                            title="เลื่อนลง"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSlide(sl.id)}
+                            className="p-1 rounded bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            title="ลบภาพสไลด์นี้"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <input
+                          value={sl.captionTh || ''}
+                          onChange={(e) => handleUpdateSlide(sl.id, { captionTh: e.target.value })}
+                          placeholder="คำบรรยายใต้ภาพ (ไม่บังคับ)"
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1 text-[11px]"
+                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            value={sl.linkUrl || ''}
+                            onChange={(e) => handleUpdateSlide(sl.id, { linkUrl: e.target.value })}
+                            placeholder="ลิงก์เมื่อคลิกภาพ เช่น /talent-kiosk หรือ https://..."
+                            className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1 text-[10.5px] font-mono"
+                          />
+                          <label className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 shrink-0 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(sl.openInNewTab)}
+                              onChange={(e) =>
+                                handleUpdateSlide(sl.id, { openInNewTab: e.target.checked })
+                              }
+                              className="w-3 h-3 accent-amber-600"
+                            />
+                            <span>แท็บใหม่</span>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <WelcomeIntroModal
+              open={previewWelcomeOpen}
+              previewMode
+              overrideConfig={getBaseWelcomePopup(draft.welcome_popup)}
+              onClose={() => setPreviewWelcomeOpen(false)}
+              onEnterWebsite={() => setPreviewWelcomeOpen(false)}
+              onGoToTeacherLogin={() => setPreviewWelcomeOpen(false)}
+              onNavigatePublic={(url, newTab) => {
+                setPreviewWelcomeOpen(false);
+                if (newTab || /^https?:\/\//i.test(url)) {
+                  window.open(url, '_blank', 'noopener,noreferrer');
+                } else if (onNavigate) {
+                  onNavigate(url);
+                }
+              }}
+            />
           </div>
         </div>
       )}

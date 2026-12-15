@@ -69,6 +69,7 @@ export const UsersAuditPage: React.FC = () => {
   const [directorInput, setDirectorInput] = useState(settings?.directorName || '');
   const [newUser, setNewUser] = useState({
     username: '',
+    password: '',
     fullName: '',
     position: '',
     role: 'TEACHER_STAFF' as RoleCode,
@@ -148,9 +149,12 @@ export const UsersAuditPage: React.FC = () => {
         body: JSON.stringify(newUser),
       }),
     onSuccess: () => {
-      setNewUser({ username: '', fullName: '', position: '', role: 'TEACHER_STAFF' });
+      setNewUser({ username: '', password: '', fullName: '', position: '', role: 'TEACHER_STAFF' });
       void qc.invalidateQueries({ queryKey: ['admin-users'] });
       showBanner('เพิ่มบัญชีผู้ใช้งานใหม่เรียบร้อยแล้ว');
+    },
+    onError: (e) => {
+      showBanner(`เพิ่มผู้ใช้ไม่สำเร็จ: ${e instanceof Error ? e.message : 'Error'}`);
     },
   });
 
@@ -545,7 +549,7 @@ export const UsersAuditPage: React.FC = () => {
               className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs"
             >
               <div className="font-bold flex items-center gap-1">
-                <UserPlus className="w-3.5 h-3.5" /> เพิ่มผู้ใช้ใหม่ (รหัสเริ่มต้น 1234)
+                <UserPlus className="w-3.5 h-3.5" /> เพิ่มผู้ใช้ใหม่ (กำหนดรหัสผ่านส่วนตัว ≥ 6 ตัวอักษร)
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -553,6 +557,15 @@ export const UsersAuditPage: React.FC = () => {
                   placeholder="Username"
                   value={newUser.username}
                   onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2"
+                />
+                <input
+                  required
+                  type="password"
+                  minLength={6}
+                  placeholder="รหัสผ่านส่วนตัว (≥ 6 ตัวอักษร)"
+                  value={newUser.password}
+                  onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
                   className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2"
                 />
                 <input
@@ -571,7 +584,7 @@ export const UsersAuditPage: React.FC = () => {
                 <select
                   value={newUser.role}
                   onChange={(e) => setNewUser({ ...newUser, role: e.target.value as RoleCode })}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 font-bold"
+                  className="col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 font-bold"
                 >
                   <option value="TEACHER_STAFF">ครูประจำชั้น (TEACHER_STAFF)</option>
                   <option value="SUPER_ADMIN">ผู้ดูแลระบบสูงสุด (SUPER_ADMIN)</option>

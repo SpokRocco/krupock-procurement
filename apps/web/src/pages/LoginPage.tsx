@@ -68,7 +68,10 @@ interface VerifiedInviteDto {
   expiresAt: string | null;
 }
 
-export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShowcase }) => {
+export const LoginPage: React.FC<{
+  onOpenShowcase: () => void;
+  onNavigatePublic?: (url: string, openInNewTab?: boolean) => void;
+}> = ({ onOpenShowcase, onNavigatePublic }) => {
   const { login, registerTeacher, theme, toggleTheme } = useAuth();
   const { siteSettings } = useSiteSettings();
   const loginCardRef = useRef<HTMLDivElement | null>(null);
@@ -86,11 +89,11 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
   });
   const [allowSignup, setAllowSignup] = useState(true);
 
-  // Login state
+  // Login state — NEVER pre-fill default admin credentials on any device
   const [loginMode, setLoginMode] = useState<'SUPER_ADMIN' | 'TEACHER_STAFF'>('SUPER_ADMIN');
   const [homeroomGrade, setHomeroomGrade] = useState<string>('ป.4');
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('1234');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   // 2-Step Invite-Only Register state
@@ -275,6 +278,7 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
           onOpenShowcase();
         }}
         onGoToTeacherLogin={focusLoginForm}
+        onNavigatePublic={onNavigatePublic}
       />
 
       {/* Floating Ambient Gradient Orbs (Framer Motion) */}
@@ -595,11 +599,12 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
                         ref={usernameInputRef}
                         type="text"
                         required
+                        autoComplete="username"
                         value={username}
                         onFocus={() => setFocusedField('login_user')}
                         onBlur={() => setFocusedField(null)}
                         onChange={(e) => setUsername(e.target.value)}
-                        placeholder="เช่น admin หรือ kru.somchai"
+                        placeholder="กรอกชื่อผู้ใช้งาน (Username)"
                         className="w-full bg-transparent pl-10 pr-4 py-3 text-sm font-bold outline-none"
                       />
                     </div>
@@ -615,6 +620,7 @@ export const LoginPage: React.FC<{ onOpenShowcase: () => void }> = ({ onOpenShow
                       <input
                         type={showPassword ? 'text' : 'password'}
                         required
+                        autoComplete="current-password"
                         value={password}
                         onFocus={() => setFocusedField('login_pass')}
                         onBlur={() => setFocusedField(null)}

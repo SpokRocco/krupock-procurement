@@ -60,6 +60,7 @@ interface AuthContextValue {
   setPreviewGrade: (grade: string | null) => void;
   switchToSuperAdminMode: () => void;
   switchToHomeroomMode: (grade: string) => void;
+  applyUpdatedSession: (accessToken: string, refreshToken: string, nextUser: AuthUser) => void;
   refreshMe: () => Promise<void>;
 }
 
@@ -231,6 +232,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void qc.invalidateQueries();
   };
 
+  const applyUpdatedSession = (accessToken: string, refreshToken: string, nextUser: AuthUser) => {
+    saveStoredSession(accessToken, refreshToken, nextUser);
+    setUser(nextUser);
+    void qc.invalidateQueries({ queryKey: ['admin-rbac-matrix'] });
+  };
+
   const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
 
   const effectiveRole: RoleCode =
@@ -263,6 +270,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPreviewGrade,
         switchToSuperAdminMode,
         switchToHomeroomMode,
+        applyUpdatedSession,
         refreshMe,
       }}
     >

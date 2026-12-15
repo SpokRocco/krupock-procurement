@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { resolveObecAcademicInfoFromDate } from '@obec/shared';
+import { DEFAULT_WELCOME_POPUP_QUICK_LINKS, resolveObecAcademicInfoFromDate } from '@obec/shared';
 import {
   apiRequest,
   CmsPublicBootstrapDto,
@@ -87,6 +87,10 @@ const FALLBACK_SITE_SETTINGS: SiteSettingsDto = {
     creatorPhotoUrl: '',
     primaryCtaLabel: 'เข้าสู่เว็บไซต์',
     secondaryCtaLabel: 'เข้าสู่ระบบสำหรับคุณครู',
+    quickLinks: DEFAULT_WELCOME_POPUP_QUICK_LINKS,
+    slides: [],
+    autoSlide: true,
+    slideIntervalSec: 5,
   },
   updated_by: null,
   updated_at: '',

@@ -38,6 +38,8 @@ export interface AuthUser {
   homeroomRoomNumber?: string;
   homeroomLevelGroup?: string;
   homeroomConfigured?: boolean;
+  usingDefaultPassword?: boolean;
+  passwordUpdatedAt?: string;
 }
 
 export interface SchoolSettingsDto {
