@@ -706,17 +706,47 @@ masterDirectoryRouter.get('/id-card-templates', authenticateJwt, (_req, res) => 
 masterDirectoryRouter.post('/id-card-templates', authenticateJwt, (req: AuthenticatedRequest, res) => {
   const db = getDb();
   const b = req.body || {};
+  const orientation = (b.orientation === 'PORTRAIT' ? 'PORTRAIT' : 'LANDSCAPE') as 'LANDSCAPE' | 'PORTRAIT';
+  const rawW = Number(b.card_width_mm);
+  const rawH = Number(b.card_height_mm);
+  const rawRadius = Number(b.border_radius_mm);
+  const rawLogoSize = Number(b.logo_size_mm);
+  const clampNum = (v: number, lo: number, hi: number, fallback: number) =>
+    Number.isFinite(v) ? Math.min(hi, Math.max(lo, Number(v.toFixed(1)))) : fallback;
+
   const entry = {
     id: String(b.id || `idtpl-${Date.now().toString(36)}`),
     name_th: String(b.name_th || 'ต้นแบบบัตรโครงการใหม่').trim(),
     project_title: String(b.project_title || 'บัตรประจำตัวนักเรียน โรงเรียนบ้านหาดเค็ด').trim(),
-    orientation: (b.orientation === 'PORTRAIT' ? 'PORTRAIT' : 'LANDSCAPE') as 'LANDSCAPE' | 'PORTRAIT',
+    school_name_th: String(b.school_name_th || 'โรงเรียนบ้านหาดเค็ด').trim(),
+    school_subtitle_th: String(b.school_subtitle_th || 'สังกัด สพป.น่าน เขต 1').trim(),
+    footer_text: String(b.footer_text || 'KRUPOCK.COM · Student Smart ID').trim(),
+    orientation,
+    card_width_mm: clampNum(rawW, 45, 160, orientation === 'PORTRAIT' ? 54 : 85.6),
+    card_height_mm: clampNum(rawH, 45, 180, orientation === 'PORTRAIT' ? 85.6 : 54),
+    border_radius_mm: clampNum(rawRadius, 0, 10, 2.5),
     theme_key: String(b.theme_key || 'emerald_school'),
+    custom_primary_color:
+      typeof b.custom_primary_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.custom_primary_color)
+        ? b.custom_primary_color
+        : '',
+    custom_accent_color:
+      typeof b.custom_accent_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.custom_accent_color)
+        ? b.custom_accent_color
+        : '',
+    custom_badge_bg:
+      typeof b.custom_badge_bg === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.custom_badge_bg)
+        ? b.custom_badge_bg
+        : '',
+    school_logo_url:
+      typeof b.school_logo_url === 'string' ? b.school_logo_url.slice(0, 1_500_000) : '',
+    logo_size_mm: clampNum(rawLogoSize, 6, 22, 10),
     custom_bg_data_url:
       typeof b.custom_bg_data_url === 'string' ? b.custom_bg_data_url.slice(0, 1_500_000) : '',
     academic_year: String(b.academic_year || '2569'),
     expiry_label: String(b.expiry_label || '31 มีนาคม 2570'),
     fields_config: {
+      showLogo: b.fields_config?.showLogo !== false,
       showPhoto: b.fields_config?.showPhoto !== false,
       showStudentCode: b.fields_config?.showStudentCode !== false,
       showNationalId: Boolean(b.fields_config?.showNationalId ?? true),
@@ -725,6 +755,7 @@ masterDirectoryRouter.post('/id-card-templates', authenticateJwt, (req: Authenti
       showPhone: Boolean(b.fields_config?.showPhone ?? true),
       showAddress: Boolean(b.fields_config?.showAddress ?? false),
       showQrCode: b.fields_config?.showQrCode !== false,
+      showDirectorSign: Boolean(b.fields_config?.showDirectorSign ?? false),
     },
     created_by: req.authUser?.fullName || 'ครูประจำชั้น',
     updated_at: new Date().toISOString(),

@@ -92,7 +92,33 @@ interface DashboardResponse {
     milkFullEntries: number;
     milkNotDrankEntries: number;
   };
-  spiderWeb: Array<{ axis: string; actual: number; mophTarget: number; fullMark: number }>;
+  spiderWeb: Array<{
+    key?: string;
+    axis: string;
+    actual: number;
+    mophTarget: number;
+    fullMark: number;
+    positiveLabel?: string;
+    attentionLabel?: string;
+    positiveStudents?: Array<{
+      student_id: string;
+      student_code: string;
+      student_number: number;
+      full_name: string;
+      grade_level: string;
+      room_number: string;
+      metric_label: string;
+    }>;
+    attentionStudents?: Array<{
+      student_id: string;
+      student_code: string;
+      student_number: number;
+      full_name: string;
+      grade_level: string;
+      room_number: string;
+      metric_label: string;
+    }>;
+  }>;
   wfhDistribution: Array<{ label: string; count: number; pct: number }>;
   hfaDistribution: Array<{ label: string; count: number; pct: number }>;
   gradeBreakdown: Array<{
@@ -311,7 +337,9 @@ export const ClassroomHealthMilkPage: React.FC = () => {
   const [monthKey, setMonthKey] = useState(() => getDefaultObecMonthKey());
   const [infographicOpen, setInfographicOpen] = useState(false);
   const [bookStudioOpen, setBookStudioOpen] = useState(false);
-  const [bookStudioActivity, setBookStudioActivity] = useState<'milk' | 'brushing'>('milk');
+  const [bookStudioActivity, setBookStudioActivity] = useState<'milk' | 'brushing' | 'unified'>('milk');
+  const [selectedSpiderAxisKey, setSelectedSpiderAxisKey] = useState<string | null>(null);
+  const [spiderGroupTab, setSpiderGroupTab] = useState<'attention' | 'positive'>('attention');
   const [bookStudioMode, setBookStudioMode] = useState<'monthly' | 'full_bound_book'>('full_bound_book');
   const [aiScanOpen, setAiScanOpen] = useState(false);
   const [aiScanMode, setAiScanMode] = useState<NotebookScanMode>('growth');
@@ -711,6 +739,18 @@ export const ClassroomHealthMilkPage: React.FC = () => {
             </button>
             <button
               type="button"
+              data-testid="open-unified-health-book-btn"
+              onClick={() => {
+                setBookStudioActivity('unified');
+                setBookStudioMode('full_bound_book');
+                setBookStudioOpen(true);
+              }}
+              className="px-4 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-110 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 text-amber-300" /> ออกเล่มรวมสุขภาพ (เลือกหัวข้อ / ปีการศึกษา)
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setBookStudioActivity('milk');
                 setBookStudioMode('full_bound_book');
@@ -964,7 +1004,19 @@ export const ClassroomHealthMilkPage: React.FC = () => {
               <div className="w-full h-[340px]">
                 {dash?.spiderWeb && dash.spiderWeb.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <RadarChart cx="50%" cy="50%" outerRadius="74%" data={dash.spiderWeb}>
+                  <RadarChart
+                    cx="50%"
+                    cy="50%"
+                    outerRadius="72%"
+                    data={dash.spiderWeb}
+                    onClick={(state: unknown) => {
+                      const s = state as { activeLabel?: string } | null;
+                      if (s?.activeLabel) {
+                        const hit = dash.spiderWeb.find((x) => x.axis === s.activeLabel);
+                        if (hit) setSelectedSpiderAxisKey(hit.key || hit.axis);
+                      }
+                    }}
+                  >
                     <PolarGrid stroke="#cbd5e1" />
                     <PolarAngleAxis
                       dataKey="axis"
@@ -993,12 +1045,52 @@ export const ClassroomHealthMilkPage: React.FC = () => {
                       fillOpacity={0.34}
                     />
                     <Tooltip
-                      formatter={(val: unknown) => [`${val}%`, '']}
-                      contentStyle={{
-                        borderRadius: 14,
-                        border: '1px solid #e2e8f0',
-                        fontSize: 12,
-                        fontWeight: 700,
+                      content={({ active, payload }) => {
+                        if (!active || !payload || payload.length === 0) return null;
+                        const row = payload[0]?.payload as DashboardResponse['spiderWeb'][number] | undefined;
+                        if (!row) return null;
+                        const posList = row.positiveStudents || [];
+                        const attnList = row.attentionStudents || [];
+                        return (
+                          <div className="rounded-2xl bg-white/98 dark:bg-slate-900/98 border-2 border-indigo-200 dark:border-indigo-800 shadow-2xl p-3 max-w-[300px] text-[11px] space-y-1.5">
+                            <div className="font-black text-slate-900 dark:text-white text-xs border-b border-slate-100 pb-1">
+                              🕸️ {row.axis} — ผลจริง {row.actual}% (เกณฑ์ {row.mophTarget}%)
+                            </div>
+                            <div>
+                              <div className="font-black text-emerald-700">
+                                ✓ {row.positiveLabel || 'ผ่านเกณฑ์'}: {posList.length} คน
+                              </div>
+                              {posList.slice(0, 4).map((st) => (
+                                <div key={st.student_id} className="text-[10.5px] text-slate-600 truncate">
+                                  • {st.full_name} ({st.grade_level}) · {st.metric_label}
+                                </div>
+                              ))}
+                              {posList.length > 4 && (
+                                <div className="text-[10px] text-emerald-600 font-bold">
+                                  + อีก {posList.length - 4} คน
+                                </div>
+                              )}
+                            </div>
+                            <div>
+                              <div className="font-black text-rose-700">
+                                ⚠ {row.attentionLabel || 'ควรดูแล'}: {attnList.length} คน
+                              </div>
+                              {attnList.slice(0, 4).map((st) => (
+                                <div key={st.student_id} className="text-[10.5px] text-slate-600 truncate">
+                                  • {st.full_name} ({st.grade_level}) · {st.metric_label}
+                                </div>
+                              ))}
+                              {attnList.length > 4 && (
+                                <div className="text-[10px] text-rose-600 font-bold">
+                                  + อีก {attnList.length - 4} คน
+                                </div>
+                              )}
+                            </div>
+                            <div className="text-[10px] font-black text-indigo-600 pt-1 border-t border-slate-100">
+                              💡 คลิกที่กราฟหรือปุ่มด้านล่างเพื่อเปิดดูและแยกกลุ่มรายชื่อครบทุกคน
+                            </div>
+                          </div>
+                        );
                       }}
                     />
                     <Legend wrapperStyle={{ fontSize: 12, fontWeight: 700 }} />
@@ -1010,6 +1102,137 @@ export const ClassroomHealthMilkPage: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {/* Interactive Axis Drill-Down Buttons & Grouped Student Roster Panel */}
+              {dash?.spiderWeb && dash.spiderWeb.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                  <div className="text-[11px] font-black text-slate-600 dark:text-slate-300 flex items-center justify-between gap-2">
+                    <span>คลิกเลือกมิติเพื่อแสดงและแยกกลุ่มรายชื่อนักเรียนในแต่ละด้าน:</span>
+                    {selectedSpiderAxisKey && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSpiderAxisKey(null)}
+                        className="text-rose-600 hover:underline font-bold cursor-pointer"
+                      >
+                        ปิดรายชื่อ
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {dash.spiderWeb.map((ax) => {
+                      const k = ax.key || ax.axis;
+                      const active = selectedSpiderAxisKey === k;
+                      const attnCnt = ax.attentionStudents?.length || 0;
+                      const posCnt = ax.positiveStudents?.length || 0;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          data-testid={`health-spider-axis-${k}`}
+                          onClick={() => setSelectedSpiderAxisKey(active ? null : k)}
+                          className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-black cursor-pointer transition inline-flex items-center gap-1.5 ${
+                            active
+                              ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-indigo-400 text-slate-800 dark:text-slate-200'
+                          }`}
+                        >
+                          <span>{ax.axis}</span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                              active
+                                ? 'bg-white/25 text-white'
+                                : attnCnt > 0
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'bg-emerald-100 text-emerald-700'
+                            }`}
+                          >
+                            ✓{posCnt} / ⚠{attnCnt}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedSpiderAxisKey &&
+                    (() => {
+                      const activeAx = dash.spiderWeb.find(
+                        (x) => (x.key || x.axis) === selectedSpiderAxisKey
+                      );
+                      if (!activeAx) return null;
+                      const posList = activeAx.positiveStudents || [];
+                      const attnList = activeAx.attentionStudents || [];
+                      const showingList = spiderGroupTab === 'attention' ? attnList : posList;
+                      return (
+                        <div
+                          data-testid="health-spider-student-drawer"
+                          className="rounded-2xl border-2 border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 dark:bg-slate-950 p-3 space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="font-black text-xs text-indigo-950 dark:text-indigo-200">
+                              รายชื่อนักเรียนแยกกลุ่มด้าน “{activeAx.axis}” ({activeAx.actual}% · เกณฑ์ {activeAx.mophTarget}%)
+                            </div>
+                            <div className="inline-flex rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-0.5 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() => setSpiderGroupTab('attention')}
+                                className={`px-2.5 py-1 rounded-full font-black cursor-pointer ${
+                                  spiderGroupTab === 'attention'
+                                    ? 'bg-rose-600 text-white'
+                                    : 'text-slate-600'
+                                }`}
+                              >
+                                ⚠ {activeAx.attentionLabel || 'กลุ่มควรดูแล'} ({attnList.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSpiderGroupTab('positive')}
+                                className={`px-2.5 py-1 rounded-full font-black cursor-pointer ${
+                                  spiderGroupTab === 'positive'
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'text-slate-600'
+                                }`}
+                              >
+                                ✓ {activeAx.positiveLabel || 'กลุ่มผ่านเกณฑ์'} ({posList.length})
+                              </button>
+                            </div>
+                          </div>
+
+                          {showingList.length === 0 ? (
+                            <div className="py-4 text-center text-xs font-bold text-slate-500">
+                              ไม่มีนักเรียนในกลุ่มนี้
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[210px] overflow-y-auto pr-1">
+                              {showingList.map((st) => (
+                                <button
+                                  key={st.student_id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedClassKey(`${st.grade_level}__${st.room_number}`);
+                                    setScope('class');
+                                  }}
+                                  className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 px-3 py-2 text-left flex items-center justify-between gap-2 cursor-pointer transition"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-black text-[11.5px] text-slate-900 dark:text-white truncate">
+                                      {st.full_name}
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500 truncate">
+                                      ชั้น {formatGrade(st.grade_level, st.room_number)} เลขที่ {st.student_number} · {st.metric_label}
+                                    </div>
+                                  </div>
+                                  <span className="text-[10px] font-black text-indigo-600 shrink-0">
+                                    เจาะดูชั้น →
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                </div>
+              )}
             </div>
 
             {/* Right 5 cols: 6-Level WfH & 5-Level HfA Distributions */}

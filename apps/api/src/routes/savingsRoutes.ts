@@ -1439,19 +1439,90 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
   ];
 
   const totalStuDenom = Math.max(1, individualProfiles.length);
-  const missingAllCnt = anomalies.filter((a) => a.flagType === 'MISSING_ALL').length;
-  const highSpikeCnt = anomalies.filter((a) => a.flagType === 'HIGH_SPIKE_OUTLIER').length;
-  const lowFreqCnt = anomalies.filter((a) => a.flagType === 'LOW_FREQUENCY').length;
-  const momDropCnt = anomalies.filter((a) => a.flagType === 'MOM_DROP').length;
+  const missingAllAnom = anomalies.filter((a) => a.flagType === 'MISSING_ALL');
+  const highSpikeAnom = anomalies.filter((a) => a.flagType === 'HIGH_SPIKE_OUTLIER');
+  const lowFreqAnom = anomalies.filter((a) => a.flagType === 'LOW_FREQUENCY');
+  const momDropAnom = anomalies.filter((a) => a.flagType === 'MOM_DROP');
+  const missingAllCnt = missingAllAnom.length;
+  const highSpikeCnt = highSpikeAnom.length;
+  const lowFreqCnt = lowFreqAnom.length;
+  const momDropCnt = momDropAnom.length;
   const normalCnt = individualProfiles.filter((p) => p.auditFlag === 'NORMAL_CONSISTENT').length;
 
+  const toSpiderStu = (p: (typeof individualProfiles)[number], note?: string) => ({
+    student_id: p.student_id,
+    student_number: p.student_number,
+    full_name: p.full_name,
+    grade_level: p.grade_level,
+    room_number: p.room_number,
+    month_total: p.month_total,
+    consistency_pct: p.consistency_pct,
+    metric_label: note || `${p.month_total.toLocaleString('th-TH')} บาท (สม่ำเสมอ ${p.consistency_pct}%)`,
+  });
+
+  const profileById = new Map(individualProfiles.map((p) => [p.student_id, p]));
+  const pickAnomStudents = (list: typeof anomalies) => {
+    const seen = new Set<string>();
+    const out: ReturnType<typeof toSpiderStu>[] = [];
+    for (const a of list) {
+      if (seen.has(a.student_id)) continue;
+      seen.add(a.student_id);
+      const p = profileById.get(a.student_id);
+      if (p) out.push(toSpiderStu(p, a.headline || `${p.month_total.toLocaleString('th-TH')} บาท`));
+    }
+    return out;
+  };
+
+  const highGroupStudents = highGroup.map((p) => toSpiderStu(p));
+  const lowRiskGroupStudents = safeLowGroup.map((p) => toSpiderStu(p));
+  const topGapStudents = [
+    ...sortedByMonth.slice(0, 5).map((p) => toSpiderStu(p, `ฝากสูงสุด: ${p.month_total.toLocaleString('th-TH')} บ.`)),
+    ...sortedByMonth.slice(-5).map((p) => toSpiderStu(p, `ฝากต่ำสุด: ${p.month_total.toLocaleString('th-TH')} บ.`)),
+  ];
+
   const spiderProblemAxes = [
-    { axis: 'ขาดฝากทั้งเดือน', severityPct: Math.min(100, Math.round((missingAllCnt / totalStuDenom) * 100 * 2.5)), count: missingAllCnt },
-    { axis: 'ฝากสูงผิดปกติ (Outlier)', severityPct: Math.min(100, Math.round((highSpikeCnt / totalStuDenom) * 100 * 2.2)), count: highSpikeCnt },
-    { axis: 'ขาดฝากบ่อย (<50%)', severityPct: Math.min(100, Math.round((lowFreqCnt / totalStuDenom) * 100 * 2.5)), count: lowFreqCnt },
-    { axis: 'ยอดลดลงเทียบเดือนก่อน', severityPct: Math.min(100, Math.round((momDropCnt / totalStuDenom) * 100 * 2.5)), count: momDropCnt },
-    { axis: 'ความต่างสูง-ต่ำ', severityPct: Math.min(100, scopedMeanMonthly > 0 ? Math.round((calcStd(scopedMonthlyValues, scopedMeanMonthly) / scopedMeanMonthly) * 70) : 0), count: sortedByMonth.length },
-    { axis: 'ต้องติดตามรายบุคคล', severityPct: Math.min(100, Math.round((new Set(anomalies.map((a) => a.student_id)).size / totalStuDenom) * 100)), count: new Set(anomalies.map((a) => a.student_id)).size },
+    {
+      key: 'missing_all',
+      axis: 'ขาดฝากทั้งเดือน',
+      severityPct: Math.min(100, Math.round((missingAllCnt / totalStuDenom) * 100 * 2.5)),
+      count: missingAllCnt,
+      students: pickAnomStudents(missingAllAnom),
+    },
+    {
+      key: 'high_spike',
+      axis: 'ฝากสูงผิดปกติ (Outlier)',
+      severityPct: Math.min(100, Math.round((highSpikeCnt / totalStuDenom) * 100 * 2.2)),
+      count: highSpikeCnt,
+      students: pickAnomStudents(highSpikeAnom),
+    },
+    {
+      key: 'low_freq',
+      axis: 'ขาดฝากบ่อย (<50%)',
+      severityPct: Math.min(100, Math.round((lowFreqCnt / totalStuDenom) * 100 * 2.5)),
+      count: lowFreqCnt,
+      students: pickAnomStudents(lowFreqAnom),
+    },
+    {
+      key: 'mom_drop',
+      axis: 'ยอดลดลงเทียบเดือนก่อน',
+      severityPct: Math.min(100, Math.round((momDropCnt / totalStuDenom) * 100 * 2.5)),
+      count: momDropCnt,
+      students: pickAnomStudents(momDropAnom),
+    },
+    {
+      key: 'gap_spread',
+      axis: 'ความต่างสูง-ต่ำ',
+      severityPct: Math.min(100, scopedMeanMonthly > 0 ? Math.round((calcStd(scopedMonthlyValues, scopedMeanMonthly) / scopedMeanMonthly) * 70) : 0),
+      count: sortedByMonth.length,
+      students: topGapStudents,
+    },
+    {
+      key: 'watch_individual',
+      axis: 'ต้องติดตามรายบุคคล',
+      severityPct: Math.min(100, Math.round((new Set(anomalies.map((a) => a.student_id)).size / totalStuDenom) * 100)),
+      count: new Set(anomalies.map((a) => a.student_id)).size,
+      students: pickAnomStudents(anomalies),
+    },
   ];
 
   const participationRatePct =
@@ -1502,6 +1573,8 @@ savingsRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, res
     spiderWebAnalysis: {
       highGroupCount: highGroup.length,
       lowRiskGroupCount: safeLowGroup.length,
+      highGroupStudents,
+      lowRiskGroupStudents,
       cohortAxes: spiderCohortAxes,
       problemAxes: spiderProblemAxes,
     },

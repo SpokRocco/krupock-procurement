@@ -1,5 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import {
+  OBEC_TALENT_DOMAIN_MAP,
+  OBEC_TALENT_DOMAINS,
+  type ObecTalentDomainKey,
+} from '@obec/shared';
 import { authenticateJwt as requireAuth, AuthenticatedRequest } from '../middleware/authRbac.js';
 import { getDb, logAudit, saveDb } from '../store/dataStore.js';
 import {
@@ -150,6 +155,118 @@ function buildGoogleMapsRouteUrl(
 
 const GRADE_ORDER = ['อ.3', 'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6', 'ม.1', 'ม.2', 'ม.3'];
 
+type ServiceAreaKey = 'muang_luang_m1' | 'had_ket' | 'mai_samakkhi' | 'sop_yao' | 'other';
+
+const SCHOOL_SERVICE_AREA_DEFS: ReadonlyArray<{
+  key: ServiceAreaKey;
+  order: number;
+  labelTh: string;
+  shortTh: string;
+  color: string;
+  description: string;
+}> = [
+  {
+    key: 'muang_luang_m1',
+    order: 1,
+    labelTh: '1. บ้านเมืองหลวง หมู่ 1',
+    shortTh: 'บ้านเมืองหลวง หมู่ 1',
+    color: '#8b5cf6',
+    description: 'พื้นที่บริการหลักที่ 1 · บ้านเมืองหลวง หมู่ 1 ต.เมืองจัง',
+  },
+  {
+    key: 'had_ket',
+    order: 2,
+    labelTh: '2. บ้านหาดเค็ด',
+    shortTh: 'บ้านหาดเค็ด',
+    color: '#10b981',
+    description: 'พื้นที่บริการหลักที่ 2 · บ้านหาดเค็ด (บริเวณรอบโรงเรียน)',
+  },
+  {
+    key: 'mai_samakkhi',
+    order: 3,
+    labelTh: '3. บ้านใหม่สามัคคี',
+    shortTh: 'บ้านใหม่สามัคคี',
+    color: '#ec4899',
+    description: 'พื้นที่บริการหลักที่ 3 · บ้านใหม่สามัคคี ต.เมืองจัง',
+  },
+  {
+    key: 'sop_yao',
+    order: 4,
+    labelTh: '4. บ้านสบยาว',
+    shortTh: 'บ้านสบยาว',
+    color: '#f59e0b',
+    description: 'พื้นที่บริการหลักที่ 4 · บ้านสบยาว ต.เมืองจัง',
+  },
+  {
+    key: 'other',
+    order: 5,
+    labelTh: '5. อื่น ๆ (นอก 4 หมู่บ้านหลัก)',
+    shortTh: 'หมู่บ้านอื่น ๆ',
+    color: '#0ea5e9',
+    description: 'นักเรียนนอก 4 หมู่บ้านบริการหลัก แยกตามรายหมู่บ้านสำหรับวางแผน',
+  },
+];
+
+const SERVICE_AREA_DEF_MAP = new Map(SCHOOL_SERVICE_AREA_DEFS.map((d) => [d.key, d]));
+
+function extractVillageDisplayName(rawVillage: string, rawAddress: string, mooNo: string): string {
+  const combined = `${rawVillage || ''} ${rawAddress || ''}`;
+  const banMatch = combined.match(/(บ้าน[^\s,()0-9]+(?:\s*หมู่(?:ที่)?\s*\d+)?)/);
+  if (banMatch) return banMatch[1].trim();
+  if (rawVillage && rawVillage.trim()) return rawVillage.trim();
+  return mooNo ? `หมู่ที่ ${mooNo}` : 'ไม่ระบุชื่อหมู่บ้าน';
+}
+
+function classifyStudentServiceArea(
+  explicitKey: ServiceAreaKey | undefined,
+  explicitOtherName: string | undefined,
+  mooNo: string,
+  villageName: string,
+  addressText: string
+): { key: ServiceAreaKey; labelTh: string; shortTh: string; color: string; subVillageName: string } {
+  if (explicitKey && SERVICE_AREA_DEF_MAP.has(explicitKey)) {
+    const def = SERVICE_AREA_DEF_MAP.get(explicitKey)!;
+    const sub =
+      explicitKey === 'other'
+        ? (explicitOtherName || '').trim() || extractVillageDisplayName(villageName, addressText, mooNo)
+        : def.shortTh;
+    return {
+      key: def.key,
+      labelTh: def.labelTh,
+      shortTh: def.shortTh,
+      color: def.color,
+      subVillageName: sub,
+    };
+  }
+
+  const hay = `${villageName || ''} ${addressText || ''}`;
+  let key: ServiceAreaKey = 'other';
+  if (/เมืองหลวง/.test(hay) || mooNo === '4') {
+    key = 'muang_luang_m1';
+  } else if (/หาดเค็ด/.test(hay) || (mooNo === '1' && !/หาดผาขน|เมืองหลวง|ใหม่สามัคคี|สบยาว/.test(hay))) {
+    key = 'had_ket';
+  } else if (/ใหม่สามัคคี/.test(hay) || mooNo === '9') {
+    key = 'mai_samakkhi';
+  } else if (/สบยาว/.test(hay) || mooNo === '7') {
+    key = 'sop_yao';
+  } else {
+    key = 'other';
+  }
+
+  const def = SERVICE_AREA_DEF_MAP.get(key)!;
+  const subVillageName =
+    key === 'other'
+      ? (explicitOtherName || '').trim() || extractVillageDisplayName(villageName, addressText, mooNo)
+      : def.shortTh;
+  return {
+    key: def.key,
+    labelTh: def.labelTh,
+    shortTh: def.shortTh,
+    color: def.color,
+    subVillageName,
+  };
+}
+
 /**
  * GET /api/home-visits-gis/overview
  * Query params:
@@ -174,7 +291,50 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
     (db.studentHomeVisitGis || []).map((g) => [g.student_id, g])
   );
 
-  // Scoped strictly to teacher RBAC allowed grades (Super Admin sees all 74 active students)
+  // Pull latest OBEC 8-Domain Multiple Intelligence / Talent Screening profiles per student
+  const talentSessions = [...(db.talentScreeningSessions || [])].sort((a, b) =>
+    (b.updated_at || '').localeCompare(a.updated_at || '')
+  );
+  const studentMiMap = new Map<
+    string,
+    {
+      assessed: boolean;
+      topDomainKey: ObecTalentDomainKey | null;
+      topPct: number;
+      passedDomains: ObecTalentDomainKey[];
+    }
+  >();
+  for (const sess of talentSessions) {
+    const existing = studentMiMap.get(sess.student_id) || {
+      assessed: false,
+      topDomainKey: null,
+      topPct: 0,
+      passedDomains: [],
+    };
+    existing.assessed = true;
+    if (sess.form_kind === 'PRELIMINARY' && sess.prelim_result) {
+      for (const dk of sess.prelim_result.passedDomains || []) {
+        if (!existing.passedDomains.includes(dk)) existing.passedDomains.push(dk);
+      }
+      const best = [...(sess.prelim_result.domains || [])].sort((a, b) => b.pct - a.pct)[0];
+      if (best && best.pct > existing.topPct) {
+        existing.topDomainKey = best.domainKey;
+        existing.topPct = best.pct;
+      }
+    } else if (sess.form_kind === 'SPECIFIC' && sess.specific_result) {
+      const dk = sess.specific_result.domainKey;
+      if (sess.specific_result.totalPct >= 50 && !existing.passedDomains.includes(dk)) {
+        existing.passedDomains.push(dk);
+      }
+      if (sess.specific_result.totalPct > existing.topPct) {
+        existing.topDomainKey = dk;
+        existing.topPct = sess.specific_result.totalPct;
+      }
+    }
+    studentMiMap.set(sess.student_id, existing);
+  }
+
+  // Scoped strictly to teacher RBAC allowed grades (Super Admin sees all active students)
   const scopedMaster = (db.schoolMasterStudents || [])
     .filter(
       (s) =>
@@ -202,6 +362,24 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
     const bear = Math.round(bearingDeg(center.latitude, center.longitude, lat, lng));
     const mooNo = g?.moo_no || extractMooFromAddress(st.address) || '1';
     const zone = VILLAGE_ZONE_MAP.get(mooNo);
+    const villageName = g?.village_name || zone?.village_name || `หมู่ที่ ${mooNo} ต.${center.subdistrict}`;
+    const addressText =
+      g?.address_text || st.address || `หมู่ที่ ${mooNo} ต.${center.subdistrict} อ.${center.district} จ.${center.province}`;
+
+    const svcArea = classifyStudentServiceArea(
+      g?.service_village_key,
+      g?.other_village_name,
+      mooNo,
+      villageName,
+      addressText
+    );
+
+    const mi = studentMiMap.get(st.id);
+    const topMeta = mi?.topDomainKey ? OBEC_TALENT_DOMAIN_MAP[mi.topDomainKey] : null;
+    const inferredGender: 'M' | 'F' =
+      st.gender === 'F' || /^(เด็กหญิง|ด\.ญ\.|นางสาว|น\.ส\.|นาง)/.test(st.prefix || st.full_name)
+        ? 'F'
+        : 'M';
 
     return {
       student_id: st.id,
@@ -211,7 +389,7 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
       first_name: st.first_name,
       last_name: st.last_name,
       full_name: st.full_name,
-      gender: st.gender,
+      gender: inferredGender,
       birth_date_th: st.birth_date_th || '',
       grade_level: st.grade_level,
       room_number: st.room_number || '1',
@@ -225,8 +403,13 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
       longitude: lng,
       coordinate_source: g?.coordinate_source || 'ESTIMATED',
       moo_no: mooNo,
-      village_name: g?.village_name || zone?.village_name || `หมู่ที่ ${mooNo} ต.${center.subdistrict}`,
-      address_text: g?.address_text || st.address || `หมู่ที่ ${mooNo} ต.${center.subdistrict} อ.${center.district} จ.${center.province}`,
+      village_name: villageName,
+      service_village_key: svcArea.key,
+      service_village_label: svcArea.labelTh,
+      service_village_short: svcArea.shortTh,
+      service_village_color: svcArea.color,
+      other_village_name: svcArea.key === 'other' ? svcArea.subVillageName : '',
+      address_text: addressText,
       google_maps_url: g?.google_maps_url || `https://www.google.com/maps?q=${lat},${lng}`,
       google_maps_nav_url: `https://www.google.com/maps/dir/?api=1&origin=${center.latitude},${center.longitude}&destination=${lat},${lng}&travelmode=driving`,
       google_street_view_url: `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`,
@@ -248,6 +431,19 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
       family_note: g?.family_note || '',
       summary_note: g?.summary_note || '',
       updated_at: g?.updated_at || st.updated_at,
+      // Multiple Intelligence (OBEC 8 Domains) Enrichment
+      mi_assessed: Boolean(mi?.assessed),
+      mi_top_domain_key: mi?.topDomainKey || null,
+      mi_top_domain_label: topMeta ? topMeta.nameTh : 'ยังไม่ได้ทำแบบวัดแวว 8 ด้าน',
+      mi_top_domain_short: topMeta ? topMeta.shortTh : 'รอประเมินวัดแวว',
+      mi_top_domain_emoji: topMeta ? topMeta.emoji : '🔎',
+      mi_top_domain_color: topMeta ? topMeta.colorHex : '#64748b',
+      mi_top_pct: mi?.topPct ?? 0,
+      mi_passed_domains: mi?.passedDomains || [],
+      mi_activity_suggestion:
+        topMeta?.guide?.enrichmentActivities?.[0] ||
+        topMeta?.guide?.recommendedToolsAndClubs?.[0] ||
+        'จัดกิจกรรมค้นหาความถนัดและส่งเสริมพหุปัญญาในชั่วโมงโฮมรูม',
       // Computed GIS metrics
       distance_km: dist,
       bearing_deg: bear,
@@ -419,6 +615,166 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
     (t) => t.status === 'ACTIVE'
   ).length;
 
+  // ---------------------------------------------------------------------------
+  // 5 SERVICE AREA VILLAGES BREAKDOWN (1. บ้านเมืองหลวง หมู่ 1, 2. บ้านหาดเค็ด,
+  // 3. บ้านใหม่สามัคคี, 4. บ้านสบยาว, 5. อื่น ๆ แยกตามรายหมู่บ้าน)
+  // ---------------------------------------------------------------------------
+  const serviceAreaGroups = SCHOOL_SERVICE_AREA_DEFS.map((def) => {
+    const members = enrichedStudents.filter((s) => s.service_village_key === def.key);
+    const maleCount = members.filter((m) => m.gender === 'M').length;
+    const femaleCount = members.filter((m) => m.gender === 'F').length;
+    const visitedCnt = members.filter((m) => m.visit_status === 'VISITED').length;
+    const sdqRiskCnt = members.filter((m) => m.sdq_risk_level === 'RISK').length;
+    const sdqProblemCnt = members.filter((m) => m.sdq_risk_level === 'PROBLEM').length;
+    const miTallies: Record<string, number> = {};
+    members.forEach((m) => {
+      if (m.mi_top_domain_key) {
+        miTallies[m.mi_top_domain_key] = (miTallies[m.mi_top_domain_key] || 0) + 1;
+      }
+    });
+    const topMiEntry = Object.entries(miTallies).sort((a, b) => b[1] - a[1])[0];
+    const topMiMeta = topMiEntry
+      ? OBEC_TALENT_DOMAIN_MAP[topMiEntry[0] as ObecTalentDomainKey]
+      : null;
+
+    // For bucket 5 (อื่น ๆ), split distinctly by each individual outside village name!
+    const subVillages: Array<{
+      village_name: string;
+      student_count: number;
+      male_count: number;
+      female_count: number;
+      visited_count: number;
+      sdq_attention_count: number;
+      student_ids: string[];
+      google_maps_route_url: string;
+    }> = [];
+    if (def.key === 'other') {
+      const bySub = new Map<string, typeof members>();
+      for (const m of members) {
+        const subName = m.other_village_name || m.village_name || 'ไม่ระบุชื่อหมู่บ้าน';
+        const arr = bySub.get(subName) || [];
+        arr.push(m);
+        bySub.set(subName, arr);
+      }
+      for (const [vName, list] of Array.from(bySub.entries()).sort((a, b) => b[1].length - a[1].length)) {
+        subVillages.push({
+          village_name: vName,
+          student_count: list.length,
+          male_count: list.filter((x) => x.gender === 'M').length,
+          female_count: list.filter((x) => x.gender === 'F').length,
+          visited_count: list.filter((x) => x.visit_status === 'VISITED').length,
+          sdq_attention_count: list.filter((x) => x.sdq_risk_level !== 'NORMAL').length,
+          student_ids: list.map((x) => x.student_id),
+          google_maps_route_url: buildGoogleMapsRouteUrl(center.latitude, center.longitude, list),
+        });
+      }
+    }
+
+    return {
+      key: def.key,
+      order: def.order,
+      labelTh: def.labelTh,
+      shortTh: def.shortTh,
+      color: def.color,
+      description: def.description,
+      student_count: members.length,
+      male_count: maleCount,
+      female_count: femaleCount,
+      visited_count: visitedCnt,
+      pending_count: members.filter((m) => m.visit_status === 'PENDING').length,
+      follow_up_count: members.filter((m) => m.visit_status === 'FOLLOW_UP').length,
+      sdq_normal: members.filter((m) => m.sdq_risk_level === 'NORMAL').length,
+      sdq_risk: sdqRiskCnt,
+      sdq_problem: sdqProblemCnt,
+      top_mi_label: topMiMeta ? `${topMiMeta.emoji} ${topMiMeta.shortTh} (${topMiEntry[1]} คน)` : 'รอประเมินวัดแววเพิ่มเติม',
+      student_ids: members.map((m) => m.student_id),
+      google_maps_route_url: buildGoogleMapsRouteUrl(center.latitude, center.longitude, members),
+      sub_villages: subVillages,
+    };
+  });
+
+  // ---------------------------------------------------------------------------
+  // OBEC 8-DOMAIN MULTIPLE INTELLIGENCE × AREA ACTIVITY & HOMEROOM PLANNER
+  // ---------------------------------------------------------------------------
+  const miActivityGroups = OBEC_TALENT_DOMAINS.map((dom) => {
+    const members = enrichedStudents.filter(
+      (s) => s.mi_top_domain_key === dom.key || s.mi_passed_domains.includes(dom.key)
+    );
+    const byVillage: Record<string, number> = {};
+    members.forEach((m) => {
+      const k = m.service_village_key === 'other' && m.other_village_name ? m.other_village_name : m.service_village_short;
+      byVillage[k] = (byVillage[k] || 0) + 1;
+    });
+    const topVillages = Object.entries(byVillage)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([name, count]) => ({ name, count }));
+
+    return {
+      domain_key: dom.key,
+      nameTh: dom.nameTh,
+      shortTh: dom.shortTh,
+      emoji: dom.emoji,
+      colorHex: dom.colorHex,
+      student_count: members.length,
+      sdq_care_count: members.filter((m) => m.sdq_risk_level !== 'NORMAL').length,
+      top_villages: topVillages,
+      recommended_area_activity:
+        dom.guide?.enrichmentActivities?.[0] ||
+        dom.guide?.recommendedToolsAndClubs?.[0] ||
+        `จัดชุมนุม/กลุ่มกิจกรรมพื้นที่${dom.shortTh}`,
+      recommended_homeroom_action:
+        dom.guide?.parentHomeSupport?.[0] ||
+        dom.guide?.classroomStrategiesPrimary?.[0] ||
+        `ใช้จุดเด่น${dom.shortTh} เสริมความภาคภูมิใจและจับคู่เพื่อนช่วยเพื่อนในคาบโฮมรูม`,
+      student_ids: members.map((m) => m.student_id),
+    };
+  });
+
+  const homeroomPlans = serviceAreaGroups
+    .filter((sa) => sa.student_count > 0)
+    .map((sa) => {
+      const members = enrichedStudents.filter((s) => s.service_village_key === sa.key);
+      const sdqNeedCare = members.filter((m) => m.sdq_risk_level !== 'NORMAL');
+      const miCountMap = new Map<ObecTalentDomainKey, number>();
+      members.forEach((m) => {
+        if (m.mi_top_domain_key) {
+          miCountMap.set(m.mi_top_domain_key, (miCountMap.get(m.mi_top_domain_key) || 0) + 1);
+        }
+      });
+      const dominantDomains = Array.from(miCountMap.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 2)
+        .map(([dk, cnt]) => {
+          const dm = OBEC_TALENT_DOMAIN_MAP[dk];
+          return {
+            key: dk,
+            label: `${dm.emoji} ${dm.shortTh}`,
+            count: cnt,
+            activity: dm.guide?.enrichmentActivities?.[0] || dm.guide?.recommendedToolsAndClubs?.[0] || '',
+          };
+        });
+      const buddyStrategy =
+        sdqNeedCare.length > 0
+          ? `จับคู่เพื่อนช่วยเพื่อน (Peer Buddy) ในพื้นที่ ${sa.shortTh} เพื่อดูแลนักเรียนกลุ่ม SDQ เสี่ยง/มีปัญหา (${sdqNeedCare.length} คน) ผ่านกิจกรรมพหุปัญญาที่เด็กถนัด`
+          : `ส่งเสริมบทบาทผู้นำและกิจกรรมกลุ่มอาสาพัฒนาในชุมชน ${sa.shortTh} ในชั่วโมงโฮมรูม`;
+
+      return {
+        area_key: sa.key,
+        area_label: sa.labelTh,
+        color: sa.color,
+        student_count: sa.student_count,
+        sdq_attention_count: sdqNeedCare.length,
+        assessed_mi_count: members.filter((m) => m.mi_assessed).length,
+        dominant_domains: dominantDomains,
+        homeroom_activity_plan:
+          dominantDomains.length > 0
+            ? `จัดกลุ่มกิจกรรมพื้นที่ ${sa.shortTh} เน้น ${dominantDomains.map((d) => d.label).join(' และ ')} (${dominantDomains[0].activity || 'กิจกรรมฐานความสนใจ'})`
+            : `จัดกิจกรรมโฮมรูมคัดกรองความสนใจและประเมินวัดแวว 8 ด้าน สพฐ. สำหรับนักเรียนพื้นที่ ${sa.shortTh}`,
+        buddy_care_strategy: buddyStrategy,
+      };
+    });
+
   res.json({
     ok: true,
     access: {
@@ -450,6 +806,9 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
       googleMaps3dUrl: `https://www.google.com/maps/@${center.latitude},${center.longitude},350a,35y,0h,55t/data=!3m1!1e3`,
     },
     serviceVillages: SERVICE_VILLAGE_ZONES,
+    serviceAreaGroups,
+    miActivityGroups,
+    homeroomPlans,
     distanceRingsKm: [0.5, 1.0, 1.5, 2.0, 2.5],
     gradeCounts,
     summary: {
@@ -464,6 +823,9 @@ homeVisitGisRouter.get('/overview', requireAuth, (req: AuthenticatedRequest, res
       sdqNormal,
       sdqRisk,
       sdqProblem,
+      miAssessedCount: enrichedStudents.filter((s) => s.mi_assessed).length,
+      maleCount: enrichedStudents.filter((s) => s.gender === 'M').length,
+      femaleCount: enrichedStudents.filter((s) => s.gender === 'F').length,
       clusterCount: clusters.length,
       avgDistanceKm,
       maxDistanceKm,
@@ -480,6 +842,8 @@ const updateStudentGisSchema = z.object({
   coordinate_source: z.enum(['VERIFIED_GPS', 'ADDRESS_MOOBAN', 'ESTIMATED']).optional(),
   moo_no: z.string().max(10).optional(),
   village_name: z.string().max(160).optional(),
+  service_village_key: z.enum(['muang_luang_m1', 'had_ket', 'mai_samakkhi', 'sop_yao', 'other']).optional(),
+  other_village_name: z.string().max(160).optional(),
   address_text: z.string().max(400).optional(),
   house_photo_url: z.string().max(2_000_000).optional(),
   student_photo_url: z.string().max(2_000_000).optional(),
@@ -577,6 +941,19 @@ homeVisitGisRouter.put('/student/:studentId', requireAuth, (req: AuthenticatedRe
     if (!p.village_name && zone) {
       rec.village_name = zone.village_name;
     }
+  }
+  if (p.service_village_key !== undefined) {
+    rec.service_village_key = p.service_village_key;
+    const svcDef = SERVICE_AREA_DEF_MAP.get(p.service_village_key);
+    if (p.service_village_key === 'other') {
+      rec.other_village_name = (p.other_village_name || '').trim();
+      if (rec.other_village_name && !p.village_name) rec.village_name = rec.other_village_name;
+    } else if (svcDef) {
+      rec.other_village_name = '';
+      if (!p.village_name) rec.village_name = svcDef.shortTh;
+    }
+  } else if (p.other_village_name !== undefined) {
+    rec.other_village_name = p.other_village_name.trim();
   }
   if (p.village_name !== undefined && p.village_name.trim()) {
     rec.village_name = p.village_name.trim();

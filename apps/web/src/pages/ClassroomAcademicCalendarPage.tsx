@@ -39,10 +39,15 @@ import { uploadImageToGoogleDrive } from '../services/googleDriveUpload';
 import {
   buildAcademicCalendarPaA4Html,
   CATEGORY_LABELS_TH,
+  createDefaultPaBookConfig,
   PA_DOMAIN_LABELS_TH,
+  PA_PRESET_META,
   type AcademicCalendarEventDto,
   type AcademicCalendarPhotoDto,
   type CalendarCategoryKey,
+  type PaBookConfig,
+  type PaCoverThemeKey,
+  type PaDocumentPresetKey,
   type PaDomainKey,
 } from '../components/classroom/academicCalendarHtmlBuilder';
 import {
@@ -220,12 +225,59 @@ export const ClassroomAcademicCalendarPage: React.FC = () => {
   const [photoUploading, setPhotoUploading] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState('');
 
-  // A4 Print / PA Summary Modal State
+  // A4 Print / PA Summary Modal State + Cover & วPA Book Designer Config
   const [printModalOpen, setPrintModalOpen] = useState(false);
-  const [includePhotoAppendix, setIncludePhotoAppendix] = useState(true);
+  const [paDesignerExpanded, setPaDesignerExpanded] = useState(true);
+  const [coverPhotoUploading, setCoverPhotoUploading] = useState(false);
+  const [paBook, setPaBook] = useState<PaBookConfig>(() => {
+    const base = createDefaultPaBookConfig(activeAcademicYear || obecNow.academicYear, {
+      academicStanding: user?.academicStanding,
+      learningArea: user?.learningArea,
+      avatarUrl: user?.avatarUrl,
+    });
+    try {
+      const raw = localStorage.getItem('krupock_pa_book_config_v1');
+      if (raw) return { ...base, ...(JSON.parse(raw) as Partial<PaBookConfig>) };
+    } catch {
+      // ignore storage errors
+    }
+    return base;
+  });
   const [pdfBusy, setPdfBusy] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'ok' | 'err' } | null>(null);
+
+  const updatePaBook = (patch: Partial<PaBookConfig>) => {
+    setPaBook((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('krupock_pa_book_config_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const handleCoverPhotoUpload = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setCoverPhotoUploading(true);
+    try {
+      const up = await uploadImageToGoogleDrive(file, {
+        subFolder: 'pa_calendar',
+        maxWidth: 900,
+        maxHeight: 1100,
+        quality: 0.85,
+      });
+      updatePaBook({ coverPhotoUrl: up.directUrl });
+      showToast('อัปโหลดภาพปก / รูปครูลงเล่ม ว PA เรียบร้อย!', 'ok');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'อัปโหลดรูปภาพไม่สำเร็จ', 'err');
+    } finally {
+      setCoverPhotoUploading(false);
+    }
+  };
 
   const showToast = (msg: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ msg, type });
@@ -405,7 +457,8 @@ export const ClassroomAcademicCalendarPage: React.FC = () => {
         directorName: tpl.directorName || defaults?.directorName || siteSettings.director_name_th || '',
       },
       logoUrl: defaults?.logoUrl || siteSettings.logo_light_url || '',
-      includePhotoAppendix,
+      includePhotoAppendix: paBook.includePhotoAppendix,
+      paBook,
       forWord: false,
     });
   }, [
@@ -418,7 +471,7 @@ export const ClassroomAcademicCalendarPage: React.FC = () => {
     user?.fullName,
     siteSettings.director_name_th,
     siteSettings.logo_light_url,
-    includePhotoAppendix,
+    paBook,
   ]);
 
   const openNewEvent = (isoDate?: string) => {
@@ -1417,15 +1470,15 @@ export const ClassroomAcademicCalendarPage: React.FC = () => {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <label className="px-3 py-1.5 rounded-full bg-white/15 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includePhotoAppendix}
-                    onChange={(e) => setIncludePhotoAppendix(e.target.checked)}
-                    className="accent-amber-400"
-                  />
-                  แนบภาคผนวกภาพถ่าย PA
-                </label>
+                <button
+                  type="button"
+                  data-testid="toggle-pa-cover-designer-btn"
+                  onClick={() => setPaDesignerExpanded((v) => !v)}
+                  className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  {paDesignerExpanded ? 'ซ่อนแผงออกแบบปก ว PA' : 'ออกแบบหน้าปก & ตั้งค่าเล่ม ว PA'}
+                </button>
                 <button
                   type="button"
                   data-testid="cal-download-pdf-btn"
@@ -1491,9 +1544,184 @@ export const ClassroomAcademicCalendarPage: React.FC = () => {
               onChange={setTpl}
               storageKey="academic_calendar_pa"
               teacherSuggestions={user?.fullName ? [user.fullName] : []}
-              showCoverFields={false}
+              showCoverFields={true}
               onSavedToast={(m) => showToast(m, 'ok')}
             />
+
+            {/* Cover Page & วPA Standard Book Configurator */}
+            {paDesignerExpanded && (
+              <div
+                data-testid="pa-book-cover-designer"
+                className="px-4 py-3 bg-indigo-50/70 dark:bg-slate-950 border-b border-indigo-200 dark:border-slate-800 space-y-2.5 text-[11px] max-h-[34vh] overflow-y-auto"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-black text-indigo-900 dark:text-indigo-200">
+                      รูปแบบเอกสาร ว PA:
+                    </span>
+                    {(
+                      [
+                        { k: 'PA_AGREEMENT', label: '1. รายงานผล ว PA (ก.ค.ศ.)' },
+                        { k: 'SALARY_PROMOTION', label: '2. รายงานเลื่อนเงินเดือน' },
+                        { k: 'ANNUAL_PORTFOLIO', label: '3. แฟ้มปฏิทินงานประจำปี' },
+                      ] as Array<{ k: PaDocumentPresetKey; label: string }>
+                    ).map((p) => (
+                      <button
+                        key={p.k}
+                        type="button"
+                        onClick={() => {
+                          const meta = PA_PRESET_META[p.k];
+                          updatePaBook({ docPreset: p.k, prefaceText: meta.preface });
+                          setTpl((prev) => ({
+                            ...prev,
+                            coverTitle: meta.title,
+                            coverSubtitle: meta.subtitle,
+                          }));
+                        }}
+                        className={`px-2.5 py-1 rounded-full font-black cursor-pointer transition ${
+                          paBook.docPreset === p.k
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'bg-white dark:bg-slate-900 border border-indigo-200 text-indigo-800 dark:text-indigo-200'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Sections Checkboxes */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-black text-slate-600 dark:text-slate-300">ส่วนประกอบในเล่ม:</span>
+                    {(
+                      [
+                        { k: 'includeCover', l: 'หน้าปก ว PA' },
+                        { k: 'includePrefaceAndPaSummary', l: 'คำนำ/สารบัญ/สรุป 3 ด้าน 15 ตัวชี้วัด' },
+                        { k: 'includeEventTable', l: 'ตารางปฏิทินงาน' },
+                        { k: 'includePhotoAppendix', l: 'ภาคผนวกภาพถ่าย' },
+                      ] as const
+                    ).map((sec) => (
+                      <label
+                        key={sec.k}
+                        className="inline-flex items-center gap-1 font-bold cursor-pointer bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-full"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={paBook[sec.k]}
+                          onChange={(e) => updatePaBook({ [sec.k]: e.target.checked })}
+                          className="accent-indigo-600"
+                        />
+                        <span>{sec.l}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  <label className="space-y-0.5">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">ดีไซน์ปกหน้า</span>
+                    <select
+                      value={paBook.coverTheme}
+                      onChange={(e) => updatePaBook({ coverTheme: e.target.value as PaCoverThemeKey })}
+                      className="w-full rounded-xl border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
+                    >
+                      <option value="obec_pa_official">ปกกรอบคู่ราชการ ว PA (ขาว-กรมท่า · แนะนำ)</option>
+                      <option value="royal_navy_gold">ปกสีกรมท่า-ทอง (วิทยฐานะ คศ.2/คศ.3)</option>
+                      <option value="emerald_school">ปกสีเขียวมรกต-ทอง (โรงเรียนบ้านหาดเค็ด)</option>
+                      <option value="indigo_innovation">ปกสีคราม-ม่วง (นวัตกรรมการศึกษา)</option>
+                      <option value="maroon_obec">ปกสีแดงเลือดหมู-ทอง (สพฐ.)</option>
+                    </select>
+                  </label>
+
+                  <label className="space-y-0.5">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">วิทยฐานะ / ตำแหน่ง ว PA</span>
+                    <input
+                      value={paBook.academicStanding}
+                      onChange={(e) => updatePaBook({ academicStanding: e.target.value })}
+                      placeholder="เช่น ครู วิทยฐานะครูชำนาญการ (คศ.2)"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
+                    />
+                  </label>
+
+                  <label className="space-y-0.5">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">กลุ่มสาระฯ / ภาระงานสอน</span>
+                    <div className="flex gap-1">
+                      <input
+                        value={paBook.learningArea}
+                        onChange={(e) => updatePaBook({ learningArea: e.target.value })}
+                        placeholder="กลุ่มสาระฯ"
+                        className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5"
+                      />
+                      <input
+                        value={paBook.teachingHoursPerWeek}
+                        onChange={(e) => updatePaBook({ teachingHoursPerWeek: e.target.value })}
+                        placeholder="ชม./สัปดาห์"
+                        className="w-24 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5"
+                      />
+                    </div>
+                  </label>
+
+                  <label className="space-y-0.5">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">รอบการประเมิน ว PA</span>
+                    <input
+                      value={paBook.paCycleLabel}
+                      onChange={(e) => updatePaBook({ paCycleLabel: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                    />
+                  </label>
+
+                  <label className="space-y-0.5 lg:col-span-2">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">
+                      ประเด็นท้าทาย (ส่วนที่ 2 ข้อตกลง ว PA)
+                    </span>
+                    <input
+                      value={paBook.challengeTitle}
+                      onChange={(e) => updatePaBook({ challengeTitle: e.target.value })}
+                      placeholder="ระบุชื่อเรื่องประเด็นท้าทายในการพัฒนาผลลัพธ์การเรียนรู้ของผู้เรียน..."
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                    />
+                  </label>
+
+                  <label className="space-y-0.5">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">ระดับการปฏิบัติที่คาดหวัง</span>
+                    <input
+                      value={paBook.expectedLevel}
+                      onChange={(e) => updatePaBook({ expectedLevel: e.target.value })}
+                      placeholder="เช่น แก้ไขปัญหา / ริเริ่ม พัฒนา"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                    />
+                  </label>
+
+                  <div className="space-y-0.5 flex flex-col justify-end">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">ภาพครู/ภาพปกบนหน้าปก</span>
+                    <div className="flex items-center gap-1.5">
+                      <label className="flex-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center justify-center gap-1 cursor-pointer">
+                        {coverPhotoUploading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        <span>{paBook.coverPhotoUrl ? 'เปลี่ยนรูปปก' : 'อัปโหลดรูปปก'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => void handleCoverPhotoUpload(e.target.files)}
+                        />
+                      </label>
+                      {paBook.coverPhotoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => updatePaBook({ coverPhotoUrl: '' })}
+                          className="px-2 py-1.5 rounded-xl bg-rose-50 text-rose-600 font-bold cursor-pointer"
+                        >
+                          ลบ
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="flex-1 bg-slate-200 dark:bg-slate-950 p-2.5 overflow-hidden">
               <iframe

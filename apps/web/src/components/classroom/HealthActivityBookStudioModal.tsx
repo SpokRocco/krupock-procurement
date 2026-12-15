@@ -17,10 +17,14 @@ import { generateA4PdfFromIframe, triggerBlobDownload } from '../../lib/pdfGener
 import { formatThaiMonthKey, ThaiMonthYearPicker } from './HomeroomSetupBar';
 import {
   buildHealthActivityBookA4Html,
+  buildUnifiedHealthBookA4Html,
   type HealthBookActivity,
   type HealthBookMonthSliceDto,
   type HealthCoverThemeKey,
   type HealthCriteriaAnalysisDto,
+  type HealthStudioBookKind,
+  type UnifiedGrowthStudentRowDto,
+  type UnifiedHealthBookSections,
 } from './healthBookHtmlBuilders';
 import {
   loadSavedReportTemplateConfig,
@@ -48,10 +52,30 @@ interface HealthBookDataResponse {
   healthAnalysis: HealthCriteriaAnalysisDto;
 }
 
+interface UnifiedHealthBookDataResponse {
+  ok: boolean;
+  grade_level: string;
+  room_number: string;
+  start_month: string;
+  end_month: string;
+  monthCount: number;
+  studentCount: number;
+  schoolName: string;
+  affiliation: string;
+  directorName: string;
+  homeroomTeachers: Array<{ id: string; fullName: string; position: string; isPrimary: boolean }>;
+  milkSummary: { overallCompliancePct: number; totalActiveDays: number; perfect100Count: number };
+  brushingSummary: { overallCompliancePct: number; totalActiveDays: number; perfect100Count: number };
+  milkMonths: HealthBookMonthSliceDto[];
+  brushingMonths: HealthBookMonthSliceDto[];
+  growthRows: UnifiedGrowthStudentRowDto[];
+  healthAnalysis: HealthCriteriaAnalysisDto;
+}
+
 interface HealthActivityBookStudioModalProps {
   open: boolean;
   onClose: () => void;
-  initialActivity: HealthBookActivity;
+  initialActivity: HealthStudioBookKind;
   initialMode?: 'monthly' | 'full_bound_book';
   monthKey: string;
   gradeLevel: string;
@@ -82,9 +106,19 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
   const qc = useQueryClient();
   const { siteSettings, activeAcademicYear, activeSemester } = useSiteSettings();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const [activity, setActivity] = useState<HealthBookActivity>(initialActivity);
+  const [activity, setActivity] = useState<HealthStudioBookKind>(initialActivity);
   const [mode, setMode] = useState<'monthly' | 'full_bound_book'>(initialMode);
   const [pdfBusy, setPdfBusy] = useState(false);
+
+  // Modular section selector for Unified All-In-One Health Book
+  const [unifiedSections, setUnifiedSections] = useState<UnifiedHealthBookSections>({
+    includeCover: true,
+    includeMilk: true,
+    includeBrushing: true,
+    includeGrowthBmi: true,
+    includeHealthAnalysis: true,
+    includeIndividualAnalysis: true,
+  });
 
   const initPreset = getObecTermMonthRange(
     activeAcademicYear,
@@ -130,16 +164,20 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
     setMode(initialMode);
   }, [open, initialActivity, initialMode]);
 
-  // Update cover defaults smoothly when switching between Milk and Brushing books
+  // Update cover defaults smoothly when switching between Milk, Brushing, and Unified books
   useEffect(() => {
     setTpl((prev) => ({
       ...prev,
       coverTitle:
-        activity === 'brushing'
+        activity === 'unified'
+          ? 'แบบรายงานสุขภาพอนามัยและโภชนาการนักเรียนแบบครบวงจร'
+          : activity === 'brushing'
           ? 'แบบบันทึกการแปรงฟันนักเรียน'
           : 'แบบบันทึกการดื่มนมโรงเรียน',
       coverSubtitle:
-        activity === 'brushing'
+        activity === 'unified'
+          ? 'เอกสารธุรการชั้นเรียน · รวมการดื่มนม แปรงฟัน น้ำหนัก-ส่วนสูง (BMI) และวิเคราะห์เกณฑ์ สธ.'
+          : activity === 'brushing'
           ? 'เอกสารธุรการชั้นเรียน · โครงการส่งเสริมทันตสุขภาพในโรงเรียน สพฐ.'
           : 'เอกสารธุรการชั้นเรียน · โครงการอาหารเสริม (นม) โรงเรียน สพฐ.',
     }));
@@ -152,42 +190,66 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
     queryKey: ['health-book-data', activity, gradeLevel, roomNumber, effectiveStart, effectiveEnd],
     queryFn: () =>
       apiRequest<HealthBookDataResponse>(
-        `/school-health/book-data?activity=${activity}&grade_level=${encodeURIComponent(
+        `/school-health/book-data?activity=${activity === 'brushing' ? 'brushing' : 'milk'}&grade_level=${encodeURIComponent(
           gradeLevel
         )}&room_number=${encodeURIComponent(roomNumber)}&start_month=${encodeURIComponent(
           effectiveStart
         )}&end_month=${encodeURIComponent(effectiveEnd)}`
       ),
-    enabled: open,
+    enabled: open && activity !== 'unified',
+  });
+
+  const unifiedQuery = useQuery({
+    queryKey: ['health-unified-book-data', gradeLevel, roomNumber, effectiveStart, effectiveEnd],
+    queryFn: () =>
+      apiRequest<UnifiedHealthBookDataResponse>(
+        `/school-health/unified-book?grade_level=${encodeURIComponent(
+          gradeLevel
+        )}&room_number=${encodeURIComponent(roomNumber)}&start_month=${encodeURIComponent(
+          effectiveStart
+        )}&end_month=${encodeURIComponent(effectiveEnd)}`
+      ),
+    enabled: open && activity === 'unified',
   });
 
   // Auto-fill school / director / homeroom teacher from DB if empty
   useEffect(() => {
-    const b = bookQuery.data;
-    if (!b) return;
+    const bSrc = activity === 'unified' ? unifiedQuery.data : bookQuery.data;
+    if (!bSrc) return;
     setTpl((prev) => ({
       ...prev,
-      schoolName: prev.schoolName || b.schoolName,
-      affiliation: prev.affiliation || b.affiliation,
-      directorName: prev.directorName || b.directorName || directorName,
+      schoolName: prev.schoolName || bSrc.schoolName,
+      affiliation: prev.affiliation || bSrc.affiliation,
+      directorName: prev.directorName || bSrc.directorName || directorName,
       teacherName:
         prev.teacherName ||
-        b.homeroomTeachers?.find((t) => t.fullName.trim())?.fullName ||
+        bSrc.homeroomTeachers?.find((t) => t.fullName.trim())?.fullName ||
         primaryTeacherName,
     }));
-  }, [bookQuery.data]);
+  }, [bookQuery.data, unifiedQuery.data, activity]);
 
   const saveArchiveMutation = useMutation({
     mutationFn: () => {
-      const b = bookQuery.data;
+      const bSrc = activity === 'unified' ? unifiedQuery.data : bookQuery.data;
+      const pctVal =
+        activity === 'unified'
+          ? unifiedQuery.data?.milkSummary?.overallCompliancePct ?? 0
+          : bookQuery.data?.overallCompliancePct ?? 0;
       return apiRequest<{ ok: boolean; item: { report_code: string; title_th: string } }>(
         '/school-health/archives',
         {
           method: 'POST',
           body: JSON.stringify({
-            activity,
+            activity: activity === 'brushing' ? 'brushing' : 'milk',
             report_kind: mode === 'full_bound_book' ? 'FULL_BOUND_BOOK' : 'MONTHLY_BOOK',
-            title_th: `${tpl.coverTitle || (activity === 'milk' ? 'สมุดบันทึกการดื่มนม' : 'สมุดบันทึกการแปรงฟัน')} ชั้น ${gradeLevel} (${
+            title_th: `${
+              tpl.coverTitle ||
+              (activity === 'unified'
+                ? 'เล่มรวมสุขภาพครบวงจร'
+                : activity === 'milk'
+                ? 'สมุดบันทึกการดื่มนม'
+                : 'สมุดบันทึกการแปรงฟัน')
+            } ชั้น ${gradeLevel} (${
               mode === 'full_bound_book' ? termRangeLabel : formatThaiMonthKey(monthKey)
             })`,
             grade_level: gradeLevel,
@@ -196,14 +258,15 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
             end_month_key: effectiveEnd,
             term_range_label:
               mode === 'full_bound_book' ? termRangeLabel : formatThaiMonthKey(monthKey),
-            include_health_analysis: includeHealthAnalysis,
+            include_health_analysis:
+              activity === 'unified' ? unifiedSections.includeHealthAnalysis : includeHealthAnalysis,
             summary_snapshot: {
               schoolName: tpl.schoolName,
               affiliation: tpl.affiliation,
-              studentCount: b?.studentCount ?? 0,
-              monthCount: b?.monthCount ?? 1,
-              compliancePct: b?.overallCompliancePct ?? 0,
-              meetsMophPct: b?.healthAnalysis?.meetsMophPct ?? 0,
+              studentCount: bSrc?.studentCount ?? 0,
+              monthCount: bSrc?.monthCount ?? 1,
+              compliancePct: pctVal,
+              meetsMophPct: bSrc?.healthAnalysis?.meetsMophPct ?? 0,
             },
           }),
         }
@@ -217,8 +280,31 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
   });
 
   const b = bookQuery.data;
+  const u = unifiedQuery.data;
 
   const previewHtml = useMemo(() => {
+    if (activity === 'unified') {
+      if (!u) return '';
+      return buildUnifiedHealthBookA4Html({
+        mode,
+        gradeLabel: gradeLevel,
+        termRangeLabel: mode === 'full_bound_book' ? termRangeLabel : formatThaiMonthKey(monthKey),
+        academicYearLabel,
+        coverTheme,
+        logoUrl: siteSettings.logo_light_url || '',
+        showAutoStrengths,
+        sections: unifiedSections,
+        tpl,
+        homeroomTeachers: u.homeroomTeachers || homeroomTeachers,
+        milkSummary: u.milkSummary,
+        brushingSummary: u.brushingSummary,
+        milkMonths: u.milkMonths || [],
+        brushingMonths: u.brushingMonths || [],
+        growthRows: u.growthRows || [],
+        healthAnalysis: u.healthAnalysis,
+        forWord: false,
+      });
+    }
     if (!b) return '';
     return buildHealthActivityBookA4Html({
       activity,
@@ -242,6 +328,7 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
     });
   }, [
     b,
+    u,
     activity,
     mode,
     gradeLevel,
@@ -251,6 +338,7 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
     coverTheme,
     showAutoStrengths,
     includeHealthAnalysis,
+    unifiedSections,
     tpl,
     homeroomTeachers,
     siteSettings.logo_light_url,
@@ -258,17 +346,33 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
 
   if (!open) return null;
 
+  const isLoadingData = activity === 'unified' ? unifiedQuery.isLoading : bookQuery.isLoading;
+  const hasData = activity === 'unified' ? Boolean(u) : Boolean(b);
   const indPagesCount =
     includeHealthAnalysis && (b?.studentCount || 0) > 0
       ? Math.ceil((b?.studentCount || 0) / 14)
       : 0;
   const totalPages =
-    (mode === 'full_bound_book' ? 2 : 0) +
-    (b?.months?.length || 1) +
-    (includeHealthAnalysis ? 1 + indPagesCount : 0);
+    activity === 'unified'
+      ? (unifiedSections.includeCover ? 1 : 0) +
+        (unifiedSections.includeMilk ? u?.milkMonths?.length || 1 : 0) +
+        (unifiedSections.includeBrushing ? u?.brushingMonths?.length || 1 : 0) +
+        (unifiedSections.includeGrowthBmi ? Math.max(1, Math.ceil((u?.growthRows?.length || 1) / 18)) : 0) +
+        (unifiedSections.includeHealthAnalysis ? 1 : 0) +
+        (unifiedSections.includeIndividualAnalysis
+          ? Math.max(1, Math.ceil((u?.growthRows?.length || 1) / 16))
+          : 0)
+      : (mode === 'full_bound_book' ? 2 : 0) +
+        (b?.months?.length || 1) +
+        (includeHealthAnalysis ? 1 + indPagesCount : 0);
 
-  const actTag = activity === 'milk' ? 'ดื่มนมโรงเรียน' : 'แปรงฟันนักเรียน';
-  const baseName = `${actTag}_${mode === 'full_bound_book' ? 'ทั้งเล่ม' : 'รายเดือน'}_${gradeLevel}_${effectiveStart}`;
+  const actTag =
+    activity === 'unified'
+      ? 'รวมสุขภาพครบวงจร'
+      : activity === 'milk'
+      ? 'ดื่มนมโรงเรียน'
+      : 'แปรงฟันนักเรียน';
+  const baseName = `${actTag}_${mode === 'full_bound_book' ? 'ปีการศึกษา' : 'รายเดือน'}_${gradeLevel}_${effectiveStart}`;
 
   const handleDownloadPdf = async () => {
     if (!iframeRef.current) return;
@@ -318,7 +422,9 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
         {/* Top Action Bar */}
         <div
           className={`px-5 py-3 text-white flex flex-wrap items-center justify-between gap-2 ${
-            activity === 'milk'
+            activity === 'unified'
+              ? 'bg-gradient-to-r from-indigo-700 via-violet-700 to-teal-700'
+              : activity === 'milk'
               ? 'bg-gradient-to-r from-emerald-700 via-teal-600 to-cyan-700'
               : 'bg-gradient-to-r from-sky-700 via-blue-600 to-indigo-700'
           }`}
@@ -335,7 +441,7 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              disabled={saveArchiveMutation.isPending || !b}
+              disabled={saveArchiveMutation.isPending || !hasData}
               onClick={() => saveArchiveMutation.mutate()}
               className="px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1 cursor-pointer shadow disabled:opacity-60"
             >
@@ -386,7 +492,19 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
         {/* Activity Switcher (Separate Milk vs Brushing Books) + Mode + Optional Health Criteria Toggle */}
         <div className="px-4 py-2 bg-slate-100 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="inline-flex rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-0.5">
+            <div className="inline-flex flex-wrap rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-0.5">
+              <button
+                type="button"
+                onClick={() => setActivity('unified')}
+                data-testid="health-book-tab-unified"
+                className={`px-3 py-1 rounded-full font-black text-[11px] cursor-pointer transition ${
+                  activity === 'unified'
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                📚 เล่มรวมทุกส่วนสุขภาพ (เลือกหัวข้อ)
+              </button>
               <button
                 type="button"
                 onClick={() => setActivity('milk')}
@@ -416,7 +534,7 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
                   : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
               }`}
             >
-              1. รายเดือน ตรงรูปเล่ม 100% ({formatThaiMonthKey(monthKey)})
+              1. แบบรายเดือน ({formatThaiMonthKey(monthKey)})
             </button>
             <button
               type="button"
@@ -427,29 +545,71 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
                   : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
               }`}
             >
-              2. รูปเล่มเต็ม + หน้าปก A4 (เลือกช่วงเทอม/เดือน)
+              2. แบบภาคเรียน / ทั้งปีการศึกษา สพฐ.
             </button>
           </div>
 
-          {/* Optional Health Criteria Analysis Toggle */}
-          <label
-            data-testid="toggle-health-criteria-analysis"
-            className={`px-3.5 py-1.5 rounded-full border-2 font-black text-[11px] inline-flex items-center gap-2 cursor-pointer transition ${
-              includeHealthAnalysis
-                ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 shadow-xs'
-                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600'
-            }`}
-          >
-            <input
-              type="checkbox"
-              checked={includeHealthAnalysis}
-              onChange={(e) => setIncludeHealthAnalysis(e.target.checked)}
-              className="accent-emerald-600 w-3.5 h-3.5"
-            />
-            <Activity className="w-3.5 h-3.5 text-emerald-600" />
-            <span>แนบหน้าวิเคราะห์ผู้เรียน &amp; เกณฑ์สุขภาพ (กรมอนามัย / สพฐ.) ท้ายเล่ม</span>
-          </label>
+          {activity !== 'unified' && (
+            <label
+              data-testid="toggle-health-criteria-analysis"
+              className={`px-3.5 py-1.5 rounded-full border-2 font-black text-[11px] inline-flex items-center gap-2 cursor-pointer transition ${
+                includeHealthAnalysis
+                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 shadow-xs'
+                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={includeHealthAnalysis}
+                onChange={(e) => setIncludeHealthAnalysis(e.target.checked)}
+                className="accent-emerald-600 w-3.5 h-3.5"
+              />
+              <Activity className="w-3.5 h-3.5 text-emerald-600" />
+              <span>แนบหน้าวิเคราะห์ผู้เรียน &amp; เกณฑ์สุขภาพ (กรมอนามัย / สพฐ.) ท้ายเล่ม</span>
+            </label>
+          )}
         </div>
+
+        {/* Modular Section Checkboxes (When Unified All-In-One Book is active) */}
+        {activity === 'unified' && (
+          <div
+            data-testid="unified-health-sections-bar"
+            className="px-4 py-2 bg-indigo-50/80 dark:bg-indigo-950/30 border-b border-indigo-200 dark:border-indigo-900 flex flex-wrap items-center gap-2 text-[11px]"
+          >
+            <span className="font-black text-indigo-900 dark:text-indigo-200 mr-1">
+              เลือกติ๊กหัวข้อที่จะรวมในเล่มเดียว:
+            </span>
+            {(
+              [
+                { k: 'includeCover', label: 'ปกหน้า + สารบัญ สพฐ.' },
+                { k: 'includeMilk', label: '🥛 บันทึกการดื่มนม' },
+                { k: 'includeBrushing', label: '🪥 บันทึกการแปรงฟัน' },
+                { k: 'includeGrowthBmi', label: '⚖️ น้ำหนัก-ส่วนสูง & คำนวณ BMI' },
+                { k: 'includeHealthAnalysis', label: '📊 วิเคราะห์สุขภาพ สธ. + กลุ่มเฝ้าระวัง' },
+                { k: 'includeIndividualAnalysis', label: '👤 วิเคราะห์ผู้เรียนรายบุคคล' },
+              ] as const
+            ).map((opt) => (
+              <label
+                key={opt.k}
+                className={`px-2.5 py-1 rounded-full border font-black inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  unifiedSections[opt.k]
+                    ? 'border-indigo-500 bg-white dark:bg-slate-900 text-indigo-900 dark:text-indigo-200 shadow-2xs'
+                    : 'border-slate-300 bg-slate-100/70 dark:bg-slate-900/50 text-slate-500'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={unifiedSections[opt.k]}
+                  onChange={(e) =>
+                    setUnifiedSections((prev) => ({ ...prev, [opt.k]: e.target.checked }))
+                  }
+                  className="accent-indigo-600"
+                />
+                <span>{opt.label}</span>
+              </label>
+            ))}
+          </div>
+        )}
 
         {/* Universal Pre-Print Template Settings Panel (Teacher, Director, Thai Calendar Date, Cover/Header/Footer) */}
         <ReportTemplateSettingsPanel
@@ -529,7 +689,7 @@ export const HealthActivityBookStudioModal: React.FC<HealthActivityBookStudioMod
 
         {/* Live A4 Preview Iframe */}
         <div className="flex-1 bg-slate-200 dark:bg-slate-950 p-2.5 overflow-hidden relative">
-          {bookQuery.isLoading ? (
+          {isLoadingData ? (
             <div className="w-full h-full flex items-center justify-center gap-2 text-slate-600 font-black">
               <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
               กำลังจัดหน้าเอกสารและวิเคราะห์เกณฑ์สุขภาพจากฐานข้อมูล...

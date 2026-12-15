@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Box,
+  Brain,
+  Building2,
   Camera,
   ClipboardList,
   Compass,
@@ -11,6 +13,7 @@ import {
   ExternalLink,
   Eye,
   Globe,
+  HeartHandshake,
   Home,
   Layers,
   LocateFixed,
@@ -27,6 +30,8 @@ import {
   School,
   Search,
   Settings2,
+  Smile,
+  Sparkles,
   Square,
   Users,
   X,
@@ -44,6 +49,16 @@ import { StudentIdQuickViewModal, type StudentQuickViewProfile } from './Student
 type VisitStatus = 'PENDING' | 'VISITED' | 'FOLLOW_UP';
 type SdqRisk = 'NORMAL' | 'RISK' | 'PROBLEM';
 type CoordSource = 'VERIFIED_GPS' | 'ADDRESS_MOOBAN' | 'ESTIMATED';
+type ServiceAreaKey = 'muang_luang_m1' | 'had_ket' | 'mai_samakkhi' | 'sop_yao' | 'other';
+type PinIconStyle = 'classic' | 'gender_avatar';
+
+const SERVICE_AREA_OPTIONS: ReadonlyArray<{ key: ServiceAreaKey; label: string; short: string; color: string }> = [
+  { key: 'muang_luang_m1', label: '1. บ้านเมืองหลวง หมู่ 1', short: 'บ้านเมืองหลวง หมู่ 1', color: '#8b5cf6' },
+  { key: 'had_ket', label: '2. บ้านหาดเค็ด', short: 'บ้านหาดเค็ด', color: '#10b981' },
+  { key: 'mai_samakkhi', label: '3. บ้านใหม่สามัคคี', short: 'บ้านใหม่สามัคคี', color: '#ec4899' },
+  { key: 'sop_yao', label: '4. บ้านสบยาว', short: 'บ้านสบยาว', color: '#f59e0b' },
+  { key: 'other', label: '5. อื่น ๆ (นอก 4 หมู่บ้านหลัก)', short: 'หมู่บ้านอื่น ๆ', color: '#0ea5e9' },
+];
 
 interface GisStudent {
   student_id: string;
@@ -67,6 +82,11 @@ interface GisStudent {
   coordinate_source: CoordSource;
   moo_no: string;
   village_name: string;
+  service_village_key?: ServiceAreaKey;
+  service_village_label?: string;
+  service_village_short?: string;
+  service_village_color?: string;
+  other_village_name?: string;
   address_text: string;
   google_maps_url: string;
   google_maps_nav_url: string;
@@ -88,12 +108,80 @@ interface GisStudent {
   support_needs: string;
   family_note: string;
   summary_note: string;
+  mi_assessed?: boolean;
+  mi_top_domain_key?: string | null;
+  mi_top_domain_label?: string;
+  mi_top_domain_short?: string;
+  mi_top_domain_emoji?: string;
+  mi_top_domain_color?: string;
+  mi_top_pct?: number;
+  mi_passed_domains?: string[];
+  mi_activity_suggestion?: string;
   distance_km: number;
   bearing_deg: number;
   direction_th: string;
   cluster_id: string;
   cluster_color: string;
   cluster_label: string;
+}
+
+interface ServiceAreaSubVillageDto {
+  village_name: string;
+  student_count: number;
+  male_count: number;
+  female_count: number;
+  visited_count: number;
+  sdq_attention_count: number;
+  student_ids: string[];
+  google_maps_route_url: string;
+}
+
+interface ServiceAreaGroupDto {
+  key: ServiceAreaKey;
+  order: number;
+  labelTh: string;
+  shortTh: string;
+  color: string;
+  description: string;
+  student_count: number;
+  male_count: number;
+  female_count: number;
+  visited_count: number;
+  pending_count: number;
+  follow_up_count: number;
+  sdq_normal: number;
+  sdq_risk: number;
+  sdq_problem: number;
+  top_mi_label: string;
+  student_ids: string[];
+  google_maps_route_url: string;
+  sub_villages: ServiceAreaSubVillageDto[];
+}
+
+interface MiActivityGroupDto {
+  domain_key: string;
+  nameTh: string;
+  shortTh: string;
+  emoji: string;
+  colorHex: string;
+  student_count: number;
+  sdq_care_count: number;
+  top_villages: Array<{ name: string; count: number }>;
+  recommended_area_activity: string;
+  recommended_homeroom_action: string;
+  student_ids: string[];
+}
+
+interface HomeroomPlanDto {
+  area_key: ServiceAreaKey;
+  area_label: string;
+  color: string;
+  student_count: number;
+  sdq_attention_count: number;
+  assessed_mi_count: number;
+  dominant_domains: Array<{ key: string; label: string; count: number; activity: string }>;
+  homeroom_activity_plan: string;
+  buddy_care_strategy: string;
 }
 
 interface GisCluster {
@@ -164,6 +252,9 @@ interface GisOverviewDto {
   schoolCenter: SchoolCenter;
   schoolDatabaseProfile?: SchoolDatabaseProfile;
   serviceVillages: ServiceVillage[];
+  serviceAreaGroups?: ServiceAreaGroupDto[];
+  miActivityGroups?: MiActivityGroupDto[];
+  homeroomPlans?: HomeroomPlanDto[];
   distanceRingsKm: number[];
   gradeCounts: Record<string, number>;
   summary: {
@@ -178,6 +269,9 @@ interface GisOverviewDto {
     sdqNormal: number;
     sdqRisk: number;
     sdqProblem: number;
+    miAssessedCount?: number;
+    maleCount?: number;
+    femaleCount?: number;
     clusterCount: number;
     avgDistanceKm: number;
     maxDistanceKm: number;
@@ -306,10 +400,96 @@ function parseLatLngInput(input: string): { lat: number; lng: number } | null {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 // ============================================================================
+// Cute Thai Student Boy / Girl SVG Vector Icon + Classic Avatar
+// ============================================================================
+const GenderPinAvatar: React.FC<{ gender: 'M' | 'F'; size: number; ring?: string }> = ({
+  gender,
+  size,
+  ring,
+}) => (
+  <div
+    className="rounded-full flex items-center justify-center overflow-hidden shrink-0"
+    style={{
+      width: size,
+      height: size,
+      background:
+        gender === 'F'
+          ? 'linear-gradient(145deg, #fce7f3 0%, #fbcfe8 55%, #f472b6 100%)'
+          : 'linear-gradient(145deg, #e0f2fe 0%, #bae6fd 55%, #38bdf8 100%)',
+      boxShadow: ring ? `0 0 0 2.5px ${ring}` : undefined,
+    }}
+    title={gender === 'F' ? 'นักเรียนหญิง' : 'นักเรียนชาย'}
+  >
+    {gender === 'F' ? (
+      <svg viewBox="0 0 64 64" width={size} height={size} aria-label="นักเรียนหญิง">
+        {/* Hair pigtails + bob */}
+        <circle cx="13" cy="28" r="7.5" fill="#1e293b" />
+        <circle cx="51" cy="28" r="7.5" fill="#1e293b" />
+        <path d="M16 32 C16 14 48 14 48 32 L48 41 C48 44 45 45 42 45 L22 45 C19 45 16 44 16 41 Z" fill="#1e293b" />
+        {/* Hair bows */}
+        <circle cx="17" cy="22" r="3.4" fill="#ec4899" />
+        <circle cx="47" cy="22" r="3.4" fill="#ec4899" />
+        {/* Face */}
+        <circle cx="32" cy="31" r="13" fill="#fde6d2" />
+        {/* Bangs */}
+        <path d="M19 28 C21 19 43 19 45 28 C41 24 36 23 32 24 C28 23 23 24 19 28 Z" fill="#1e293b" />
+        {/* Eyes & cheeks */}
+        <circle cx="27" cy="32" r="1.9" fill="#0f172a" />
+        <circle cx="37" cy="32" r="1.9" fill="#0f172a" />
+        <circle cx="27.6" cy="31.3" r="0.6" fill="#ffffff" />
+        <circle cx="37.6" cy="31.3" r="0.6" fill="#ffffff" />
+        <ellipse cx="23.5" cy="35.2" rx="2.4" ry="1.4" fill="#fda4af" opacity="0.85" />
+        <ellipse cx="40.5" cy="35.2" rx="2.4" ry="1.4" fill="#fda4af" opacity="0.85" />
+        {/* Smile */}
+        <path d="M28.5 36.8 Q32 40 35.5 36.8" fill="none" stroke="#be123c" strokeWidth="1.7" strokeLinecap="round" />
+        {/* White Thai girl uniform + navy sailor collar & bow */}
+        <path d="M15 62 C16 49 23 45 32 45 C41 45 48 49 49 62 Z" fill="#ffffff" />
+        <path d="M22 46 L32 54 L42 46 L39 45 L32 50 L25 45 Z" fill="#1d4ed8" />
+        <path d="M29 53 L32 51 L35 53 L33.5 56.5 L30.5 56.5 Z" fill="#ec4899" />
+      </svg>
+    ) : (
+      <svg viewBox="0 0 64 64" width={size} height={size} aria-label="นักเรียนชาย">
+        {/* Neat short boy hair */}
+        <path d="M17 30 C17 14 47 14 47 30 C47 22 40 18 32 18 C24 18 17 22 17 30 Z" fill="#0f172a" />
+        {/* Ears */}
+        <circle cx="19" cy="32" r="3" fill="#fcd8bc" />
+        <circle cx="45" cy="32" r="3" fill="#fcd8bc" />
+        {/* Face */}
+        <circle cx="32" cy="31" r="13.2" fill="#fde6d2" />
+        {/* Top hair tuft */}
+        <path d="M19 28 C20 17 44 17 45 28 C41 23 36 22 32 23 C28 21 23 23 19 28 Z" fill="#0f172a" />
+        {/* Eyes & cheeks */}
+        <circle cx="27" cy="32" r="1.9" fill="#0f172a" />
+        <circle cx="37" cy="32" r="1.9" fill="#0f172a" />
+        <circle cx="27.6" cy="31.3" r="0.6" fill="#ffffff" />
+        <circle cx="37.6" cy="31.3" r="0.6" fill="#ffffff" />
+        <ellipse cx="23.5" cy="35.3" rx="2.2" ry="1.3" fill="#fb7185" opacity="0.55" />
+        <ellipse cx="40.5" cy="35.3" rx="2.2" ry="1.3" fill="#fb7185" opacity="0.55" />
+        {/* Smile */}
+        <path d="M28.2 36.8 Q32 40.2 35.8 36.8" fill="none" stroke="#9a3412" strokeWidth="1.7" strokeLinecap="round" />
+        {/* Crisp white Thai boy shirt + navy collar & pocket emblem */}
+        <path d="M14 62 C15 49 23 45 32 45 C41 45 49 49 50 62 Z" fill="#ffffff" />
+        <path d="M25 45 L32 52 L39 45 L36 44.5 L32 48.5 L28 44.5 Z" fill="#0284c7" />
+        <line x1="32" y1="52" x2="32" y2="62" stroke="#cbd5e1" strokeWidth="1.2" />
+        <rect x="37" y="53" width="6" height="4.5" rx="1" fill="#e0f2fe" stroke="#0284c7" strokeWidth="0.8" />
+      </svg>
+    )}
+  </div>
+);
+
+// ============================================================================
 // Mini Student Smart ID Card (used in hover popup & drawer header)
 // ============================================================================
-const StudentAvatar: React.FC<{ s: GisStudent; size: number; ring?: string }> = ({ s, size, ring }) =>
-  s.photo_url ? (
+const StudentAvatar: React.FC<{
+  s: GisStudent;
+  size: number;
+  ring?: string;
+  iconStyle?: PinIconStyle;
+}> = ({ s, size, ring, iconStyle = 'classic' }) => {
+  if (iconStyle === 'gender_avatar') {
+    return <GenderPinAvatar gender={s.gender} size={size} ring={ring} />;
+  }
+  return s.photo_url ? (
     <img
       src={s.photo_url}
       alt={s.full_name}
@@ -331,6 +511,7 @@ const StudentAvatar: React.FC<{ s: GisStudent; size: number; ring?: string }> = 
       {(s.first_name || s.full_name).replace(/^(เด็กชาย|เด็กหญิง|นาย|นางสาว)/, '').charAt(0)}
     </div>
   );
+};
 
 const SmartIdMiniCard: React.FC<{ s: GisStudent; schoolName: string; gradeLabel: string }> = ({
   s,
@@ -377,7 +558,36 @@ const SmartIdMiniCard: React.FC<{ s: GisStudent; schoolName: string; gradeLabel:
           <span className={`px-1.5 py-0.5 rounded-full font-bold text-[9.5px] ${SDQ_META[s.sdq_risk_level].cls}`}>
             {SDQ_META[s.sdq_risk_level].label}
           </span>
+          {s.service_village_short && (
+            <span
+              className="px-1.5 py-0.5 rounded-full font-bold text-[9.5px] text-white"
+              style={{ background: s.service_village_color || '#0ea5e9' }}
+            >
+              {s.service_village_key === 'other' && s.other_village_name
+                ? `อื่น ๆ: ${s.other_village_name}`
+                : s.service_village_short}
+            </span>
+          )}
         </div>
+        {s.mi_top_domain_short && (
+          <div className="pt-1">
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-bold text-[9.5px] border"
+              style={{
+                color: s.mi_assessed ? s.mi_top_domain_color || '#4f46e5' : '#64748b',
+                borderColor: s.mi_assessed ? `${s.mi_top_domain_color || '#4f46e5'}55` : '#cbd5e1',
+                background: s.mi_assessed ? `${s.mi_top_domain_color || '#4f46e5'}12` : '#f8fafc',
+              }}
+            >
+              <span>{s.mi_top_domain_emoji || '🧠'}</span>
+              <span>
+                {s.mi_assessed
+                  ? `เด่น: ${s.mi_top_domain_short} (${s.mi_top_pct || 0}%)`
+                  : 'รอประเมินวัดแวว 8 ด้าน'}
+              </span>
+            </span>
+          </div>
+        )}
       </div>
     </div>
     <div className="px-3 pb-3 flex gap-2.5">
@@ -418,11 +628,14 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
   const [radiusKm, setRadiusKm] = useState(0.65);
 
   // Client-side filters
-  const [viewMode, setViewMode] = useState<'gis' | 'google' | 'clusters'>('gis');
-  const [colorBy, setColorBy] = useState<'cluster' | 'visit' | 'sdq'>('cluster');
+  const [viewMode, setViewMode] = useState<'gis' | 'google' | 'clusters' | 'mi_homeroom' | 'service_villages'>('gis');
+  const [colorBy, setColorBy] = useState<'cluster' | 'service_area' | 'mi' | 'visit' | 'sdq'>('cluster');
+  const [pinIconStyle, setPinIconStyle] = useState<PinIconStyle>('gender_avatar');
   const [visitFilter, setVisitFilter] = useState<'ALL' | VisitStatus>('ALL');
   const [sdqFilter, setSdqFilter] = useState<'ALL' | SdqRisk>('ALL');
   const [clusterFilter, setClusterFilter] = useState('ALL');
+  const [serviceAreaFilter, setServiceAreaFilter] = useState<'ALL' | ServiceAreaKey>('ALL');
+  const [miFilter, setMiFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
 
   // 2D / 2.5D / 3D Google Maps GIS camera
@@ -515,13 +728,23 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
       if (visitFilter !== 'ALL' && s.visit_status !== visitFilter) return false;
       if (sdqFilter !== 'ALL' && s.sdq_risk_level !== sdqFilter) return false;
       if (clusterFilter !== 'ALL' && s.cluster_id !== clusterFilter) return false;
+      if (serviceAreaFilter !== 'ALL' && s.service_village_key !== serviceAreaFilter) return false;
+      if (miFilter !== 'ALL') {
+        if (miFilter === 'ASSESSED' && !s.mi_assessed) return false;
+        if (miFilter === 'UNASSESSED' && s.mi_assessed) return false;
+        if (miFilter !== 'ASSESSED' && miFilter !== 'UNASSESSED') {
+          const matchesDomain =
+            s.mi_top_domain_key === miFilter || (s.mi_passed_domains || []).includes(miFilter);
+          if (!matchesDomain) return false;
+        }
+      }
       if (q) {
-        const hay = `${s.full_name} ${s.student_code} ${s.grade_level} ${s.village_name} ${s.address_text}`.toLowerCase();
+        const hay = `${s.full_name} ${s.student_code} ${s.grade_level} ${s.village_name} ${s.service_village_label || ''} ${s.other_village_name || ''} ${s.mi_top_domain_label || ''} ${s.address_text}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [students, visitFilter, sdqFilter, clusterFilter, search]);
+  }, [students, visitFilter, sdqFilter, clusterFilter, serviceAreaFilter, miFilter, search]);
 
   const selected = useMemo(
     () => students.find((s) => s.student_id === selectedId) || null,
@@ -533,6 +756,10 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
       ? VISIT_META[s.visit_status].color
       : colorBy === 'sdq'
       ? SDQ_META[s.sdq_risk_level].color
+      : colorBy === 'mi'
+      ? s.mi_top_domain_color || '#64748b'
+      : colorBy === 'service_area'
+      ? s.service_village_color || '#0ea5e9'
       : s.cluster_color;
 
   // Reset cluster filter when clustering mode changes
@@ -750,14 +977,17 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
           <div className="flex flex-wrap gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl font-bold">
             {(
               [
-                { k: 'gis', label: 'Google Maps GIS 2D / 2.5D / 3D', icon: Box },
-                { k: 'google', label: 'Google Maps ฝังตรง + บัตร นร.', icon: MapIcon },
-                { k: 'clusters', label: 'จัดกลุ่มสายเยี่ยมบ้าน', icon: Route },
+                { k: 'gis', label: 'Google Maps GIS 2D / 2.5D / 3D', icon: Box, testId: 'gis-tab-map' },
+                { k: 'google', label: 'Google Maps ฝังตรง + บัตร นร.', icon: MapIcon, testId: 'gis-tab-google' },
+                { k: 'clusters', label: 'จัดกลุ่มสายเยี่ยมบ้าน', icon: Route, testId: 'gis-tab-clusters' },
+                { k: 'mi_homeroom', label: 'พหุปัญญา & แผนโฮมรูม', icon: Brain, testId: 'gis-tab-mi-homeroom' },
+                { k: 'service_villages', label: '4 หมู่บ้านบริการ & อื่น ๆ', icon: Building2, testId: 'gis-tab-service-villages' },
               ] as const
             ).map((v) => (
               <button
                 key={v.k}
                 type="button"
+                data-testid={v.testId}
                 onClick={() => setViewMode(v.k)}
                 className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${
                   viewMode === v.k ? 'bg-white dark:bg-slate-900 shadow-sm text-emerald-700 dark:text-emerald-300' : 'text-slate-500'
@@ -833,14 +1063,74 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
             <span className="font-black text-slate-500">สีหมุด:</span>
             <select
               value={colorBy}
-              onChange={(e) => setColorBy(e.target.value as 'cluster' | 'visit' | 'sdq')}
+              onChange={(e) => setColorBy(e.target.value as 'cluster' | 'service_area' | 'mi' | 'visit' | 'sdq')}
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
             >
               <option value="cluster">ตามกลุ่มบ้าน/หมู่บ้าน</option>
+              <option value="service_area">ตาม 4 หมู่บ้านบริการ &amp; อื่น ๆ</option>
+              <option value="mi">ตามพหุปัญญา 8 ด้าน (สพฐ.)</option>
               <option value="visit">ตามสถานะเยี่ยมบ้าน</option>
               <option value="sdq">ตามผลคัดกรอง SDQ</option>
             </select>
           </label>
+          <div
+            data-testid="gis-pin-style-toggle"
+            className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700 font-bold"
+          >
+            <button
+              type="button"
+              onClick={() => setPinIconStyle('classic')}
+              className={`px-2 py-1 rounded-md text-[11px] inline-flex items-center gap-1 cursor-pointer ${
+                pinIconStyle === 'classic'
+                  ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              <Users className="w-3 h-3" /> ไอคอนแบบเดิม
+            </button>
+            <button
+              type="button"
+              onClick={() => setPinIconStyle('gender_avatar')}
+              className={`px-2 py-1 rounded-md text-[11px] inline-flex items-center gap-1 cursor-pointer ${
+                pinIconStyle === 'gender_avatar'
+                  ? 'bg-white dark:bg-slate-900 text-pink-600 dark:text-pink-300 shadow-xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              <Smile className="w-3 h-3" /> ไอคอนชาย/หญิง
+            </button>
+          </div>
+          <select
+            value={serviceAreaFilter}
+            onChange={(e) => setServiceAreaFilter(e.target.value as 'ALL' | ServiceAreaKey)}
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
+            title="กรองตามพื้นที่บริการ 4 หมู่บ้านหลักและอื่น ๆ"
+          >
+            <option value="ALL">ทุกหมู่บ้านบริการ (5 กลุ่ม)</option>
+            {SERVICE_AREA_OPTIONS.map((opt) => {
+              const cnt = (data.serviceAreaGroups || []).find((g) => g.key === opt.key)?.student_count ?? 0;
+              return (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label} ({cnt})
+                </option>
+              );
+            })}
+          </select>
+          <select
+            value={miFilter}
+            onChange={(e) => setMiFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-bold"
+            title="กรองตามความสามารถพหุปัญญา 8 ด้าน (สพฐ.)"
+          >
+            <option value="ALL">ทุกด้านพหุปัญญา (8 ด้าน)</option>
+            <option value="ASSESSED">ประเมินวัดแววแล้ว ({sm.miAssessedCount ?? 0})</option>
+            <option value="UNASSESSED">ยังไม่ประเมินวัดแวว</option>
+            {(data.miActivityGroups || []).map((dom) => (
+              <option key={dom.domain_key} value={dom.domain_key}>
+                {dom.emoji} {dom.shortTh} ({dom.student_count})
+              </option>
+            ))}
+          </select>
           <select
             value={clusterFilter}
             onChange={(e) => setClusterFilter(e.target.value)}
@@ -1141,7 +1431,7 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                           className="rounded-full p-[2.5px] shadow-lg group-hover:scale-125 transition-transform"
                           style={{ background: col }}
                         >
-                          <StudentAvatar s={s} size={30} ring="#ffffff" />
+                          <StudentAvatar s={s} size={32} ring="#ffffff" iconStyle={pinIconStyle} />
                         </div>
                         {pillarH > 0 ? (
                           <div
@@ -1298,6 +1588,20 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                         {c.label} ({c.student_count})
                       </span>
                     ))}
+                  {colorBy === 'service_area' &&
+                    (data.serviceAreaGroups || []).map((sa) => (
+                      <span key={sa.key} className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ background: sa.color }} />
+                        {sa.labelTh} ({sa.student_count})
+                      </span>
+                    ))}
+                  {colorBy === 'mi' &&
+                    (data.miActivityGroups || []).map((dom) => (
+                      <span key={dom.domain_key} className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ background: dom.colorHex }} />
+                        {dom.emoji} {dom.shortTh} ({dom.student_count})
+                      </span>
+                    ))}
                   {colorBy === 'visit' &&
                     (Object.keys(VISIT_META) as VisitStatus[]).map((k) => (
                       <span key={k} className="inline-flex items-center gap-1">
@@ -1312,6 +1616,16 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                         {SDQ_META[k].label}
                       </span>
                     ))}
+                  {pinIconStyle === 'gender_avatar' && (
+                    <span className="inline-flex items-center gap-1.5 pl-2 border-l border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                      <span className="inline-flex items-center gap-1">
+                        <GenderPinAvatar gender="M" size={16} /> ชาย {sm.maleCount ?? 0}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <GenderPinAvatar gender="F" size={16} /> หญิง {sm.femaleCount ?? 0}
+                      </span>
+                    </span>
+                  )}
                 </div>
                 <div className="text-slate-400 font-semibold">
                   ลาก = เลื่อนแผนที่ · Shift/คลิกขวา + ลาก = หมุน/เอียง · ล้อเมาส์ = ซูม · ชี้หมุด = บัตรนักเรียน
@@ -1452,7 +1766,7 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                           title={`${m.full_name} · ${m.distance_km} กม.`}
                           className="cursor-pointer hover:scale-110 transition-transform"
                         >
-                          <StudentAvatar s={m} size={30} ring={VISIT_META[m.visit_status].color} />
+                          <StudentAvatar s={m} size={30} ring={VISIT_META[m.visit_status].color} iconStyle={pinIconStyle} />
                         </button>
                       ))}
                     </div>
@@ -1482,6 +1796,432 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
               })}
             </div>
           )}
+
+          {viewMode === 'mi_homeroom' && (
+            <div data-testid="gis-mi-homeroom-view" className="space-y-4">
+              {/* School Homeroom Analysis & Area Activity Plan */}
+              <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-violet-50 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/30 p-4 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 text-[11px] font-black">
+                      <HeartHandshake className="w-3.5 h-3.5" /> แผนวิเคราะห์และวางแผนโฮมรูมของสถานศึกษา (MI 8 ด้าน × SDQ × เขตบริการ)
+                    </div>
+                    <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white mt-1">
+                      บูรณาการจัดกลุ่มนักเรียนตามความสามารถพหุปัญญาในแต่ละพื้นที่ เพื่อวางแผนกิจกรรมและโฮมรูม
+                    </h3>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      ประเมินวัดแวว สพฐ. แล้ว <b>{sm.miAssessedCount ?? 0}</b> / {sm.totalStudents} คน · จับคู่เพื่อนช่วยเพื่อน (Peer Buddy) เชื่อมโยงข้อมูล SDQ และพิกัดบ้านใกล้กัน
+                    </p>
+                  </div>
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/innovation/talent-screening')}
+                      className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> เปิดระบบวัดแวว 8 ด้าน สพฐ.
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {(data.homeroomPlans || []).map((plan) => (
+                    <div
+                      key={plan.area_key}
+                      className="rounded-2xl bg-white dark:bg-slate-900 border-2 p-3.5 space-y-2 text-xs shadow-xs"
+                      style={{ borderColor: `${plan.color}66` }}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-black text-sm flex items-center gap-1.5">
+                            <span className="w-3 h-3 rounded-full shrink-0" style={{ background: plan.color }} />
+                            {plan.area_label}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            นักเรียน {plan.student_count} คน · วัดแววแล้ว {plan.assessed_mi_count} คน · SDQ เฝ้าระวัง{' '}
+                            <b className={plan.sdq_attention_count > 0 ? 'text-rose-600' : 'text-emerald-600'}>
+                              {plan.sdq_attention_count} คน
+                            </b>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setServiceAreaFilter(plan.area_key);
+                            setColorBy('mi');
+                            setViewMode('gis');
+                          }}
+                          className="px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-200 font-bold text-[11px] cursor-pointer shrink-0 hover:bg-indigo-100"
+                        >
+                          ดูบนแผนที่
+                        </button>
+                      </div>
+
+                      {plan.dominant_domains.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {plan.dominant_domains.map((dom) => (
+                            <span
+                              key={dom.key}
+                              className="px-2 py-0.5 rounded-full bg-violet-50 dark:bg-violet-950/70 text-violet-800 dark:text-violet-200 font-bold text-[10.5px]"
+                            >
+                              {dom.label} ({dom.count} คน)
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900 p-2.5 space-y-1">
+                        <div className="text-[10.5px] font-black text-emerald-800 dark:text-emerald-300">
+                          แผนกิจกรรมกลุ่มตามพื้นที่และความสนใจ:
+                        </div>
+                        <div className="text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                          {plan.homeroom_activity_plan}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900 p-2.5 space-y-1">
+                        <div className="text-[10.5px] font-black text-amber-800 dark:text-amber-300">
+                          แนวทางวางแผนโฮมรูม &amp; ดูแลช่วยเหลือนักเรียน (SDQ Buddy):
+                        </div>
+                        <div className="text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                          {plan.buddy_care_strategy}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {(data.homeroomPlans || []).length === 0 && (
+                    <div className="col-span-full rounded-xl bg-white/80 dark:bg-slate-900 p-4 text-center text-xs text-slate-500">
+                      ยังไม่มีข้อมูลนักเรียนในช่วงชั้นที่เลือกสำหรับจัดทำแผนโฮมรูม
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 8 OBEC Multiple Intelligence Activity Grouping */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Brain className="w-4 h-4 text-violet-600" />
+                    กลุ่มความสามารถพหุปัญญา 8 ด้าน (สพฐ.) สำหรับจัดกิจกรรมตามพื้นที่และพัฒนาผู้เรียน
+                  </h3>
+                  <span className="text-[11px] text-slate-500 font-bold">
+                    คลิกชื่อนักเรียนเพื่อเปิดข้อมูลเยี่ยมบ้าน หรือกด &ldquo;ดูกลุ่มนี้บนแผนที่ GIS&rdquo;
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {(data.miActivityGroups || []).map((dom) => {
+                    const domMembers = students.filter((s) => dom.student_ids.includes(s.student_id));
+                    return (
+                      <div
+                        key={dom.domain_key}
+                        className="rounded-2xl border bg-white dark:bg-slate-900 p-3.5 space-y-2.5 text-xs shadow-xs"
+                        style={{ borderColor: `${dom.colorHex}77` }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0 text-white shadow-xs"
+                              style={{ background: dom.colorHex }}
+                            >
+                              {dom.emoji}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-black text-sm text-slate-900 dark:text-white truncate">
+                                {dom.nameTh}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500">
+                                กลุ่มเด่น/ผ่านเกณฑ์ {dom.student_count} คน · SDQ เฝ้าระวัง {dom.sdq_care_count} คน
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className="px-2.5 py-0.5 rounded-full text-white font-black shrink-0"
+                            style={{ background: dom.colorHex }}
+                          >
+                            {dom.student_count} คน
+                          </span>
+                        </div>
+
+                        {dom.top_villages.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-[10.5px] font-bold text-slate-500">พื้นที่กระจุกตัว:</span>
+                            {dom.top_villages.map((v) => (
+                              <span
+                                key={v.name}
+                                className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-[10.5px]"
+                              >
+                                {v.name} ({v.count})
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-2.5 space-y-1 text-[11px]">
+                          <div>
+                            <span className="font-black text-indigo-700 dark:text-indigo-300">กิจกรรมพื้นที่แนะนำ: </span>
+                            <span className="text-slate-700 dark:text-slate-200">{dom.recommended_area_activity}</span>
+                          </div>
+                          <div>
+                            <span className="font-black text-emerald-700 dark:text-emerald-300">แนวทางโฮมรูม: </span>
+                            <span className="text-slate-700 dark:text-slate-200">{dom.recommended_homeroom_action}</span>
+                          </div>
+                        </div>
+
+                        {domMembers.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {domMembers.map((m) => (
+                              <button
+                                key={m.student_id}
+                                type="button"
+                                onClick={() => openStudent(m)}
+                                className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-indigo-400 cursor-pointer transition"
+                              >
+                                <StudentAvatar s={m} size={22} ring={dom.colorHex} iconStyle={pinIconStyle} />
+                                <span className="font-bold text-[11px]">{m.first_name}</span>
+                                <span className="text-[10px] text-slate-400">
+                                  {formatGrade(m.grade_level, m.room_number)}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-slate-400 italic">
+                            ยังไม่มีนักเรียนที่ประเมินผ่านเกณฑ์ด้านนี้ในช่วงชั้นที่เลือก
+                          </div>
+                        )}
+
+                        <div className="pt-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMiFilter(dom.domain_key);
+                              setColorBy('mi');
+                              setViewMode('gis');
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-200 font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-indigo-100"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> ดูกลุ่มนี้บนแผนที่ GIS
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {viewMode === 'service_villages' && (
+            <div data-testid="gis-service-villages-view" className="space-y-4">
+              <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900 bg-gradient-to-br from-emerald-50 via-white to-sky-50 dark:from-slate-900 dark:via-slate-900 dark:to-sky-950/30 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 text-[11px] font-black">
+                      <Building2 className="w-3.5 h-3.5" /> พื้นที่บริการ 4 หมู่บ้านหลัก และหมู่บ้านอื่น ๆ สำหรับวางแผน
+                    </div>
+                    <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white mt-1">
+                      จำแนกนักเรียนตามเขตบริการ 4 หมู่บ้านหลัก + แยกรายหมู่บ้านอื่น ๆ อัตโนมัติ
+                    </h3>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      1. บ้านเมืองหลวง หมู่ 1 · 2. บ้านหาดเค็ด · 3. บ้านใหม่สามัคคี · 4. บ้านสบยาว · 5. อื่น ๆ (แยกรายหมู่บ้านย่อย)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs font-bold">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200">
+                      <GenderPinAvatar gender="M" size={18} /> ชาย {sm.maleCount ?? 0} คน
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-100 dark:bg-pink-950 text-pink-800 dark:text-pink-200">
+                      <GenderPinAvatar gender="F" size={18} /> หญิง {sm.femaleCount ?? 0} คน
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {(data.serviceAreaGroups || []).map((area) => {
+                  const areaMembers = students.filter((s) => s.service_village_key === area.key);
+                  const isOther = area.key === 'other';
+                  return (
+                    <div
+                      key={area.key}
+                      data-testid={`service-area-card-${area.key}`}
+                      className={`rounded-2xl border-2 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs shadow-xs ${
+                        isOther ? 'md:col-span-2' : ''
+                      }`}
+                      style={{ borderColor: `${area.color}88` }}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="font-black text-sm sm:text-base flex items-center gap-2">
+                            <span
+                              className="w-6 h-6 rounded-full text-white text-xs font-black inline-flex items-center justify-center shrink-0"
+                              style={{ background: area.color }}
+                            >
+                              {area.order}
+                            </span>
+                            {area.labelTh}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">{area.description}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="px-2.5 py-1 rounded-full text-white font-black text-xs"
+                            style={{ background: area.color }}
+                          >
+                            {area.student_count} คน
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1.5 text-center">
+                        <div className="rounded-xl bg-sky-50 dark:bg-sky-950/40 p-2">
+                          <div className="font-black text-sky-700 dark:text-sky-300">
+                            {area.male_count} / {area.female_count}
+                          </div>
+                          <div className="text-[10px] text-slate-500">ชาย / หญิง</div>
+                        </div>
+                        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 p-2">
+                          <div className="font-black text-emerald-700 dark:text-emerald-300">{area.visited_count}</div>
+                          <div className="text-[10px] text-slate-500">เยี่ยมแล้ว</div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-2">
+                          <div className="font-black">{area.pending_count}</div>
+                          <div className="text-[10px] text-slate-500">รอเยี่ยม</div>
+                        </div>
+                        <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 p-2">
+                          <div className="font-black text-rose-700 dark:text-rose-300">
+                            {area.sdq_risk + area.sdq_problem}
+                          </div>
+                          <div className="text-[10px] text-slate-500">SDQ เฝ้าระวัง</div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="font-bold text-slate-500">พหุปัญญาเด่นในพื้นที่:</span>
+                        <span className="px-2 py-0.5 rounded-full bg-violet-50 dark:bg-violet-950 text-violet-700 dark:text-violet-200 font-bold">
+                          {area.top_mi_label}
+                        </span>
+                      </div>
+
+                      {/* Bucket 5 (อื่น ๆ): Sub-village distinct breakdown for planning */}
+                      {isOther && (
+                        <div className="rounded-xl bg-sky-50/70 dark:bg-sky-950/25 border border-sky-200 dark:border-sky-900 p-3 space-y-2.5">
+                          <div className="font-black text-xs text-sky-900 dark:text-sky-200 flex items-center justify-between">
+                            <span>จำแนกตามรายหมู่บ้าน (นอก 4 หมู่บ้านบริการหลัก) สำหรับวางแผนเยี่ยมบ้าน &amp; รับ-ส่งนักเรียน</span>
+                            <span className="px-2 py-0.5 rounded-full bg-sky-600 text-white text-[10.5px]">
+                              {area.sub_villages.length} หมู่บ้านย่อย
+                            </span>
+                          </div>
+                          {area.sub_villages.length > 0 ? (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                              {area.sub_villages.map((sub) => {
+                                const subMembers = students.filter((s) => sub.student_ids.includes(s.student_id));
+                                return (
+                                  <div
+                                    key={sub.village_name}
+                                    className="rounded-xl bg-white dark:bg-slate-900 border border-sky-200/80 dark:border-slate-700 p-2.5 space-y-2"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="font-black text-slate-900 dark:text-white">
+                                        📍 {sub.village_name}
+                                      </div>
+                                      <span className="px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900 text-sky-800 dark:text-sky-200 font-black text-[10.5px]">
+                                        {sub.student_count} คน (ช {sub.male_count} · ญ {sub.female_count})
+                                      </span>
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500">
+                                      เยี่ยมแล้ว {sub.visited_count}/{sub.student_count} · SDQ เฝ้าระวัง {sub.sdq_attention_count} คน
+                                    </div>
+                                    <div className="flex flex-wrap gap-1">
+                                      {subMembers.map((m) => (
+                                        <button
+                                          key={m.student_id}
+                                          type="button"
+                                          onClick={() => openStudent(m)}
+                                          className="inline-flex items-center gap-1 pl-1 pr-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 hover:border-sky-400 cursor-pointer text-[10.5px]"
+                                        >
+                                          <StudentAvatar s={m} size={20} ring={area.color} iconStyle={pinIconStyle} />
+                                          <span className="font-bold">{m.first_name}</span>
+                                          <span className="text-slate-400">{formatGrade(m.grade_level, m.room_number)}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <div className="flex justify-end">
+                                      <a
+                                        href={sub.google_maps_route_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="px-2 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10.5px] inline-flex items-center gap-1"
+                                      >
+                                        <Route className="w-3 h-3" /> เส้นทางหมู่บ้านนี้
+                                      </a>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-slate-500">
+                              นักเรียนทั้งหมดอยู่ใน 4 หมู่บ้านหลักแล้ว (สามารถย้ายนักเรียนมาหมู่บ้านอื่น ๆ ได้ในหน้าแก้ไขข้อมูลเยี่ยมบ้าน)
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Standard member chips for 4 core villages */}
+                      {!isOther && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {areaMembers.length > 0 ? (
+                            areaMembers.map((m) => (
+                              <button
+                                key={m.student_id}
+                                type="button"
+                                onClick={() => openStudent(m)}
+                                title={`${m.full_name} · ${m.mi_top_domain_short || ''}`}
+                                className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 hover:border-indigo-400 cursor-pointer transition"
+                              >
+                                <StudentAvatar s={m} size={24} ring={VISIT_META[m.visit_status].color} iconStyle={pinIconStyle} />
+                                <span className="font-bold text-[11px]">{m.first_name}</span>
+                                <span className="text-[10px] text-slate-500">{formatGrade(m.grade_level, m.room_number)}</span>
+                                {m.mi_assessed && <span title={m.mi_top_domain_label}>{m.mi_top_domain_emoji}</span>}
+                              </button>
+                            ))
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic">ไม่มีนักเรียนในกลุ่มนี้ตามตัวกรองชั้น</span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {area.student_count > 0 && (
+                          <a
+                            href={area.google_maps_route_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold inline-flex items-center gap-1"
+                          >
+                            <Route className="w-3.5 h-3.5" /> เส้นทางสายหมู่บ้าน (Google Maps)
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setServiceAreaFilter(area.key);
+                            setColorBy('service_area');
+                            setViewMode('gis');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-200 font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> ดูบนแผนที่ GIS
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* ================= SIDEBAR: STUDENTS BY DISTANCE ================= */}
@@ -1508,11 +2248,12 @@ export const HomeVisitGisMapDashboard: React.FC<{ onNavigate?: (path: string) =>
                     }}
                     className="flex-1 min-w-0 text-left flex items-center gap-2 cursor-pointer"
                   >
-                    <StudentAvatar s={s} size={28} ring={pinColor(s)} />
+                    <StudentAvatar s={s} size={28} ring={pinColor(s)} iconStyle={pinIconStyle} />
                     <div className="min-w-0 flex-1">
                       <div className="font-bold truncate">{s.full_name}</div>
                       <div className="text-[10.5px] text-slate-500 truncate">
-                        {formatGrade(s.grade_level, s.room_number)} · {s.cluster_label}
+                        {formatGrade(s.grade_level, s.room_number)} · {s.service_village_short || s.cluster_label}
+                        {s.mi_assessed && s.mi_top_domain_emoji ? ` · ${s.mi_top_domain_emoji}` : ''}
                       </div>
                     </div>
                   </button>
@@ -1608,6 +2349,10 @@ const StudentHomeVisitDrawer: React.FC<{
   const [lng, setLng] = useState(String(s.longitude));
   const [mapsUrl, setMapsUrl] = useState('');
   const [mooNo, setMooNo] = useState(s.moo_no);
+  const [serviceVillageKey, setServiceVillageKey] = useState<ServiceAreaKey>(
+    s.service_village_key || 'had_ket'
+  );
+  const [otherVillageName, setOtherVillageName] = useState(s.other_village_name || '');
   const [address, setAddress] = useState(s.address_text);
   const [phone, setPhone] = useState(s.phone);
   const [guardian, setGuardian] = useState(s.guardian_name);
@@ -1643,6 +2388,8 @@ const StudentHomeVisitDrawer: React.FC<{
           ...(coordChanged ? { latitude: latN, longitude: lngN, coordinate_source: 'VERIFIED_GPS' } : {}),
           ...(mapsUrl.trim() ? { google_maps_url: mapsUrl.trim() } : {}),
           moo_no: mooNo,
+          service_village_key: serviceVillageKey,
+          other_village_name: serviceVillageKey === 'other' ? otherVillageName.trim() : '',
           address_text: address,
           phone,
           guardian_name: guardian,
@@ -1772,6 +2519,22 @@ const StudentHomeVisitDrawer: React.FC<{
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
           {err && <div className="rounded-lg bg-rose-50 text-rose-700 px-3 py-2 font-bold">{err}</div>}
 
+          {/* Multiple Intelligence & Homeroom Highlight */}
+          <div className="rounded-xl border border-violet-200 dark:border-violet-800 bg-violet-50/70 dark:bg-violet-950/30 p-3 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-black text-violet-800 dark:text-violet-200 flex items-center gap-1.5">
+                <Brain className="w-4 h-4" />
+                พหุปัญญา (วัดแวว 8 ด้าน สพฐ.): {s.mi_top_domain_emoji || '🔎'}{' '}
+                {s.mi_assessed ? `${s.mi_top_domain_label} (${s.mi_top_pct || 0}%)` : 'ยังไม่ได้ประเมิน'}
+              </span>
+            </div>
+            {s.mi_activity_suggestion && (
+              <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                <b>แนวทางส่งเสริม/โฮมรูม:</b> {s.mi_activity_suggestion}
+              </div>
+            )}
+          </div>
+
           <section className="space-y-2">
             <h4 className="font-black text-sm flex items-center gap-1.5"><MapPin className="w-4 h-4 text-rose-600" /> พิกัดบ้านนักเรียน</h4>
             <div className="text-[10.5px] text-slate-500">
@@ -1799,7 +2562,21 @@ const StudentHomeVisitDrawer: React.FC<{
             </div>
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-0.5">
-                <span className="font-bold">หมู่บ้าน (เขตบริการ)</span>
+                <span className="font-bold">พื้นที่บริการ 4 หมู่บ้าน &amp; อื่น ๆ</span>
+                <select
+                  value={serviceVillageKey}
+                  onChange={(e) => setServiceVillageKey(e.target.value as ServiceAreaKey)}
+                  className={inputCls}
+                >
+                  {SERVICE_AREA_OPTIONS.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-0.5">
+                <span className="font-bold">หมู่บ้าน (พิกัด GIS)</span>
                 <select value={mooNo} onChange={(e) => setMooNo(e.target.value)} className={inputCls}>
                   {villages.map((v) => (
                     <option key={v.moo_no} value={v.moo_no}>{v.short_label}</option>
@@ -1807,8 +2584,19 @@ const StudentHomeVisitDrawer: React.FC<{
                   {!villages.some((v) => v.moo_no === mooNo) && <option value={mooNo}>หมู่ {mooNo}</option>}
                 </select>
               </label>
-              <label className="space-y-0.5"><span className="font-bold">เบอร์โทรผู้ปกครอง</span><input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} /></label>
             </div>
+            {serviceVillageKey === 'other' && (
+              <label className="block space-y-0.5">
+                <span className="font-bold text-sky-700 dark:text-sky-300">ระบุชื่อหมู่บ้าน (กรณี 5. อื่น ๆ เพื่อแยกกลุ่มวางแผน)</span>
+                <input
+                  value={otherVillageName}
+                  onChange={(e) => setOtherVillageName(e.target.value)}
+                  placeholder="เช่น บ้านหาดผาขน หมู่ 3, บ้านดอนมูล..."
+                  className={inputCls}
+                />
+              </label>
+            )}
+            <label className="block space-y-0.5"><span className="font-bold">เบอร์โทรผู้ปกครอง</span><input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} /></label>
             <label className="block space-y-0.5"><span className="font-bold">ที่อยู่</span><input value={address} onChange={(e) => setAddress(e.target.value)} className={inputCls} /></label>
             <label className="block space-y-0.5"><span className="font-bold">ชื่อผู้ปกครอง</span><input value={guardian} onChange={(e) => setGuardian(e.target.value)} className={inputCls} /></label>
           </section>

@@ -136,7 +136,7 @@ healthMilkRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, 
     sumBmi += r.bmi;
   }
 
-  // Daily Milk & Brushing Compliance across logs for scoped students
+  // Daily Milk & Brushing Compliance across logs for scoped students + per-student milk tally
   const milkLogs = db.dailyMilkLogs || [];
   let milkFull = 0;
   let milkPartial = 0;
@@ -145,6 +145,7 @@ healthMilkRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, 
   let brushedDone = 0;
   let brushingTotalEntries = 0;
   const milkDaysSet = new Set<string>();
+  const stuMilkStats = new Map<string, { full: number; present: number }>();
 
   for (const log of milkLogs) {
     let matchedInLog = false;
@@ -153,9 +154,18 @@ healthMilkRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, 
       matchedInLog = true;
       if (status === 'ABSENT') continue;
       milkTotalPresentEntries += 1;
-      if (status === 'DRANK_FULL') milkFull += 1;
-      else if (status === 'DRANK_PARTIAL') milkPartial += 1;
-      else if (status === 'NOT_DRANK') milkNotDrank += 1;
+      const curS = stuMilkStats.get(stuId) || { full: 0, present: 0 };
+      curS.present += 1;
+      if (status === 'DRANK_FULL') {
+        milkFull += 1;
+        curS.full += 1;
+      } else if (status === 'DRANK_PARTIAL') {
+        milkPartial += 1;
+        curS.full += 0.5;
+      } else if (status === 'NOT_DRANK') {
+        milkNotDrank += 1;
+      }
+      stuMilkStats.set(stuId, curS);
     }
     for (const [stuId, bStatus] of Object.entries(log.brushing_records || {})) {
       if (!scopedIds.has(stuId)) continue;
@@ -184,43 +194,154 @@ healthMilkRouter.get('/dashboard', authenticateJwt, (req: AuthenticatedRequest, 
     measuredCount
   );
 
-  // 6-Axis Spider Web (Radar Chart) comparing Actual vs Thai MOPH Public Health Targets
+  // Build interactive per-axis student groupings for Spider Web Hover & Click Drill-Down
+  type AxisStuItem = {
+    student_id: string;
+    student_code: string;
+    student_number: number;
+    full_name: string;
+    grade_level: string;
+    room_number: string;
+    metric_label: string;
+  };
+  const makeAxisStu = (
+    s: (typeof scopedStudents)[number],
+    metricLabel: string
+  ): AxisStuItem => ({
+    student_id: s.id,
+    student_code: s.student_code,
+    student_number: s.student_number,
+    full_name: s.full_name,
+    grade_level: s.grade_level,
+    room_number: s.room_number,
+    metric_label: metricLabel,
+  });
+
+  const bmiPos: AxisStuItem[] = [];
+  const bmiAttn: AxisStuItem[] = [];
+  const heightPos: AxisStuItem[] = [];
+  const heightAttn: AxisStuItem[] = [];
+  const milkPos: AxisStuItem[] = [];
+  const milkAttn: AxisStuItem[] = [];
+  const trackPos: AxisStuItem[] = [];
+  const trackAttn: AxisStuItem[] = [];
+  const nonThinPos: AxisStuItem[] = [];
+  const nonThinAttn: AxisStuItem[] = [];
+  const nonObesePos: AxisStuItem[] = [];
+  const nonObeseAttn: AxisStuItem[] = [];
+
+  for (const stu of scopedStudents) {
+    const rec = recordByStudent.get(stu.id);
+    if (rec) {
+      trackPos.push(makeAxisStu(stu, `${rec.weight_kg} กก. / ${rec.height_cm} ซม. (BMI ${rec.bmi})`));
+      if (rec.wfh_status === 'สมส่วน') {
+        bmiPos.push(makeAxisStu(stu, `สมส่วน · BMI ${rec.bmi}`));
+      } else {
+        bmiAttn.push(makeAxisStu(stu, `${rec.wfh_status} · BMI ${rec.bmi}`));
+      }
+      if (
+        rec.hfa_status === 'สูงตามเกณฑ์' ||
+        rec.hfa_status === 'ค่อนข้างสูง' ||
+        rec.hfa_status === 'สูง'
+      ) {
+        heightPos.push(makeAxisStu(stu, `${rec.hfa_status} (${rec.height_cm} ซม.)`));
+      } else {
+        heightAttn.push(makeAxisStu(stu, `${rec.hfa_status} (${rec.height_cm} ซม.)`));
+      }
+      if (rec.wfh_status === 'ผอม' || rec.wfh_status === 'ค่อนข้างผอม') {
+        nonThinAttn.push(makeAxisStu(stu, `${rec.wfh_status} (${rec.weight_kg} กก.)`));
+      } else {
+        nonThinPos.push(makeAxisStu(stu, `${rec.wfh_status} (${rec.weight_kg} กก.)`));
+      }
+      if (rec.wfh_status === 'เริ่มอ้วน' || rec.wfh_status === 'อ้วน') {
+        nonObeseAttn.push(makeAxisStu(stu, `${rec.wfh_status} (BMI ${rec.bmi})`));
+      } else {
+        nonObesePos.push(makeAxisStu(stu, `${rec.wfh_status} (BMI ${rec.bmi})`));
+      }
+    } else {
+      trackAttn.push(makeAxisStu(stu, 'ยังไม่ได้บันทึกชั่ง-วัดเดือนนี้'));
+    }
+
+    const mStat = stuMilkStats.get(stu.id);
+    if (mStat && mStat.present > 0) {
+      const mPct = pct(mStat.full, mStat.present);
+      if (mPct >= 80) {
+        milkPos.push(makeAxisStu(stu, `ดื่มนม ${mPct}% (${Math.round(mStat.full)}/${mStat.present} วัน)`));
+      } else {
+        milkAttn.push(makeAxisStu(stu, `ดื่มนม ${mPct}% (${Math.round(mStat.full)}/${mStat.present} วัน)`));
+      }
+    } else {
+      milkAttn.push(makeAxisStu(stu, 'ยังไม่มีบันทึกดื่มนม'));
+    }
+  }
+
+  // 6-Axis Spider Web (Radar Chart) comparing Actual vs Thai MOPH Public Health Targets + Interactive Student Groups
   const spiderWeb = [
     {
+      key: 'bmi_normal',
       axis: 'สมส่วน (BMI สธ.)',
       actual: bmiNormalPct,
       mophTarget: 75,
       fullMark: 100,
+      positiveLabel: 'กลุ่มสมส่วนตามเกณฑ์ สธ.',
+      attentionLabel: 'กลุ่มนอกเกณฑ์สมส่วน (ควรติดตาม)',
+      positiveStudents: bmiPos,
+      attentionStudents: bmiAttn,
     },
     {
+      key: 'height_good',
       axis: 'สูงดีสมวัย',
       actual: heightGoodPct,
       mophTarget: 85,
       fullMark: 100,
+      positiveLabel: 'กลุ่มสูงตามเกณฑ์ / สูงดีสมวัย',
+      attentionLabel: 'กลุ่มเตี้ย / ค่อนข้างเตี้ย (ควรเสริมนม-ออกกำลังกาย)',
+      positiveStudents: heightPos,
+      attentionStudents: heightAttn,
     },
     {
+      key: 'milk_discipline',
       axis: 'วินัยดื่มนมรายวัน',
       actual: milkCompliancePct,
       mophTarget: 90,
       fullMark: 100,
+      positiveLabel: 'กลุ่มดื่มนมสม่ำเสมอ (≥ 80%)',
+      attentionLabel: 'กลุ่มดื่มนมน้อยกว่า 80% / ยังไม่บันทึก',
+      positiveStudents: milkPos,
+      attentionStudents: milkAttn,
     },
     {
+      key: 'monthly_tracked',
       axis: 'ชั่ง-วัดครบรายเดือน',
       actual: monthlyTrackingPct,
       mophTarget: 100,
       fullMark: 100,
+      positiveLabel: 'กลุ่มชั่งน้ำหนัก-วัดส่วนสูงแล้ว',
+      attentionLabel: 'กลุ่มยังไม่ได้ชั่ง-วัดประจำเดือนนี้',
+      positiveStudents: trackPos,
+      attentionStudents: trackAttn,
     },
     {
+      key: 'non_underweight',
       axis: 'ปลอดภาวะผอม',
       actual: nonUnderweightPct,
       mophTarget: 95,
       fullMark: 100,
+      positiveLabel: 'กลุ่มไม่อยู่ในภาวะผอม',
+      attentionLabel: 'กลุ่มผอม / ค่อนข้างผอม (เสริมโภชนาการ)',
+      positiveStudents: nonThinPos,
+      attentionStudents: nonThinAttn,
     },
     {
+      key: 'non_obese',
       axis: 'ปลอดภาวะอ้วน',
       actual: nonObesePct,
       mophTarget: 90,
       fullMark: 100,
+      positiveLabel: 'กลุ่มไม่อยู่ในภาวะอ้วน',
+      attentionLabel: 'กลุ่มเริ่มอ้วน / อ้วน (ควบคุมหวาน-เพิ่มกิจกรรม)',
+      positiveStudents: nonObesePos,
+      attentionStudents: nonObeseAttn,
     },
   ];
 
@@ -1342,6 +1463,234 @@ healthMilkRouter.get('/book-data', authenticateJwt, (req, res) => {
     directorName: db.settings.directorName,
     homeroomTeachers,
     months,
+    healthAnalysis,
+  });
+});
+
+// ============================================================================
+// 2D-2. UNIFIED ALL-IN-ONE HEALTH BOOK DATA (MILK + BRUSHING + GROWTH/BMI + MOPH ANALYSIS)
+//       Supports both Monthly & Full Academic Year ranges + selective chapter toggles
+// ============================================================================
+healthMilkRouter.get('/unified-book', authenticateJwt, (req, res) => {
+  const db = getDb();
+  const gradeLevel = String(req.query.grade_level || 'ป.4').trim();
+  const roomNumber = String(req.query.room_number || '1').trim();
+  const startMonth = String(req.query.start_month || '2569-05').trim();
+  const endMonth = String(req.query.end_month || '2570-04').trim();
+
+  const monthKeys = enumerateThaiMonthKeys(startMonth, endMonth);
+  const students = (db.schoolMasterStudents || [])
+    .filter(
+      (s) => s.status === 'ACTIVE' && s.grade_level === gradeLevel && s.room_number === roomNumber
+    )
+    .sort((a, b) => a.student_number - b.student_number);
+
+  const buildActivityMonths = (act: 'milk' | 'brushing') => {
+    const rangeStuDone = new Map<string, number>();
+    const rangeStuRec = new Map<string, number>();
+    let grandDone = 0;
+    let grandRec = 0;
+    let totalActiveDays = 0;
+
+    const slices = monthKeys.map((mk) => {
+      const { beYear, adYear, month } = parseThaiMonthKey(mk);
+      const daysInMonth = new Date(adYear, month, 0).getDate();
+      const monthPrefix = `${adYear}-${String(month).padStart(2, '0')}-`;
+      const logsInMonth = (db.dailyMilkLogs || []).filter(
+        (l) =>
+          l.grade_level === gradeLevel &&
+          l.room_number === roomNumber &&
+          l.date.startsWith(monthPrefix)
+      );
+      const logByDay = new Map<number, DailyMilkLogEntity>();
+      for (const log of logsInMonth) {
+        const dNum = Number(log.date.slice(8, 10));
+        if (dNum >= 1 && dNum <= daysInMonth) logByDay.set(dNum, log);
+      }
+      totalActiveDays += logByDay.size;
+      let monthDone = 0;
+      let monthRec = 0;
+
+      const rows = students.map((s) => {
+        const daily: Record<number, string> = {};
+        let doneDays = 0;
+        let recordedDays = 0;
+        for (let d = 1; d <= daysInMonth; d += 1) {
+          const log = logByDay.get(d);
+          if (!log) continue;
+          if (act === 'milk') {
+            const val = log.records?.[s.id] || '';
+            if (val) {
+              daily[d] = val;
+              if (val !== 'ABSENT') {
+                recordedDays += 1;
+                if (val === 'DRANK_FULL') doneDays += 1;
+              }
+            }
+          } else {
+            const mVal = log.records?.[s.id] || '';
+            const bVal =
+              log.brushing_records?.[s.id] ||
+              (mVal === 'ABSENT' ? 'ABSENT' : mVal ? 'BRUSHED' : '');
+            if (bVal) {
+              daily[d] = bVal;
+              if (bVal !== 'ABSENT') {
+                recordedDays += 1;
+                if (bVal === 'BRUSHED') doneDays += 1;
+              }
+            }
+          }
+        }
+        monthDone += doneDays;
+        monthRec += recordedDays;
+        rangeStuDone.set(s.id, (rangeStuDone.get(s.id) || 0) + doneDays);
+        rangeStuRec.set(s.id, (rangeStuRec.get(s.id) || 0) + recordedDays);
+        return {
+          student_id: s.id,
+          student_number: s.student_number,
+          student_code: s.student_code,
+          full_name: s.full_name,
+          daily,
+          doneDays,
+          recordedDays,
+          pct: pct(doneDays, recordedDays),
+        };
+      });
+
+      grandDone += monthDone;
+      grandRec += monthRec;
+
+      return {
+        month_key: mk,
+        beYear,
+        month,
+        daysInMonth,
+        savedDaysCount: logByDay.size,
+        compliancePct: pct(monthDone, monthRec),
+        rows,
+      };
+    });
+
+    const studentComplianceMap = new Map<string, { doneDays: number; recordedDays: number; pct: number }>();
+    let perfect100Count = 0;
+    for (const s of students) {
+      const dCnt = rangeStuDone.get(s.id) || 0;
+      const rCnt = rangeStuRec.get(s.id) || 0;
+      studentComplianceMap.set(s.id, { doneDays: dCnt, recordedDays: rCnt, pct: pct(dCnt, rCnt) });
+      if (rCnt > 0 && dCnt >= rCnt) perfect100Count += 1;
+    }
+
+    return {
+      months: slices,
+      overallCompliancePct: pct(grandDone, grandRec),
+      totalActiveDays,
+      perfect100Count,
+      studentComplianceMap,
+    };
+  };
+
+  const milkPack = buildActivityMonths('milk');
+  const brushingPack = buildActivityMonths('brushing');
+
+  // Growth records (Weight, Height, BMI, WfH, HfA) across the chosen month range (latest + earliest delta per student!)
+  const mkSet = new Set(monthKeys);
+  const allGrowthInRange = (db.monthlyGrowthRecords || [])
+    .filter(
+      (r) =>
+        r.grade_level === gradeLevel &&
+        r.room_number === roomNumber &&
+        mkSet.has(r.month_key)
+    )
+    .sort((a, b) => a.month_key.localeCompare(b.month_key));
+
+  const latestGrowthByStu = new Map<string, MonthlyGrowthRecordEntity>();
+  const firstGrowthByStu = new Map<string, MonthlyGrowthRecordEntity>();
+  for (const r of allGrowthInRange) {
+    if (!firstGrowthByStu.has(r.student_id)) firstGrowthByStu.set(r.student_id, r);
+    latestGrowthByStu.set(r.student_id, r);
+  }
+
+  // Fallback to latest available record overall if student wasn't measured within exact single month
+  for (const s of students) {
+    if (!latestGrowthByStu.has(s.id)) {
+      const fallback = (db.monthlyGrowthRecords || [])
+        .filter((r) => r.student_id === s.id && r.month_key <= monthKeys[monthKeys.length - 1])
+        .sort((a, b) => b.month_key.localeCompare(a.month_key))[0];
+      if (fallback) latestGrowthByStu.set(s.id, fallback);
+    }
+  }
+
+  const growthRows = students.map((s) => {
+    const latest = latestGrowthByStu.get(s.id);
+    const first = firstGrowthByStu.get(s.id);
+    const wDelta =
+      latest && first && latest.month_key !== first.month_key
+        ? Number((latest.weight_kg - first.weight_kg).toFixed(1))
+        : null;
+    const hDelta =
+      latest && first && latest.month_key !== first.month_key
+        ? Number((latest.height_cm - first.height_cm).toFixed(1))
+        : null;
+    return {
+      student_id: s.id,
+      student_number: s.student_number,
+      student_code: s.student_code,
+      full_name: s.full_name,
+      gender: s.gender,
+      measured_month_key: latest?.month_key || '',
+      weight_kg: latest?.weight_kg ?? null,
+      height_cm: latest?.height_cm ?? null,
+      bmi: latest?.bmi ?? null,
+      wfh_status: latest?.wfh_status ?? 'ยังไม่ชั่ง-วัด',
+      hfa_status: latest?.hfa_status ?? 'ยังไม่ชั่ง-วัด',
+      meets_moph_standard: latest?.meets_moph_standard ?? null,
+      weight_delta_kg: wDelta,
+      height_delta_cm: hDelta,
+      milk_pct: milkPack.studentComplianceMap.get(s.id)?.pct ?? 0,
+      brushing_pct: brushingPack.studentComplianceMap.get(s.id)?.pct ?? 0,
+      note: latest?.note || '',
+    };
+  });
+
+  const homeroomTeachers = getHomeroomTeachersForClass(db, gradeLevel, roomNumber);
+  const healthAnalysis = computeClassHealthCriteriaAnalysis({
+    db,
+    activity: 'milk',
+    gradeLevel,
+    roomNumber,
+    monthKeys,
+    students,
+    studentComplianceMap: milkPack.studentComplianceMap,
+    overallCompliancePct: milkPack.overallCompliancePct,
+    totalActiveDays: milkPack.totalActiveDays,
+    perfect100StudentsCount: milkPack.perfect100Count,
+  });
+
+  res.json({
+    ok: true,
+    grade_level: gradeLevel,
+    room_number: roomNumber,
+    start_month: monthKeys[0],
+    end_month: monthKeys[monthKeys.length - 1],
+    monthCount: monthKeys.length,
+    studentCount: students.length,
+    schoolName: db.settings.schoolName,
+    affiliation: db.settings.affiliation,
+    directorName: db.settings.directorName,
+    homeroomTeachers,
+    milkSummary: {
+      overallCompliancePct: milkPack.overallCompliancePct,
+      totalActiveDays: milkPack.totalActiveDays,
+      perfect100Count: milkPack.perfect100Count,
+    },
+    brushingSummary: {
+      overallCompliancePct: brushingPack.overallCompliancePct,
+      totalActiveDays: brushingPack.totalActiveDays,
+      perfect100Count: brushingPack.perfect100Count,
+    },
+    milkMonths: milkPack.months,
+    brushingMonths: brushingPack.months,
+    growthRows,
     healthAnalysis,
   });
 });

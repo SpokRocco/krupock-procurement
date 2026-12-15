@@ -27,9 +27,22 @@ import {
 } from 'recharts';
 import { apiRequest } from '../../lib/apiClient';
 
+export interface SpiderStudentPreviewDto {
+  student_id: string;
+  student_number: number;
+  full_name: string;
+  grade_level: string;
+  room_number: string;
+  month_total: number;
+  consistency_pct: number;
+  metric_label: string;
+}
+
 export interface SpiderWebAnalysisDto {
   highGroupCount: number;
   lowRiskGroupCount: number;
+  highGroupStudents?: SpiderStudentPreviewDto[];
+  lowRiskGroupStudents?: SpiderStudentPreviewDto[];
   cohortAxes: Array<{
     axis: string;
     highGroup: number;
@@ -37,9 +50,11 @@ export interface SpiderWebAnalysisDto {
     lowRiskGroup: number;
   }>;
   problemAxes: Array<{
+    key?: string;
     axis: string;
     severityPct: number;
     count: number;
+    students?: SpiderStudentPreviewDto[];
   }>;
 }
 
@@ -242,6 +257,14 @@ export const SavingsSpiderWebView: React.FC<{
   onQuickShareInfographic,
   isSharingBusy,
 }) => {
+  const [selectedCohortGroup, setSelectedCohortGroup] = useState<'high' | 'low' | null>(null);
+  const [selectedProblemKey, setSelectedProblemKey] = useState<string | null>(null);
+  const highStudents = spider.highGroupStudents || [];
+  const lowStudents = spider.lowRiskGroupStudents || [];
+  const activeProblemAxis = spider.problemAxes.find(
+    (p) => (p.key || p.axis) === selectedProblemKey
+  );
+
   return (
     <div className="space-y-4">
       <div className="rounded-[24px] bg-gradient-to-r from-teal-600 via-emerald-600 to-cyan-700 text-white p-4 shadow-md flex flex-wrap items-center justify-between gap-3">
@@ -313,10 +336,96 @@ export const SavingsSpiderWebView: React.FC<{
                   strokeWidth={2.2}
                 />
                 <Legend wrapperStyle={{ fontSize: 11, fontWeight: 700 }} />
-                <Tooltip />
+                <Tooltip
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const row = payload[0]?.payload as SpiderWebAnalysisDto['cohortAxes'][number] | undefined;
+                    if (!row) return null;
+                    return (
+                      <div className="rounded-2xl bg-white/98 dark:bg-slate-900/98 border-2 border-emerald-200 dark:border-emerald-800 shadow-xl p-3 max-w-[290px] text-[11px] space-y-1.5">
+                        <div className="font-black text-slate-900 dark:text-white border-b border-slate-100 pb-1">
+                          🕸️ มิติ: {row.axis}
+                        </div>
+                        <div className="text-emerald-700 font-black">
+                          • กลุ่มฝากเยอะ: {row.highGroup} คะแนน ({highStudents.length} คน)
+                        </div>
+                        {highStudents.slice(0, 3).map((s) => (
+                          <div key={s.student_id} className="text-[10.5px] text-slate-600 truncate pl-2">
+                            - {s.full_name} ({s.grade_level}) · {s.month_total.toLocaleString('th-TH')} บ.
+                          </div>
+                        ))}
+                        <div className="text-rose-700 font-black pt-0.5">
+                          • กลุ่มฝากน้อย/เสี่ยง: {row.lowRiskGroup} คะแนน ({lowStudents.length} คน)
+                        </div>
+                        {lowStudents.slice(0, 3).map((s) => (
+                          <div key={s.student_id} className="text-[10.5px] text-slate-600 truncate pl-2">
+                            - {s.full_name} ({s.grade_level}) · {s.month_total.toLocaleString('th-TH')} บ.
+                          </div>
+                        ))}
+                        <div className="text-[10px] font-bold text-indigo-600 pt-1 border-t border-slate-100">
+                          คลิกปุ่มกลุ่มด้านล่างเพื่อดูรายชื่อนักเรียนทั้งหมด
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
               </RadarChart>
             </ResponsiveContainer>
           </div>
+          {/* Clickable Cohort Group Buttons */}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button
+              type="button"
+              data-testid="savings-spider-cohort-high-btn"
+              onClick={() => setSelectedCohortGroup(selectedCohortGroup === 'high' ? null : 'high')}
+              className={`px-3 py-1.5 rounded-full text-[11px] font-black cursor-pointer transition ${
+                selectedCohortGroup === 'high'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+              }`}
+            >
+              ดูรายชื่อกลุ่มฝากเยอะ ({highStudents.length} คน)
+            </button>
+            <button
+              type="button"
+              data-testid="savings-spider-cohort-low-btn"
+              onClick={() => setSelectedCohortGroup(selectedCohortGroup === 'low' ? null : 'low')}
+              className={`px-3 py-1.5 rounded-full text-[11px] font-black cursor-pointer transition ${
+                selectedCohortGroup === 'low'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'bg-rose-50 text-rose-800 hover:bg-rose-100'
+              }`}
+            >
+              ดูรายชื่อกลุ่มฝากน้อย/เสี่ยง ({lowStudents.length} คน)
+            </button>
+          </div>
+          {selectedCohortGroup && (
+            <div
+              data-testid="savings-spider-cohort-list"
+              className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2.5 space-y-1.5 max-h-44 overflow-y-auto"
+            >
+              <div className="font-black text-[11px] text-slate-800 dark:text-slate-200">
+                {selectedCohortGroup === 'high'
+                  ? `รายชื่อนักเรียนกลุ่มฝากเยอะ (${highStudents.length} คน)`
+                  : `รายชื่อนักเรียนกลุ่มฝากน้อย / เสี่ยงขาดฝาก (${lowStudents.length} คน)`}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                {(selectedCohortGroup === 'high' ? highStudents : lowStudents).map((s) => (
+                  <div
+                    key={s.student_id}
+                    className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 text-[10.5px] flex items-center justify-between gap-2"
+                  >
+                    <span className="font-bold truncate">
+                      {s.full_name} ({s.grade_level})
+                    </span>
+                    <span className="font-black text-emerald-700 shrink-0">
+                      {s.month_total.toLocaleString('th-TH')} บ.
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Radar 2: Financial Anomaly / Problem Dimensions */}
@@ -325,11 +434,20 @@ export const SavingsSpiderWebView: React.FC<{
             2. แผนภูมิใยแมงมุมวิเคราะห์มิติปัญหา &amp; ความผิดปกติในการฝากเงิน
           </div>
           <div className="text-[11px] text-slate-500">
-            ชี้จุดที่ครูควรเข้าไปดูแลเป็นลำดับแรก (ดัชนีความรุนแรง 0–100 · ค่ายิ่งต่ำยิ่งดี)
+            ชี้จุดที่ครูควรเข้าไปดูแลเป็นลำดับแรก — ชี้เมาส์หรือคลิกแต่ละด้านเพื่อดูรายชื่อนักเรียนในกลุ่มปัญหาได้ทันที
           </div>
           <div className="w-full h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
-              <RadarChart data={spider.problemAxes}>
+              <RadarChart
+                data={spider.problemAxes}
+                onClick={(state: unknown) => {
+                  const s = state as { activeLabel?: string } | null;
+                  if (s?.activeLabel) {
+                    const hit = spider.problemAxes.find((p) => p.axis === s.activeLabel);
+                    if (hit) setSelectedProblemKey(hit.key || hit.axis);
+                  }
+                }}
+              >
                 <PolarGrid stroke="#fecdd3" />
                 <PolarAngleAxis dataKey="axis" tick={{ fontSize: 10.5, fontWeight: 700, fill: '#881337' }} />
                 <PolarRadiusAxis angle={30} domain={[0, 100]} tick={{ fontSize: 9.5 }} />
@@ -343,14 +461,96 @@ export const SavingsSpiderWebView: React.FC<{
                 />
                 <Legend wrapperStyle={{ fontSize: 11, fontWeight: 700 }} />
                 <Tooltip
-                  formatter={(v: unknown, _name: unknown, props: { payload?: { count?: number } }) => [
-                    `${v}% (${props?.payload?.count ?? 0} รายการ)`,
-                    'ระดับความเสี่ยง',
-                  ]}
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const row = payload[0]?.payload as SpiderWebAnalysisDto['problemAxes'][number] | undefined;
+                    if (!row) return null;
+                    const stus = row.students || [];
+                    return (
+                      <div className="rounded-2xl bg-white/98 dark:bg-slate-900/98 border-2 border-rose-200 dark:border-rose-800 shadow-xl p-3 max-w-[290px] text-[11px] space-y-1">
+                        <div className="font-black text-rose-800 dark:text-rose-200">
+                          ⚠️ {row.axis}: {row.severityPct}% ({row.count} รายการ)
+                        </div>
+                        {stus.length === 0 ? (
+                          <div className="text-emerald-700 font-bold">ไม่พบนักเรียนในกลุ่มปัญหานี้</div>
+                        ) : (
+                          <>
+                            {stus.slice(0, 5).map((s) => (
+                              <div key={s.student_id} className="text-[10.5px] text-slate-700 truncate">
+                                • {s.full_name} ({s.grade_level}) · {s.metric_label}
+                              </div>
+                            ))}
+                            {stus.length > 5 && (
+                              <div className="text-[10px] font-bold text-violet-700">
+                                + อีก {stus.length - 5} คน (คลิกด้านล่างเพื่อดูครบ)
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    );
+                  }}
                 />
               </RadarChart>
             </ResponsiveContainer>
           </div>
+          {/* Clickable Problem Dimension Pills */}
+          <div className="flex flex-wrap gap-1.5 pt-2 border-t border-rose-100 dark:border-slate-800">
+            {spider.problemAxes.map((p) => {
+              const k = p.key || p.axis;
+              const active = selectedProblemKey === k;
+              const cnt = p.students?.length ?? p.count;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setSelectedProblemKey(active ? null : k)}
+                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-black cursor-pointer transition ${
+                    active
+                      ? 'bg-violet-700 text-white shadow-xs'
+                      : 'bg-rose-50 text-rose-800 hover:bg-rose-100'
+                  }`}
+                >
+                  {p.axis} ({cnt})
+                </button>
+              );
+            })}
+          </div>
+          {activeProblemAxis && (
+            <div className="rounded-xl bg-rose-50/60 dark:bg-slate-950 border border-rose-200 dark:border-rose-900 p-2.5 space-y-1.5 max-h-44 overflow-y-auto">
+              <div className="flex items-center justify-between">
+                <span className="font-black text-[11px] text-rose-900 dark:text-rose-200">
+                  รายชื่อนักเรียนในด้าน “{activeProblemAxis.axis}” ({activeProblemAxis.students?.length || 0} คน)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProblemKey(null)}
+                  className="text-[10.5px] font-bold text-slate-500 hover:text-rose-700 cursor-pointer"
+                >
+                  ปิด
+                </button>
+              </div>
+              {(activeProblemAxis.students || []).length === 0 ? (
+                <div className="text-[11px] text-emerald-700 font-bold py-2 text-center">
+                  ไม่พบนักเรียนในกลุ่มปัญหานี้
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                  {(activeProblemAxis.students || []).map((s) => (
+                    <div
+                      key={s.student_id}
+                      className="rounded-lg bg-white dark:bg-slate-900 border border-rose-200/70 px-2.5 py-1.5 text-[10.5px] flex items-center justify-between gap-2"
+                    >
+                      <span className="font-bold truncate">
+                        {s.full_name} ({s.grade_level})
+                      </span>
+                      <span className="font-black text-rose-700 shrink-0">{s.metric_label}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

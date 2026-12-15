@@ -1190,12 +1190,24 @@ export interface StudentIdCardTemplateEntity {
   id: string;
   name_th: string;
   project_title: string;
+  school_name_th?: string;
+  school_subtitle_th?: string;
+  footer_text?: string;
   orientation: 'LANDSCAPE' | 'PORTRAIT';
+  card_width_mm?: number;
+  card_height_mm?: number;
+  border_radius_mm?: number;
   theme_key: string;
+  custom_primary_color?: string;
+  custom_accent_color?: string;
+  custom_badge_bg?: string;
+  school_logo_url?: string;
+  logo_size_mm?: number;
   custom_bg_data_url?: string;
   academic_year: string;
   expiry_label: string;
   fields_config: {
+    showLogo?: boolean;
     showPhoto: boolean;
     showStudentCode: boolean;
     showNationalId: boolean;
@@ -1204,6 +1216,7 @@ export interface StudentIdCardTemplateEntity {
     showPhone: boolean;
     showAddress: boolean;
     showQrCode: boolean;
+    showDirectorSign?: boolean;
   };
   created_by: string;
   updated_at: string;
@@ -1257,6 +1270,8 @@ export interface StudentHomeVisitGisEntity {
   coordinate_source: 'VERIFIED_GPS' | 'ADDRESS_MOOBAN' | 'ESTIMATED';
   moo_no: string;
   village_name: string;
+  service_village_key?: 'muang_luang_m1' | 'had_ket' | 'mai_samakkhi' | 'sop_yao' | 'other';
+  other_village_name?: string;
   address_text: string;
   google_maps_url?: string;
   /** Optional compressed Base64 Data URL of the student's home photo */
