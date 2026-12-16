@@ -216,20 +216,18 @@ async function pushTelemetryAndEvaluate(
       if (sent.ok) {
         tg.lastAlertSentAt = nowIso;
         telegramAlertSent = true;
-        db.iotWateringLogs = [
-          {
-            id: `wlog-tg-${Date.now().toString(36)}`,
-            projectId: project.id,
-            action: 'TELEGRAM_ALERT',
-            source: 'TELEGRAM_BOT',
-            actorName: 'Telegram Alert Bot',
-            durationSec: 0,
-            soilMoistureAtTime: Number(moisture.toFixed(1)),
-            notes: `ส่งแจ้งเตือนความชื้นต่ำ (${moisture.toFixed(1)}%) ไปยัง Telegram Chat ID ${tg.chatId}`,
-            createdAt: nowIso,
-          },
-          ...(db.iotWateringLogs || []),
-        ].slice(0, 150);
+        const tgAlertLog: IotWateringLogEntity = {
+          id: `wlog-tg-${Date.now().toString(36)}`,
+          projectId: project.id,
+          action: 'TELEGRAM_ALERT',
+          source: 'TELEGRAM_BOT',
+          actorName: 'Telegram Alert Bot',
+          durationSec: 0,
+          soilMoistureAtTime: Number(moisture.toFixed(1)),
+          notes: `ส่งแจ้งเตือนความชื้นต่ำ (${moisture.toFixed(1)}%) ไปยัง Telegram Chat ID ${tg.chatId}`,
+          createdAt: nowIso,
+        };
+        db.iotWateringLogs = [tgAlertLog, ...(db.iotWateringLogs || [])].slice(0, 150);
       }
     }
   }
@@ -287,20 +285,18 @@ async function executeTelegramBotCommand(
     );
     project.updatedAt = nowIso;
 
-    db.iotWateringLogs = [
-      {
-        id: `wlog-tg-${Date.now().toString(36)}`,
-        projectId: project.id,
-        action: 'VALVE_ON',
-        source: 'TELEGRAM_BOT',
-        actorName: `${senderName} (Telegram)`,
-        durationSec,
-        soilMoistureAtTime: project.latestTelemetry.soilMoisture,
-        notes: `สั่งเปิดโซลินอยด์วาล์ว (${project.valvePin}) นาน ${mins} นาที ผ่าน Telegram Bot -> MQTT`,
-        createdAt: nowIso,
-      },
-      ...(db.iotWateringLogs || []),
-    ].slice(0, 150);
+    const tgOnLog: IotWateringLogEntity = {
+      id: `wlog-tg-${Date.now().toString(36)}`,
+      projectId: project.id,
+      action: 'VALVE_ON',
+      source: 'TELEGRAM_BOT',
+      actorName: `${senderName} (Telegram)`,
+      durationSec,
+      soilMoistureAtTime: project.latestTelemetry.soilMoisture,
+      notes: `สั่งเปิดโซลินอยด์วาล์ว (${project.valvePin}) นาน ${mins} นาที ผ่าน Telegram Bot -> MQTT`,
+      createdAt: nowIso,
+    };
+    db.iotWateringLogs = [tgOnLog, ...(db.iotWateringLogs || [])].slice(0, 150);
     saveDb(db);
 
     mqttResult = await publishMqttControlCommand(
@@ -320,20 +316,18 @@ async function executeTelegramBotCommand(
     project.valveExpiresAt = null;
     project.updatedAt = nowIso;
 
-    db.iotWateringLogs = [
-      {
-        id: `wlog-tg-${Date.now().toString(36)}`,
-        projectId: project.id,
-        action: 'VALVE_OFF',
-        source: 'TELEGRAM_BOT',
-        actorName: `${senderName} (Telegram)`,
-        durationSec: 0,
-        soilMoistureAtTime: project.latestTelemetry.soilMoisture,
-        notes: `สั่งปิดโซลินอยด์วาล์ว (${project.valvePin}) ผ่าน Telegram Bot -> MQTT`,
-        createdAt: nowIso,
-      },
-      ...(db.iotWateringLogs || []),
-    ].slice(0, 150);
+    const tgOffLog: IotWateringLogEntity = {
+      id: `wlog-tg-${Date.now().toString(36)}`,
+      projectId: project.id,
+      action: 'VALVE_OFF',
+      source: 'TELEGRAM_BOT',
+      actorName: `${senderName} (Telegram)`,
+      durationSec: 0,
+      soilMoistureAtTime: project.latestTelemetry.soilMoisture,
+      notes: `สั่งปิดโซลินอยด์วาล์ว (${project.valvePin}) ผ่าน Telegram Bot -> MQTT`,
+      createdAt: nowIso,
+    };
+    db.iotWateringLogs = [tgOffLog, ...(db.iotWateringLogs || [])].slice(0, 150);
     saveDb(db);
 
     mqttResult = await publishMqttControlCommand(

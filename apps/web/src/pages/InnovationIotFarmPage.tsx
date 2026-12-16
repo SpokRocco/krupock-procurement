@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import {
   Activity,
+  Brain,
   CheckCircle2,
   Code2,
   Copy,
@@ -18,8 +19,10 @@ import {
   QrCode,
   Radio,
   Save,
+  Send,
   Smartphone,
   Sparkles,
+  Sprout,
   Sun,
   Thermometer,
   Timer,
@@ -36,6 +39,18 @@ import {
   YAxis,
 } from 'recharts';
 import { apiRequest } from '../lib/apiClient';
+import { useIotMqttClient, type LiveMqttSensorFrame } from '../hooks/useIotMqttClient';
+import {
+  IotGrowthAnalyticsAiPanel,
+  type AiGrowthAdviceDto,
+  type CropPresetDto,
+  type CropProfileDto,
+} from '../components/innovation/IotGrowthAnalyticsAiPanel';
+import {
+  IotMqttTelegramPanel,
+  type MqttConfigDto,
+  type TelegramConfigDto,
+} from '../components/innovation/IotMqttTelegramPanel';
 
 interface IotFaceplate {
   appTitle: string;
@@ -66,6 +81,10 @@ interface IotProjectDto {
   protocolMode: 'HTTP_POLLING_WEBHOOK' | 'MQTT_NETPIE_HIVEMQ' | 'HYBRID';
   mqttBrokerUrl: string;
   mqttTopic: string;
+  mqttConfig?: MqttConfigDto;
+  telegramConfig?: TelegramConfigDto;
+  cropProfile?: CropProfileDto;
+  lastAiAdvice?: AiGrowthAdviceDto | null;
   valveStatus: 'ON' | 'OFF';
   controlMode: 'AUTO' | 'MANUAL';
   autoMoistureMin: number;
@@ -119,6 +138,7 @@ interface IotProjectsResponse {
   projects: IotProjectDto[];
   telemetry: IotTelemetryPointDto[];
   logs: IotWateringLogDto[];
+  cropPresets?: CropPresetDto[];
 }
 
 const THEME_OPTIONS: Array<{
@@ -138,37 +158,101 @@ const CROP_EMOJIS = ['🥬', '🥗', '🌱', '🍅', '🌶️', '🥒', '🥕', 
 
 export const InnovationIotFarmPage: React.FC = () => {
   const qc = useQueryClient();
-  const [subTab, setSubTab] = useState<'dashboard' | 'app_builder' | 'hardware_guide'>('dashboard');
+  const [subTab, setSubTab] = useState<
+    'dashboard' | 'growth_ai' | 'mqtt_telegram' | 'app_builder' | 'hardware_guide'
+  >('dashboard');
   const [selectedId, setSelectedId] = useState<string>('');
   const [quickDuration, setQuickDuration] = useState<number>(180);
-  const [codeLang, setCodeLang] = useState<'micropython' | 'arduino' | 'webhook'>('micropython');
+  const [codeLang, setCodeLang] = useState<'micropython_hybrid' | 'arduino_hybrid' | 'webhook'>('micropython_hybrid');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [toast, setToast] = useState<string>('');
   const [createOpen, setCreateOpen] = useState(false);
+  const lastForwardMsRef = useRef<number>(0);
   const [newProj, setNewProj] = useState({
     projectName: '',
+    cropPresetKey: 'kale',
     cropType: 'ผักคะน้าอินทรีย์',
+    plantedDate: new Date().toISOString().slice(0, 10),
     studentTeam: 'นักเรียนชั้น ม.3 กลุ่มที่ 3',
     cropEmoji: '🌱',
     valvePin: 'OUT1' as 'OUT1' | 'OUT2' | 'USB',
   });
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3200);
-  };
+    setTimeout(() => setToast(''), 3400);
+  }, []);
 
   const iotQuery = useQuery({
     queryKey: ['iot-farm-projects'],
     queryFn: () => apiRequest<IotProjectsResponse>('/iot-farm/projects'),
-    refetchInterval: 6000,
+    refetchInterval: 8000,
   });
 
   const projects = iotQuery.data?.projects || [];
+  const cropPresets = iotQuery.data?.cropPresets || [];
   const activeProject = useMemo(
     () => projects.find((p) => p.id === selectedId) || projects[0] || null,
     [projects, selectedId]
   );
+
+  // Real-time 2-Way MQTT over WebSocket Secure (mqtt.js)
+  const mqttClientConfig = useMemo(() => {
+    if (!activeProject?.mqttConfig) return null;
+    return {
+      wsUrl: activeProject.mqttConfig.wsUrl,
+      username: activeProject.mqttConfig.username,
+      password: activeProject.mqttConfig.password,
+      clientIdPrefix: activeProject.mqttConfig.clientIdPrefix,
+      sensorTopic: activeProject.mqttConfig.sensorTopic,
+      controlTopic: activeProject.mqttConfig.controlTopic,
+      autoConnectWs: activeProject.mqttConfig.autoConnectWs,
+    };
+  }, [
+    activeProject?.id,
+    activeProject?.mqttConfig?.wsUrl,
+    activeProject?.mqttConfig?.username,
+    activeProject?.mqttConfig?.password,
+    activeProject?.mqttConfig?.sensorTopic,
+    activeProject?.mqttConfig?.controlTopic,
+    activeProject?.mqttConfig?.autoConnectWs,
+  ]);
+
+  const handleIncomingMqttSensor = useCallback(
+    (frame: LiveMqttSensorFrame) => {
+      if (!activeProject) return;
+      const intervalMin = Math.max(1, activeProject.mqttConfig?.dbLogIntervalMin || 10);
+      const now = Date.now();
+      // Throttled forward to DB Webhook every 5-15 min (or on first frame)
+      if (now - lastForwardMsRef.current >= intervalMin * 60_000) {
+        lastForwardMsRef.current = now;
+        void apiRequest(`/iot-farm/device/${encodeURIComponent(activeProject.deviceKey)}/webhook`, {
+          method: 'POST',
+          body: JSON.stringify({
+            soilMoisture: frame.soilMoisture,
+            temperatureC: frame.temperatureC ?? activeProject.latestTelemetry.temperatureC,
+            lightLux: frame.lightLux ?? activeProject.latestTelemetry.lightLux,
+            valve: frame.valveStatus,
+            wifiRssi: frame.wifiRssi ?? -52,
+            source: 'MQTT_REALTIME',
+          }),
+        }).then(() => {
+          void qc.invalidateQueries({ queryKey: ['iot-farm-history', activeProject.id] });
+        });
+      }
+    },
+    [activeProject, qc]
+  );
+
+  const mqttClient = useIotMqttClient(mqttClientConfig, {
+    onSensorReceived: handleIncomingMqttSensor,
+  });
+
+  // Effective real-time display values (instant MQTT frame takes priority over polled DB!)
+  const liveMoisture = mqttClient.liveSensor?.soilMoisture ?? activeProject?.latestTelemetry.soilMoisture ?? 0;
+  const liveTemp = mqttClient.liveSensor?.temperatureC ?? activeProject?.latestTelemetry.temperatureC ?? 0;
+  const liveLight = mqttClient.liveSensor?.lightLux ?? activeProject?.latestTelemetry.lightLux ?? 0;
+  const liveValve: 'ON' | 'OFF' = mqttClient.liveValveState ?? activeProject?.valveStatus ?? 'OFF';
 
   // Editable faceplate draft
   const [faceplateDraft, setFaceplateDraft] = useState<IotFaceplate | null>(null);
@@ -216,6 +300,8 @@ export const InnovationIotFarmPage: React.FC = () => {
       valveStatus?: 'ON' | 'OFF';
       controlMode?: 'AUTO' | 'MANUAL';
       durationSec?: number;
+      source?: 'WEB_DASHBOARD' | 'MQTT_REALTIME';
+      skipServerMqttPublish?: boolean;
     }) =>
       apiRequest(`/iot-farm/projects/${activeProject!.id}/command`, {
         method: 'POST',
@@ -223,15 +309,42 @@ export const InnovationIotFarmPage: React.FC = () => {
       }),
     onSuccess: async (_res, vars) => {
       await qc.invalidateQueries({ queryKey: ['iot-farm-projects'] });
+      await qc.invalidateQueries({ queryKey: ['iot-farm-history', activeProject?.id] });
       showToast(
         vars.valveStatus === 'ON'
-          ? `สั่งเปิดโซลินอยด์วาล์ว (${activeProject?.valvePin}) รดน้ำผักแล้ว!`
+          ? `สั่งเปิดโซลินอยด์วาล์ว (${activeProject?.valvePin}) ${vars.source === 'MQTT_REALTIME' ? 'ผ่าน MQTT WSS ทันที' : 'เรียบร้อย'}!`
           : vars.valveStatus === 'OFF'
-          ? 'สั่งปิดโซลินอยด์วาล์วเรียบร้อย'
+          ? `สั่งปิดโซลินอยด์วาล์ว ${vars.source === 'MQTT_REALTIME' ? 'ผ่าน MQTT WSS ทันที' : 'เรียบร้อย'}`
           : `เปลี่ยนโหมดเป็น ${vars.controlMode} เรียบร้อย`
       );
     },
   });
+
+  const dispatchValveCommand = (payload: {
+    valveStatus?: 'ON' | 'OFF';
+    controlMode?: 'AUTO' | 'MANUAL';
+    durationSec?: number;
+  }) => {
+    if (!activeProject) return;
+    const nextValve = payload.valveStatus ?? liveValve;
+    const isOn = nextValve === 'ON';
+    const mqttSent = mqttClient.publishControl({
+      deviceKey: activeProject.deviceKey,
+      valvePin: activeProject.valvePin,
+      valve: nextValve,
+      out1: activeProject.valvePin === 'OUT1' && isOn ? 1 : 0,
+      out2: activeProject.valvePin === 'OUT2' && isOn ? 1 : 0,
+      usb: activeProject.valvePin === 'USB' && isOn ? 1 : 0,
+      mode: payload.controlMode ?? activeProject.controlMode,
+      durationSec: isOn ? payload.durationSec || quickDuration : 0,
+      source: 'WEB_MQTT',
+    });
+    commandMutation.mutate({
+      ...payload,
+      source: mqttSent ? 'MQTT_REALTIME' : 'WEB_DASHBOARD',
+      skipServerMqttPublish: mqttSent,
+    });
+  };
 
   const saveConfigMutation = useMutation({
     mutationFn: (payload: Record<string, unknown>) =>
@@ -269,7 +382,9 @@ export const InnovationIotFarmPage: React.FC = () => {
       setCreateOpen(false);
       setNewProj({
         projectName: '',
+        cropPresetKey: 'kale',
         cropType: 'ผักคะน้าอินทรีย์',
+        plantedDate: new Date().toISOString().slice(0, 10),
         studentTeam: 'นักเรียนชั้น ม.3 กลุ่มใหม่',
         cropEmoji: '🌱',
         valvePin: 'OUT1',
@@ -288,102 +403,216 @@ export const InnovationIotFarmPage: React.FC = () => {
     [iotQuery.data?.logs, activeProject?.id]
   );
 
+  const mqHost = activeProject?.mqttConfig?.tcpHost || 'broker.hivemq.com';
+  const mqPort = activeProject?.mqttConfig?.tcpPort || 1883;
+  const mqUser = activeProject?.mqttConfig?.username || '';
+  const mqPass = activeProject?.mqttConfig?.password || '';
+  const mqSensorTopic = activeProject?.mqttConfig?.sensorTopic || 'farm/sensor';
+  const mqControlTopic = activeProject?.mqttConfig?.controlTopic || 'farm/control';
+  const dbLogIntervalMin = activeProject?.mqttConfig?.dbLogIntervalMin || 10;
+
   const microPythonCode = activeProject
     ? `# ==========================================================
-# KidBright32 (ESP32) Smart Vegetable Watering - MicroPython
+# KidBright32 (ESP32) Smart Farm HYBRID: MQTT 2-Way + Webhook DB
 # โครงงาน: ${activeProject.projectName}
-# วิธีเชื่อมต่อ: HTTP REST Polling + Telemetry Sync (เสถียรที่สุดกับ Vercel)
-# ต่อ Relay โซลินอยด์วาล์ว 12V เข้าช่อง ${activeProject.valvePin} (OUT1=GPIO26, OUT2=GPIO27, USB=GPIO25)
-# ต่อเซ็นเซอร์ความชื้นดิน (Soil Moisture) เข้าช่อง IN1 (GPIO32)
+# 1) MQTT Real-time 2 ทาง (<0.2s):
+#    - ส่งเซนเซอร์ขึ้น Topic: ${mqSensorTopic}
+#    - รับคำสั่งวาล์วจาก Topic: ${mqControlTopic}
+# 2) HTTP POST Webhook บันทึกลง Supabase ทุก ${dbLogIntervalMin} นาที (วิเคราะห์ 7 วัน + Telegram Alert)
+# ต่อวงจร: OUT1(GPIO26)->Relay 5V->Solenoid 12V | IN1(GPIO32)->Soil | LM73(I2C) | LDR(GPIO36)
 # ==========================================================
-import network, urequests, time
-from machine import Pin, ADC
+import network, time, ujson, urequests
+from machine import Pin, ADC, I2C
+from umqtt.simple import MQTTClient
 
 WIFI_SSID = "ชื่อไวไฟโรงเรียนบ้านหาดเค็ด"
 WIFI_PASS = "รหัสผ่านไวไฟ"
-SYNC_URL  = "${deviceSyncUrl}"
 
-# ขาควบคุมโซลินอยด์วาล์ว (${activeProject.valvePin})
+MQTT_BROKER  = "${mqHost}"
+MQTT_PORT    = ${mqPort}
+MQTT_USER    = "${mqUser}"
+MQTT_PASS    = "${mqPass}"
+TOPIC_SENSOR = b"${mqSensorTopic}"
+TOPIC_CTRL   = b"${mqControlTopic}"
+WEBHOOK_URL  = "${deviceWebhookUrl}"
+DB_LOG_SEC   = ${dbLogIntervalMin * 60}  # บันทึกลง Supabase ทุก ${dbLogIntervalMin} นาที
+
 PIN_MAP = {"OUT1": 26, "OUT2": 27, "USB": 25}
 valve = Pin(PIN_MAP["${activeProject.valvePin}"], Pin.OUT)
-soil_adc = ADC(Pin(32))
-soil_adc.atten(ADC.ATTN_11DB)
+soil_adc = ADC(Pin(32)); soil_adc.atten(ADC.ATTN_11DB)
+ldr_adc  = ADC(Pin(36)); ldr_adc.atten(ADC.ATTN_11DB)
+i2c = I2C(1, scl=Pin(5), sda=Pin(4), freq=100000)
+
+valve_state = "OFF"
+last_db_log = 0
+
+def read_lm73_temp():
+    try:
+        raw = i2c.readfrom(0x4D, 2)
+        val = ((raw[0] << 8) | raw[1]) >> 2
+        if val & 0x2000: val -= 16384
+        return round(val * 0.03125, 1)
+    except:
+        return 29.0
+
+def on_mqtt_msg(topic, msg):
+    global valve_state
+    try:
+        cmd = ujson.loads(msg.decode())
+        v = str(cmd.get("valve", "OFF")).upper()
+        valve_state = "ON" if v == "ON" else "OFF"
+        valve.value(1 if valve_state == "ON" else 0)
+        print("[MQTT CTRL] Valve ->", valve_state)
+    except Exception as e:
+        print("Parse cmd err:", e)
 
 wlan = network.WLAN(network.STA_IF)
 wlan.active(True)
 wlan.connect(WIFI_SSID, WIFI_PASS)
 while not wlan.isconnected():
     time.sleep(0.5)
-print("Connected Wi-Fi:", wlan.ifconfig())
+print("Wi-Fi OK:", wlan.ifconfig())
+
+client = MQTTClient("${activeProject.deviceKey}", MQTT_BROKER, port=MQTT_PORT,
+                    user=MQTT_USER or None, password=MQTT_PASS or None)
+client.set_callback(on_mqtt_msg)
+client.connect()
+client.subscribe(TOPIC_CTRL)
+print("MQTT Connected & Subscribed:", TOPIC_CTRL)
 
 while True:
     try:
-        raw = soil_adc.read() # 0..4095 (แห้ง=ค่าสูง, เปียก=ค่าต่ำ)
-        moisture = max(0, min(100, int((4095 - raw) * 100 / 4095)))
-        url = "{}?moisture={}&temp=29.5&light=620".format(SYNC_URL, moisture)
-        res = urequests.get(url)
-        data = res.json()
-        res.close()
+        client.check_msg()  # รับคำสั่งจากเว็บ / Telegram ทันที (<0.2s)
+        moisture = max(0, min(100, int((4095 - soil_adc.read()) * 100 / 4095)))
+        temp_c   = read_lm73_temp()
+        light    = int((4095 - ldr_adc.read()) * 1000 / 4095)
+        payload  = {
+            "soilMoisture": moisture,
+            "temperatureC": temp_c,
+            "lightLux": light,
+            "valveStatus": valve_state,
+            "wifiRssi": wlan.status("rssi"),
+        }
+        # 1) ส่งค่าเรียลไทม์ขึ้นเว็บผ่าน MQTT (ทุก 3 วินาที)
+        client.publish(TOPIC_SENSOR, ujson.dumps(payload))
 
-        # สั่งเปิด/ปิดโซลินอยด์วาล์วตามคำสั่งจากแอปมือถือ/เว็บ KRUPOCK.COM
-        is_on = 1 if data.get("valve") == "ON" else 0
-        valve.value(is_on)
-        print("Moisture:", moisture, "% | Valve:", data.get("valve"))
+        # 2) ส่ง Webhook บันทึกลง Supabase ทุก ${dbLogIntervalMin} นาที (ประหยัด DB + แจ้งเตือน Telegram)
+        now = time.time()
+        if now - last_db_log >= DB_LOG_SEC:
+            last_db_log = now
+            res = urequests.post(WEBHOOK_URL, json=payload)
+            res.close()
+            print("[DB WEBHOOK] Logged snapshot to Supabase!")
     except Exception as e:
-        print("Sync error:", e)
-    time.sleep(3)  # อัปเดตทุก 3 วินาที`
+        print("Loop error:", e)
+    time.sleep(3)`
     : '';
 
   const arduinoCode = activeProject
     ? `// ==========================================================
-// KidBright32 (ESP32) Smart Vegetable Watering - Arduino / KB-IDE
+// KidBright32 (ESP32) Smart Farm HYBRID - Arduino C++ / KB-IDE
+// สถาปัตยกรรม: PubSubClient (MQTT 2 ทาง) + HTTPClient (Supabase Webhook ทุก ${dbLogIntervalMin} นาที)
 // โครงงาน: ${activeProject.projectName}
+// ไลบรารีที่ต้องติดตั้ง: PubSubClient, ArduinoJson
 // ==========================================================
 #include <WiFi.h>
+#include <Wire.h>
+#include <PubSubClient.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 
-const char* WIFI_SSID = "ชื่อไวไฟโรงเรียนบ้านหาดเค็ด";
-const char* WIFI_PASS = "รหัสผ่านไวไฟ";
-const String SYNC_URL = "${deviceSyncUrl}";
+const char* WIFI_SSID   = "ชื่อไวไฟโรงเรียนบ้านหาดเค็ด";
+const char* WIFI_PASS   = "รหัสผ่านไวไฟ";
+const char* MQTT_HOST   = "${mqHost}";
+const int   MQTT_PORT   = ${mqPort};
+const char* MQTT_USER   = "${mqUser}";
+const char* MQTT_PASS   = "${mqPass}";
+const char* TOPIC_SENS  = "${mqSensorTopic}";
+const char* TOPIC_CTRL  = "${mqControlTopic}";
+const String WEBHOOK_URL = "${deviceWebhookUrl}";
 
 const int VALVE_PIN = ${activeProject.valvePin === 'OUT1' ? 26 : activeProject.valvePin === 'OUT2' ? 27 : 25}; // ${activeProject.valvePin}
 const int SOIL_PIN  = 32; // IN1 (Analog)
+const int LDR_PIN   = 36; // KidBright Onboard LDR
+const unsigned long DB_INTERVAL_MS = ${dbLogIntervalMin * 60 * 1000}UL;
+
+WiFiClient espClient;
+PubSubClient mqtt(espClient);
+String valveState = "OFF";
+unsigned long lastSensorMs = 0, lastDbMs = 0;
+
+void onMqttCallback(char* topic, byte* payload, unsigned int length) {
+  StaticJsonDocument<256> doc;
+  if (!deserializeJson(doc, payload, length)) {
+    String v = doc["valve"] | "OFF";
+    valveState = (v == "ON") ? "ON" : "OFF";
+    digitalWrite(VALVE_PIN, valveState == "ON" ? HIGH : LOW);
+    Serial.println("[MQTT CTRL] Valve=" + valveState);
+  }
+}
+
+void ensureMqtt() {
+  while (!mqtt.connected()) {
+    bool ok = strlen(MQTT_USER) > 0
+      ? mqtt.connect("${activeProject.deviceKey}", MQTT_USER, MQTT_PASS)
+      : mqtt.connect("${activeProject.deviceKey}");
+    if (ok) {
+      mqtt.subscribe(TOPIC_CTRL);
+      Serial.println("MQTT Subscribed: " + String(TOPIC_CTRL));
+    } else {
+      delay(2000);
+    }
+  }
+}
 
 void setup() {
   Serial.begin(115200);
+  Wire.begin(4, 5);
   pinMode(VALVE_PIN, OUTPUT);
   digitalWrite(VALVE_PIN, LOW);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
-  Serial.println("\\nWi-Fi Connected!");
+  mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setCallback(onMqttCallback);
 }
 
 void loop() {
-  if (WiFi.status() == WL_CONNECTED) {
-    int raw = analogRead(SOIL_PIN);
-    int moisture = constrain(map(raw, 4095, 1200, 0, 100), 0, 100);
-    HTTPClient http;
-    http.begin(SYNC_URL + "?moisture=" + String(moisture) + "&temp=29.2&light=650");
-    int code = http.GET();
-    if (code == 200) {
-      StaticJsonDocument<256> doc;
-      deserializeJson(doc, http.getString());
-      String valve = doc["valve"] | "OFF";
-      digitalWrite(VALVE_PIN, valve == "ON" ? HIGH : LOW);
-      Serial.println("Moisture=" + String(moisture) + "% Valve=" + valve);
+  if (!mqtt.connected()) ensureMqtt();
+  mqtt.loop(); // รับคำสั่งจากเว็บ & Telegram เรียลไทม์
+
+  unsigned long now = millis();
+  if (now - lastSensorMs >= 3000) {
+    lastSensorMs = now;
+    int moisture = constrain(map(analogRead(SOIL_PIN), 4095, 1200, 0, 100), 0, 100);
+    int lightLux = constrain(map(analogRead(LDR_PIN), 4095, 0, 0, 1000), 0, 1000);
+    float tempC  = 29.2; // อ่านจาก LM73 I2C 0x4D
+
+    String json = "{\\"soilMoisture\\":" + String(moisture) +
+                  ",\\"temperatureC\\":" + String(tempC, 1) +
+                  ",\\"lightLux\\":" + String(lightLux) +
+                  ",\\"valveStatus\\":\\"" + valveState + "\\"}";
+    mqtt.publish(TOPIC_SENS, json.c_str());
+
+    if (now - lastDbMs >= DB_INTERVAL_MS) {
+      lastDbMs = now;
+      HTTPClient http;
+      http.begin(WEBHOOK_URL);
+      http.addHeader("Content-Type", "application/json");
+      http.POST(json);
+      http.end();
+      Serial.println("[SUPABASE WEBHOOK] Logged telemetry row!");
     }
-    http.end();
   }
-  delay(3000);
 }`
     : '';
 
   const webhookSample = activeProject
-    ? `# 1) KidBright / ESP32 Polling + ส่งค่าเซ็นเซอร์ (1 บล็อก HTTP GET)
-GET ${deviceSyncUrl}?moisture=42&temp=29.5&light=640
+    ? `# 1) MQTT Broker Topics (Real-time 2-Way < 0.2s)
+WebSocket URL : ${activeProject.mqttConfig?.wsUrl || 'wss://broker.hivemq.com:8884/mqtt'}
+Sensor Topic  : ${mqSensorTopic}
+Control Topic : ${mqControlTopic}
 
-# 2) Incoming Webhook (POST JSON จาก ESP32 / LINE / IFTTT)
+# 2) Throttled Telemetry Webhook -> Supabase (ทุก ${dbLogIntervalMin} นาที)
 POST ${deviceWebhookUrl}
 Content-Type: application/json
 
@@ -393,7 +622,13 @@ Content-Type: application/json
   "lightLux": 640,
   "valve": "ON",
   "durationSec": 180
-}`
+}
+
+# 3) KidBright HTTP Polling สำรอง (ใช้แทนได้เมื่อไม่เปิด MQTT)
+GET ${deviceSyncUrl}?moisture=42&temp=29.5&light=640
+
+# 4) Telegram Bot Webhook Endpoint (แจ้งเตือนดินแห้ง + รับคำสั่ง /on /off /status /ai)
+POST ${typeof window !== 'undefined' ? window.location.origin : 'https://krupock.com'}/api/iot-farm/telegram/webhook/${activeProject.id}/${activeProject.telegramConfig?.webhookSecret || ''}`
     : '';
 
   const copyText = (txt: string, label: string) => {
@@ -427,14 +662,14 @@ Content-Type: application/json
           <div className="space-y-1.5 max-w-2xl">
             <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/20 text-[11px] font-extrabold">
               <Sparkles className="w-3.5 h-3.5 text-amber-200" />
-              นวัตกรรมเกษตรอัจฉริยะ ม.3 · บอร์ด KidBright32 (ESP32 Wi-Fi) + โซลินอยด์วาล์ว IoT
+              นวัตกรรมเกษตรอัจฉริยะ ม.3 · Hybrid MQTT Real-time 2 ทาง + Supabase 7-Day + Telegram Bot + Gemini AI
             </span>
             <h1 className="text-xl sm:text-2xl font-black flex items-center gap-2">
               <Cpu className="w-6 h-6 text-amber-300" />
-              ระบบควบคุมการรดน้ำผัก IoT KidBright &amp; ออกแบบแอปมือถือ (QR Code)
+              ระบบรดน้ำผัก IoT KidBright (MQTT 2 ทาง · Telegram · วิเคราะห์พืชด้วย AI)
             </h1>
             <p className="text-xs text-emerald-50/90 leading-relaxed">
-              สั่งเปิด-ปิดโซลินอยด์วาล์วผ่าน Wi-Fi ด้วย Hybrid REST/Webhook API · ให้นักเรียน ม.3 ออกแบบหน้ากากแอปของกลุ่มตัวเอง และแชร์เป็น QR Code ให้เปิดควบคุมบนมือถือได้ทันที
+              สั่งเปิด-ปิดโซลินอยด์วาล์วทันทีผ่าน MQTT WebSocket (mqtt.js) · บันทึกข้อมูลเซนเซอร์ลง Supabase ทุก {dbLogIntervalMin} นาที · แจ้งเตือนและสั่งงานผ่าน Telegram Bot · วิเคราะห์อายุพืชและแนวโน้ม 7 วันด้วย Gemini AI
             </p>
           </div>
 
@@ -475,20 +710,23 @@ Content-Type: application/json
           ))}
         </div>
 
-        {/* 3 Main Sub-Tabs */}
+        {/* 5 Main Sub-Tabs (Complete Hybrid Architecture) */}
         <div className="flex flex-wrap gap-2 pt-1">
           {[
-            { id: 'dashboard' as const, icon: Activity, label: '1. แดชบอร์ดรดน้ำผัก & สั่งงานโซลินอยด์' },
-            { id: 'app_builder' as const, icon: Smartphone, label: '2. ออกแบบหน้ากากแอป ม.3 & แชร์ QR Code' },
-            { id: 'hardware_guide' as const, icon: Code2, label: '3. การเชื่อมต่อ KidBright (Webhook/MQTT) & โค้ด' },
+            { id: 'dashboard' as const, icon: Activity, label: '1. แดชบอร์ดเรียลไทม์ & โซลินอยด์', testId: 'iot-tab-dashboard' },
+            { id: 'growth_ai' as const, icon: Brain, label: '2. วิเคราะห์พืช 7 วัน & Gemini AI', testId: 'iot-tab-growth-ai' },
+            { id: 'mqtt_telegram' as const, icon: Send, label: '3. ตั้งค่า MQTT (WSS) & Telegram Bot', testId: 'iot-tab-mqtt-telegram' },
+            { id: 'app_builder' as const, icon: Smartphone, label: '4. ออกแบบแอป ม.3 & QR Code', testId: 'iot-tab-app-builder' },
+            { id: 'hardware_guide' as const, icon: Code2, label: '5. โค้ด KidBright Hybrid (MQTT+Webhook)', testId: 'iot-tab-hardware' },
           ].map((t) => {
             const Icon = t.icon;
             return (
               <button
                 key={t.id}
                 type="button"
+                data-testid={t.testId}
                 onClick={() => setSubTab(t.id)}
-                className={`px-4 py-2 rounded-full font-black inline-flex items-center gap-1.5 transition cursor-pointer ${
+                className={`px-3.5 py-2 rounded-full font-black inline-flex items-center gap-1.5 transition cursor-pointer ${
                   subTab === t.id
                     ? 'bg-slate-950 text-amber-300 shadow-sm'
                     : 'bg-white/15 hover:bg-white/25 text-white'
@@ -503,11 +741,60 @@ Content-Type: application/json
 
       {activeProject && subTab === 'dashboard' && (
         <div className="space-y-4">
-          {/* KPI Cards */}
+          {/* Hybrid Architecture Live Status Strip (Quick Jump to All 5 Pillars) */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`px-2.5 py-1 rounded-full font-black text-[10.5px] inline-flex items-center gap-1.5 ${
+                  mqttClient.status === 'connected'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                    : mqttClient.status === 'connecting'
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <Radio className="w-3.5 h-3.5" />
+                {mqttClient.status === 'connected'
+                  ? `MQTT WSS ออนไลน์ (${mqControlTopic})`
+                  : mqttClient.status === 'connecting'
+                  ? 'กำลังเชื่อม MQTT WSS...'
+                  : 'โหมด DB Hybrid (กดเชื่อม WSS ได้)'}
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 font-bold text-[10.5px]">
+                Supabase Log ทุก {dbLogIntervalMin} นาที
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950 text-sky-800 dark:text-sky-200 font-bold text-[10.5px]">
+                Telegram: {activeProject.telegramConfig?.enabled ? 'เปิดแจ้งเตือนแล้ว ✅' : 'พร้อมตั้งค่า'}
+              </span>
+              {activeProject.cropProfile && (
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 font-bold text-[10.5px] inline-flex items-center gap-1">
+                  <Sprout className="w-3 h-3" /> {activeProject.cropProfile.cropName} (เริ่มปลูก {activeProject.cropProfile.plantedDate})
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSubTab('mqtt_telegram')}
+                className="px-2.5 py-1 rounded-full bg-indigo-600 text-white font-black text-[10.5px] cursor-pointer hover:bg-indigo-700"
+              >
+                ตั้งค่า MQTT / Telegram
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('growth_ai')}
+                className="px-2.5 py-1 rounded-full bg-violet-600 text-white font-black text-[10.5px] cursor-pointer hover:bg-violet-700"
+              >
+                วิเคราะห์พืชด้วย Gemini AI
+              </button>
+            </div>
+          </div>
+
+          {/* KPI Cards (Live Real-time from MQTT WSS or DB) */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             <div
               className={`rounded-2xl p-4 text-white shadow-md ${
-                activeProject.valveStatus === 'ON'
+                liveValve === 'ON'
                   ? 'bg-gradient-to-br from-emerald-500 to-teal-600'
                   : 'bg-gradient-to-br from-slate-700 to-slate-800'
               }`}
@@ -515,7 +802,7 @@ Content-Type: application/json
               <div className="text-[11px] font-bold opacity-85">สถานะโซลินอยด์วาล์ว</div>
               <div className="text-xl font-black mt-1 flex items-center gap-1.5">
                 <Power className="w-5 h-5" />
-                {activeProject.valveStatus === 'ON' ? 'เปิดรดน้ำ' : 'ปิดวาล์ว'}
+                {liveValve === 'ON' ? 'เปิดรดน้ำ' : 'ปิดวาล์ว'}
               </div>
               <div className="text-[10px] opacity-80 mt-1">
                 ขาควบคุม: {activeProject.valvePin} · โหมด {activeProject.controlMode}
@@ -523,11 +810,17 @@ Content-Type: application/json
             </div>
 
             <div className="rounded-2xl p-4 bg-gradient-to-br from-cyan-600 to-blue-600 text-white shadow-md">
-              <div className="text-[11px] font-bold opacity-85">ความชื้นในดิน (Soil)</div>
-              <div className="text-2xl font-black mt-1 flex items-center gap-1">
-                <Droplets className="w-5 h-5" /> {activeProject.latestTelemetry.soilMoisture}%
+              <div className="text-[11px] font-bold opacity-85 flex items-center justify-between">
+                <span>ความชื้นในดิน (Soil)</span>
+                {mqttClient.liveSensor && <span className="px-1.5 py-0.2 rounded bg-white/25 text-[9px]">LIVE</span>}
               </div>
-              <div className="text-[10px] opacity-80 mt-1">
+              <div className="text-2xl font-black mt-1 flex items-center gap-1">
+                <Droplets className="w-5 h-5" /> {liveMoisture}%
+              </div>
+              <div className="h-1.5 rounded-full bg-white/25 overflow-hidden mt-1.5">
+                <div className="h-full bg-amber-300 rounded-full transition-all" style={{ width: `${Math.min(100, liveMoisture)}%` }} />
+              </div>
+              <div className="text-[10px] opacity-85 mt-1">
                 Auto: &lt;{activeProject.autoMoistureMin}% เปิด · &ge;{activeProject.autoMoistureMax}% ปิด
               </div>
             </div>
@@ -535,7 +828,7 @@ Content-Type: application/json
             <div className="rounded-2xl p-4 bg-gradient-to-br from-orange-500 to-amber-600 text-white shadow-md">
               <div className="text-[11px] font-bold opacity-85">อุณหภูมิแปลงผัก (LM73)</div>
               <div className="text-2xl font-black mt-1 flex items-center gap-1">
-                <Thermometer className="w-5 h-5" /> {activeProject.latestTelemetry.temperatureC}°C
+                <Thermometer className="w-5 h-5" /> {liveTemp}°C
               </div>
               <div className="text-[10px] opacity-80 mt-1">เซ็นเซอร์บนบอร์ด KidBright</div>
             </div>
@@ -543,7 +836,7 @@ Content-Type: application/json
             <div className="rounded-2xl p-4 bg-gradient-to-br from-amber-500 to-yellow-600 text-white shadow-md">
               <div className="text-[11px] font-bold opacity-85">ความเข้มแสง (LDR)</div>
               <div className="text-2xl font-black mt-1 flex items-center gap-1">
-                <Sun className="w-5 h-5" /> {activeProject.latestTelemetry.lightLux} Lux
+                <Sun className="w-5 h-5" /> {liveLight} Lux
               </div>
               <div className="text-[10px] opacity-80 mt-1">ปริมาณน้ำวันนี้ {activeProject.latestTelemetry.waterFlowLitersToday} ลิตร</div>
             </div>
@@ -551,7 +844,8 @@ Content-Type: application/json
             <div className="rounded-2xl p-4 bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-md col-span-2 lg:col-span-1">
               <div className="text-[11px] font-bold opacity-85">การเชื่อมต่อ KidBright</div>
               <div className="text-lg font-black mt-1 flex items-center gap-1.5">
-                <Wifi className="w-5 h-5 text-emerald-300" /> ออนไลน์
+                <Wifi className="w-5 h-5 text-emerald-300" />
+                {mqttClient.status === 'connected' ? 'WSS Real-time' : 'ออนไลน์ (DB)'}
               </div>
               <div className="text-[10px] opacity-80 mt-1 font-mono">
                 Key: {activeProject.deviceKey}
@@ -565,7 +859,7 @@ Content-Type: application/json
             <div className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Radio className="w-4 h-4 text-emerald-600" /> สั่งงานโซลินอยด์วาล์วผ่านอินเทอร์เน็ต
+                  <Radio className="w-4 h-4 text-emerald-600" /> สั่งงานโซลินอยด์วาล์ว 2 ทาง (MQTT + DB)
                 </h3>
                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[10px]">
                   {activeProject.valvePin}
@@ -574,21 +868,22 @@ Content-Type: application/json
 
               <button
                 type="button"
+                data-testid="iot-valve-toggle-btn"
                 disabled={commandMutation.isPending}
                 onClick={() =>
-                  commandMutation.mutate({
-                    valveStatus: activeProject.valveStatus === 'ON' ? 'OFF' : 'ON',
+                  dispatchValveCommand({
+                    valveStatus: liveValve === 'ON' ? 'OFF' : 'ON',
                     durationSec: quickDuration,
                   })
                 }
                 className={`w-full py-4 rounded-2xl font-black text-base text-white shadow-lg transition flex items-center justify-center gap-2 cursor-pointer ${
-                  activeProject.valveStatus === 'ON'
+                  liveValve === 'ON'
                     ? 'bg-gradient-to-r from-rose-500 to-red-600'
                     : 'bg-gradient-to-r from-emerald-500 to-teal-600'
                 }`}
               >
                 <Power className="w-5 h-5" />
-                {activeProject.valveStatus === 'ON'
+                {liveValve === 'ON'
                   ? 'กดเพื่อปิดโซลินอยด์วาล์วทันที'
                   : `กดเพื่อเปิดรดน้ำผัก (${Math.round(quickDuration / 60)} นาที)`}
               </button>
@@ -630,7 +925,7 @@ Content-Type: application/json
                   <button
                     type="button"
                     onClick={() =>
-                      commandMutation.mutate({
+                      dispatchValveCommand({
                         controlMode: activeProject.controlMode === 'AUTO' ? 'MANUAL' : 'AUTO',
                       })
                     }
@@ -768,7 +1063,93 @@ Content-Type: application/json
         </div>
       )}
 
-      {/* TAB 2: STUDENT MOBILE APP FACEPLATE BUILDER & QR CODE SHARING */}
+      {/* TAB 2: 7-DAY CROP GROWTH ANALYTICS, SUPABASE DB TABLE & GEMINI AI */}
+      {activeProject && subTab === 'growth_ai' && (
+        <IotGrowthAnalyticsAiPanel
+          projectId={activeProject.id}
+          deviceKey={activeProject.deviceKey}
+          cropProfile={activeProject.cropProfile}
+          cropPresets={cropPresets}
+          lastAiAdvice={activeProject.lastAiAdvice}
+          dbLogIntervalMin={dbLogIntervalMin}
+          latestTelemetry={{
+            soilMoisture: liveMoisture,
+            temperatureC: liveTemp,
+            lightLux: liveLight,
+          }}
+          onSaveCropProfile={(profile, applyAutoRule) => {
+            saveConfigMutation.mutate({
+              cropType: profile.cropName,
+              cropProfile: profile,
+              ...(applyAutoRule
+                ? {
+                    autoMoistureMin: profile.optimalMoistureMin,
+                    autoMoistureMax: profile.optimalMoistureMax,
+                    controlMode: 'AUTO',
+                  }
+                : {}),
+            });
+          }}
+          onApplyAiThresholds={(minVal, maxVal) => {
+            setAutoMinDraft(minVal);
+            setAutoMaxDraft(maxVal);
+            saveConfigMutation.mutate({
+              autoMoistureMin: minVal,
+              autoMoistureMax: maxVal,
+              controlMode: 'AUTO',
+            });
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {/* TAB 3: MQTT REAL-TIME BROKER (WSS) & TELEGRAM BOT WEBHOOK */}
+      {activeProject && subTab === 'mqtt_telegram' && (
+        <IotMqttTelegramPanel
+          projectId={activeProject.id}
+          shareCode={activeProject.shareCode}
+          valvePin={activeProject.valvePin}
+          mqttConfig={activeProject.mqttConfig}
+          telegramConfig={activeProject.telegramConfig}
+          mqttStatus={mqttClient.status}
+          mqttError={mqttClient.errorMessage}
+          mqttMessages={mqttClient.messages}
+          onConnectMqtt={mqttClient.connect}
+          onDisconnectMqtt={mqttClient.disconnect}
+          onClearMqttLog={mqttClient.clearMessages}
+          onPublishTestSensor={() => {
+            const randM = Math.max(25, Math.min(85, Math.round(38 + Math.random() * 35)));
+            const ok = mqttClient.publishTestSensor({
+              soilMoisture: randM,
+              temperatureC: Number((27.5 + Math.random() * 5).toFixed(1)),
+              lightLux: Math.round(480 + Math.random() * 420),
+              valveStatus: liveValve,
+            });
+            showToast(
+              ok
+                ? `ส่งค่าเซนเซอร์จำลอง (${randM}%) ขึ้น Topic ${mqSensorTopic} แล้ว — ดูเกจขยับทันที!`
+                : 'กรุณาเชื่อมต่อ MQTT WSS ก่อนส่งข้อความทดสอบ'
+            );
+          }}
+          onPublishTestControl={(valve) => {
+            dispatchValveCommand({ valveStatus: valve, durationSec: quickDuration });
+          }}
+          onSaveMqtt={(cfg) => {
+            saveConfigMutation.mutate({
+              protocolMode: 'HYBRID',
+              mqttBrokerUrl: cfg.wsUrl,
+              mqttTopic: cfg.controlTopic,
+              mqttConfig: cfg,
+            });
+          }}
+          onSaveTelegram={(cfg) => {
+            saveConfigMutation.mutate({ telegramConfig: cfg });
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {/* TAB 4: STUDENT MOBILE APP FACEPLATE BUILDER & QR CODE SHARING */}
       {activeProject && faceplateDraft && subTab === 'app_builder' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left: Student App Designer Controls */}
@@ -1028,47 +1409,58 @@ Content-Type: application/json
         </div>
       )}
 
-      {/* TAB 3: KIDBRIGHT ARCHITECTURE (WEBHOOK / HTTP POLLING vs MQTT) & CODE GENERATOR */}
+      {/* TAB 5: HYBRID ARCHITECTURE (MQTT + SUPABASE WEBHOOK + TELEGRAM) & KIDBRIGHT CODE */}
       {activeProject && subTab === 'hardware_guide' && (
         <div className="space-y-4">
           {/* Architecture Recommendation Banner */}
           <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 to-sky-50 dark:from-indigo-950/40 dark:to-sky-950/30 p-5 space-y-3">
             <h3 className="text-base font-black text-indigo-900 dark:text-indigo-200 flex items-center gap-2">
               <Cpu className="w-5 h-5 text-indigo-600" />
-              คำตอบเชิงสถาปัตยกรรม: วิธีควบคุมบอร์ด KidBright ผ่าน Wi-Fi IoT ที่สมบูรณ์แบบที่สุดบน KRUPOCK.COM
+              สถาปัตยกรรม Hybrid สำหรับโครงงาน ม.3: MQTT เรียลไทม์ 2 ทาง + Supabase Webhook + Telegram Bot
             </h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div className="rounded-xl bg-white dark:bg-slate-900 border-2 border-emerald-500 p-3.5 space-y-1.5 shadow-sm">
                 <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
-                  แนะนำอันดับ 1 (พร้อมใช้ทันที 100%)
+                  1–2. MQTT Real-time (&lt;0.2s)
                 </span>
                 <div className="font-black text-sm text-slate-900 dark:text-white">
-                  HTTP REST Polling + Incoming Webhook
+                  HiveMQ / NETPIE + mqtt.js (WSS)
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                  บอร์ด KidBright (ESP32) ยิงคำขอ <code>HTTP GET /sync</code> ทุก 2–3 วินาทีผ่าน Wi-Fi โรงเรียน ส่งค่าความชื้น/อุณหภูมิขึ้นเว็บและรับคำสั่งเปิด-ปิดวาล์วกลับในคำขอเดียว ทำงานกับ Vercel Serverless ได้ 100% <b>ไม่ต้องสมัคร Broker หรือเปิดพอร์ต Router เพิ่ม</b>
+                  KidBright ส่งค่าขึ้น <code>{mqSensorTopic}</code> และรอรับคำสั่งเปิด-ปิดวาล์วที่ <code>{mqControlTopic}</code> หน้าเว็บเชื่อมผ่าน WSS ให้เกจขยับและสั่งงานได้ทันที
+                </p>
+              </div>
+              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-black">
+                  3. Database &amp; Webhook
+                </span>
+                <div className="font-black text-sm text-slate-900 dark:text-white">
+                  บันทึกทุก {dbLogIntervalMin} นาทีลง Supabase
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  ส่ง JSON มาที่ <code>/device/{activeProject.deviceKey}/webhook</code> ตามรอบ 5–15 นาที เพื่อเก็บประวัติ 7 วันโดยไม่ให้ฐานข้อมูลเต็มเร็ว
                 </p>
               </div>
               <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
                 <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-black">
-                  ทางเลือกเรียลไทม์ (&lt;0.2 วินาที)
+                  4. Telegram Bot Webhook
                 </span>
                 <div className="font-black text-sm text-slate-900 dark:text-white">
-                  MQTT Broker (NETPIE 2020 / HiveMQ)
+                  แจ้งเตือนดินแห้ง &amp; สั่ง /on /off
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                  สั่งงานทันทีแบบ Push ไม่ต้องรอ Polling เหมาะกับงานแข่งขันระดับประเทศ ใช้ร่วมกับปลั๊กอิน MQTT ใน KidBright IDE / MicroBlock ได้ทันที (Topic: <code>{activeProject.mqttTopic}</code>)
+                  แจ้งเตือนเข้าแชตทันทีเมื่อดินแห้ง และเมื่อพิมพ์ <code>/on</code> <code>/off</code> Webhook จะส่งคำสั่งต่อไปยัง MQTT Broker ทันที
                 </p>
               </div>
               <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
                 <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
-                  การต่อวงจรโซลินอยด์วาล์ว 12V
+                  การต่อวงจรโซลินอยด์ 12V
                 </span>
                 <div className="font-black text-sm text-slate-900 dark:text-white">
-                  KidBright OUT1 → Relay 5V → Solenoid 12V
+                  OUT1 → Relay 5V → Solenoid 12V
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                  ต่อขา <b>OUT1 (GPIO26)</b> เข้าโมดูล Relay 5V (ห้ามต่อโซลินอยด์ตรงเข้าบอร์ด) แล้วใช้ Adapter 12V 2A จ่ายไฟผ่านหน้าสัมผัส NO/COM ของรีเลย์ไปยังโซลินอยด์วาล์ว 12V และต่อเซ็นเซอร์ความชื้นดินเข้าช่อง <b>IN1 (GPIO32)</b>
+                  ต่อขา <b>{activeProject.valvePin}</b> เข้า Relay 5V (ห้ามต่อตรง) ใช้ Adapter 12V 2A ผ่าน NO/COM · เซ็นเซอร์ดินเข้า <b>IN1 (GPIO32)</b> + LM73/LDR บนบอร์ด
                 </p>
               </div>
             </div>
@@ -1079,9 +1471,9 @@ Content-Type: application/json
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  { id: 'micropython' as const, label: 'MicroPython (MicroBlock IDE)' },
-                  { id: 'arduino' as const, label: 'Arduino C++ (KB-IDE / ESP32)' },
-                  { id: 'webhook' as const, label: 'Webhook & REST API URL' },
+                  { id: 'micropython_hybrid' as const, label: 'MicroPython Hybrid (MQTT + Webhook)' },
+                  { id: 'arduino_hybrid' as const, label: 'Arduino C++ Hybrid (PubSubClient + HTTP)' },
+                  { id: 'webhook' as const, label: 'MQTT Topics & Webhook Endpoints' },
                 ].map((c) => (
                   <button
                     key={c.id}
@@ -1102,12 +1494,12 @@ Content-Type: application/json
                   type="button"
                   onClick={() =>
                     copyText(
-                      codeLang === 'micropython'
+                      codeLang === 'micropython_hybrid'
                         ? microPythonCode
-                        : codeLang === 'arduino'
+                        : codeLang === 'arduino_hybrid'
                         ? arduinoCode
                         : webhookSample,
-                      'โค้ด KidBright'
+                      'โค้ด KidBright Hybrid'
                     )
                   }
                   className="px-4 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
@@ -1118,9 +1510,9 @@ Content-Type: application/json
             </div>
 
             <pre className="rounded-2xl bg-slate-950 text-emerald-300 p-4 text-[11px] font-mono overflow-x-auto leading-relaxed">
-              {codeLang === 'micropython'
+              {codeLang === 'micropython_hybrid'
                 ? microPythonCode
-                : codeLang === 'arduino'
+                : codeLang === 'arduino_hybrid'
                 ? arduinoCode
                 : webhookSample}
             </pre>
@@ -1154,14 +1546,39 @@ Content-Type: application/json
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold"
                 />
               </label>
-              <label className="space-y-1 block">
-                <span className="font-bold">ชนิดผักที่ปลูก</span>
-                <input
-                  value={newProj.cropType}
-                  onChange={(e) => setNewProj({ ...newProj, cropType: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2"
-                />
-              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="space-y-1 block">
+                  <span className="font-bold">ชนิดผักที่ปลูก (Crop Profile)</span>
+                  <select
+                    value={newProj.cropPresetKey}
+                    onChange={(e) => {
+                      const found = cropPresets.find((c) => c.key === e.target.value);
+                      setNewProj({
+                        ...newProj,
+                        cropPresetKey: e.target.value,
+                        cropType: found?.nameTh || newProj.cropType,
+                        cropEmoji: found?.emoji || newProj.cropEmoji,
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-bold"
+                  >
+                    {cropPresets.map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {c.emoji} {c.nameTh} ({c.harvestDays} วัน)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1 block">
+                  <span className="font-bold">วันที่เริ่มปลูก</span>
+                  <input
+                    type="date"
+                    value={newProj.plantedDate}
+                    onChange={(e) => setNewProj({ ...newProj, plantedDate: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono font-bold"
+                  />
+                </label>
+              </div>
               <label className="space-y-1 block">
                 <span className="font-bold">รายชื่อกลุ่มนักเรียน ม.3</span>
                 <input
