@@ -128,9 +128,15 @@ interface PublicSmartFarmProjectDto {
     buttonLabelOff: string;
   };
   publicMqtt: {
+    provider?: string;
     wsUrl: string;
+    tcpHost?: string;
+    tcpPort?: number;
+    clientIdPrefix?: string;
     sensorTopic: string;
     controlTopic: string;
+    simpleControlTopic?: string;
+    controlPayloadFormat?: 'JSON_AND_CMD' | 'NUMERIC_1_0' | 'PLAIN_ON_OFF';
     autoConnectWs: boolean;
   } | null;
   recentTelemetry: Array<{
@@ -224,6 +230,10 @@ export const PublicSmartFarmPage: React.FC<{
       wsUrl: activeProject.publicMqtt.wsUrl,
       sensorTopic: activeProject.publicMqtt.sensorTopic,
       controlTopic: activeProject.publicMqtt.controlTopic,
+      simpleControlTopic:
+        activeProject.publicMqtt.simpleControlTopic ||
+        `${activeProject.publicMqtt.controlTopic}/cmd`,
+      controlPayloadFormat: activeProject.publicMqtt.controlPayloadFormat || 'JSON_AND_CMD',
       clientIdPrefix: `krupock_pub_${activeProject.shareCode}`,
       autoConnectWs: activeProject.publicMqtt.autoConnectWs,
     };
@@ -232,6 +242,8 @@ export const PublicSmartFarmPage: React.FC<{
     activeProject?.publicMqtt?.wsUrl,
     activeProject?.publicMqtt?.sensorTopic,
     activeProject?.publicMqtt?.controlTopic,
+    activeProject?.publicMqtt?.simpleControlTopic,
+    activeProject?.publicMqtt?.controlPayloadFormat,
   ]);
 
   const mqttClient = useIotMqttClient(mqttConfig);
@@ -777,6 +789,68 @@ export const PublicSmartFarmPage: React.FC<{
                       </p>
                     </div>
                   </div>
+
+                  {/* Public Read-Only MQTT Reference URL & microBlock IDE Info */}
+                  {activeProject.publicMqtt && (
+                    <div
+                      data-testid="public-farm-mqtt-ref-card"
+                      className="rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-900 p-3 space-y-2 mt-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="text-[11px] font-black text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                          <Radio className="w-3.5 h-3.5 text-emerald-600" />
+                          ข้อมูลอ้างอิง MQTT Reference URL (KidBright32 · microBlock IDE)
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                          TCP {activeProject.publicMqtt.tcpHost || 'broker.hivemq.com'}:
+                          {activeProject.publicMqtt.tcpPort || 1883}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10.5px]">
+                        {[
+                          { label: 'Reference WSS URL', val: activeProject.publicMqtt.wsUrl },
+                          {
+                            label: 'Topic ขาขึ้น (Sensor)',
+                            val: activeProject.publicMqtt.sensorTopic,
+                          },
+                          {
+                            label: 'Topic ขาลง (JSON)',
+                            val: activeProject.publicMqtt.controlTopic,
+                          },
+                          {
+                            label: 'Topic ขาลง microBlock (1/0)',
+                            val:
+                              activeProject.publicMqtt.simpleControlTopic ||
+                              `${activeProject.publicMqtt.controlTopic}/cmd`,
+                          },
+                        ].map((row) => (
+                          <div
+                            key={row.label}
+                            className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 flex items-center justify-between gap-1.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[9.5px] font-bold text-slate-500">
+                                {row.label}
+                              </div>
+                              <div className="font-mono font-bold text-slate-800 dark:text-emerald-200 truncate">
+                                {row.val}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(row.val);
+                                showToast(`คัดลอก ${row.label} แล้ว!`);
+                              }}
+                              className="p-1 rounded-lg hover:bg-emerald-100 text-slate-600 cursor-pointer shrink-0"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

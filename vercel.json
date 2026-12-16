@@ -19,6 +19,13 @@
           "type": "schedule/v1beta"
         }
       ]
+    },
+    "api/jobs/iot-farm-autorun.mjs": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
   },
   "schedules": {
@@ -31,6 +38,11 @@
       "schedule": "0 2 1,16 * *",
       "timezone": "Asia/Bangkok",
       "function": "api/jobs/supabase-auto-backup"
+    },
+    "iot-farm-telegram-autorun": {
+      "schedule": "*/15 * * * *",
+      "timezone": "Asia/Bangkok",
+      "function": "api/jobs/iot-farm-autorun"
     }
   },
   "rewrites": [

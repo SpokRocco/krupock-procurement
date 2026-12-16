@@ -6,8 +6,11 @@ export interface MqttClientConfigInput {
   username?: string;
   password?: string;
   clientIdPrefix?: string;
+  exactClientId?: boolean;
   sensorTopic: string;
   controlTopic: string;
+  simpleControlTopic?: string;
+  controlPayloadFormat?: 'JSON_AND_CMD' | 'NUMERIC_1_0' | 'PLAIN_ON_OFF';
   autoConnectWs?: boolean;
 }
 
@@ -102,7 +105,11 @@ export function useIotMqttClient(
     const wsUrl = config.wsUrl.trim();
     const sensorTopic = config.sensorTopic.trim() || 'farm/sensor';
     const controlTopic = config.controlTopic.trim() || 'farm/control';
-    const clientId = `${(config.clientIdPrefix || 'krupock_web').replace(/[^a-zA-Z0-9_-]/g, '')}_${Math.random().toString(36).slice(2, 7)}`;
+    const simpleControlTopic = (config.simpleControlTopic || `${controlTopic}/cmd`).trim();
+    const rawPrefix = (config.clientIdPrefix || 'krupock_web').trim();
+    const clientId = config.exactClientId
+      ? rawPrefix || 'krupock_exact_client'
+      : `${rawPrefix.replace(/[^a-zA-Z0-9_-]/g, '')}_${Math.random().toString(36).slice(2, 7)}`;
 
     try {
       const client = mqtt.connect(wsUrl, {
@@ -118,11 +125,18 @@ export function useIotMqttClient(
       client.on('connect', () => {
         setStatus('connected');
         setErrorMessage('');
-        client.subscribe([sensorTopic, controlTopic], { qos: 0 }, (err) => {
+        const topicsToSub = Array.from(
+          new Set(
+            [sensorTopic, controlTopic, simpleControlTopic].filter(
+              (t) => Boolean(t) && !(wsUrl.includes('netpie.io') && t.endsWith('/cmd'))
+            )
+          )
+        );
+        client.subscribe(topicsToSub, { qos: 0 }, (err) => {
           if (err) {
             setErrorMessage(`Subscribe ไม่สำเร็จ: ${err.message}`);
           } else {
-            pushMessage('IN', 'SYSTEM', `เชื่อมต่อ WSS สำเร็จ · Subscribe: ${sensorTopic}, ${controlTopic}`);
+            pushMessage('IN', 'SYSTEM', `เชื่อมต่อ WSS สำเร็จ · Subscribe: ${topicsToSub.join(', ')}`);
           }
         });
       });
@@ -141,11 +155,55 @@ export function useIotMqttClient(
       });
 
       client.on('message', (topic, buf) => {
-        const rawStr = buf.toString();
+        const rawStr = buf.toString().trim();
         pushMessage('IN', topic, rawStr);
+
+        const isSensorTopic =
+          topic === sensorTopic || topic.endsWith('/sensor') || topic.endsWith('farm/sensor');
+        const isControlTopic =
+          topic === controlTopic ||
+          topic === simpleControlTopic ||
+          topic.endsWith('/control') ||
+          topic.endsWith('/control/cmd') ||
+          topic.endsWith('farm/control');
+
+        // 1) Handle simple plain-text or numeric valve commands ("1", "0", "ON", "OFF") from microBlock IDE
+        const upper = rawStr.toUpperCase();
+        if (isControlTopic && (upper === 'ON' || upper === '1' || upper === 'OFF' || upper === '0')) {
+          const v: 'ON' | 'OFF' = upper === 'ON' || upper === '1' ? 'ON' : 'OFF';
+          setLiveValveState(v);
+          onControlRef.current?.(v, { valve: v });
+          return;
+        }
+
+        // 2) Handle simple microBlock IDE plain number ("48") or CSV ("48,29.5,640" or "48,29.5,640,ON") on sensorTopic
+        if (isSensorTopic && !rawStr.startsWith('{')) {
+          const parts = rawStr.split(',').map((s) => s.trim());
+          const m = Number(parts[0]);
+          if (Number.isFinite(m)) {
+            const t = parts[1] !== undefined ? Number(parts[1]) : undefined;
+            const l = parts[2] !== undefined ? Number(parts[2]) : undefined;
+            const vRaw = (parts[3] || '').toUpperCase();
+            const frame: LiveMqttSensorFrame = {
+              soilMoisture: Math.max(0, Math.min(100, Number(m.toFixed(1)))),
+              temperatureC: t !== undefined && Number.isFinite(t) ? Number(t.toFixed(1)) : undefined,
+              lightLux: l !== undefined && Number.isFinite(l) ? Math.round(l) : undefined,
+              valveStatus:
+                vRaw === 'ON' || vRaw === '1' ? 'ON' : vRaw === 'OFF' || vRaw === '0' ? 'OFF' : undefined,
+              receivedAt: new Date().toISOString(),
+            };
+            setLiveSensor(frame);
+            if (frame.valveStatus) setLiveValveState(frame.valveStatus);
+            onSensorRef.current?.(frame);
+            return;
+          }
+        }
+
+        // 3) Handle structured JSON payloads
         try {
           const parsed = JSON.parse(rawStr) as Record<string, unknown>;
-          if (topic === sensorTopic || topic.endsWith('/sensor') || topic.endsWith('farm/sensor')) {
+          if (typeof parsed !== 'object' || parsed === null) return;
+          if (isSensorTopic) {
             const m = Number(parsed.soilMoisture ?? parsed.moisture ?? parsed.soil);
             const t = parsed.temperatureC ?? parsed.temp;
             const l = parsed.lightLux ?? parsed.light;
@@ -165,27 +223,33 @@ export function useIotMqttClient(
               onSensorRef.current?.(frame);
             }
           }
-          if (topic === controlTopic || topic.endsWith('/control') || topic.endsWith('farm/control')) {
+          if (isControlTopic) {
             const v = parsed.valve ?? parsed.valveStatus;
-            if (v === 'ON' || v === 'OFF') {
-              setLiveValveState(v);
-              onControlRef.current?.(v, parsed);
+            if (v === 'ON' || v === 'OFF' || v === 1 || v === 0) {
+              const norm: 'ON' | 'OFF' = v === 'ON' || v === 1 ? 'ON' : 'OFF';
+              setLiveValveState(norm);
+              onControlRef.current?.(norm, parsed);
             }
           }
         } catch {
-          // Handle plain text ON/OFF payloads too
-          const trimmed = rawStr.trim().toUpperCase();
-          if (topic === controlTopic && (trimmed === 'ON' || trimmed === 'OFF')) {
-            setLiveValveState(trimmed);
-            onControlRef.current?.(trimmed, { valve: trimmed });
-          }
+          // ignore non-JSON informational text
         }
       });
     } catch (err) {
       setStatus('error');
       setErrorMessage(err instanceof Error ? err.message : 'ไม่สามารถสร้างการเชื่อมต่อ MQTT ได้');
     }
-  }, [config?.wsUrl, config?.username, config?.password, config?.clientIdPrefix, config?.sensorTopic, config?.controlTopic, pushMessage]);
+  }, [
+    config?.wsUrl,
+    config?.username,
+    config?.password,
+    config?.clientIdPrefix,
+    config?.exactClientId,
+    config?.sensorTopic,
+    config?.controlTopic,
+    config?.simpleControlTopic,
+    pushMessage,
+  ]);
 
   useEffect(() => {
     setLiveSensor(null);
@@ -210,15 +274,49 @@ export function useIotMqttClient(
   const publishControl = useCallback(
     (payload: Record<string, unknown>): boolean => {
       if (!clientRef.current || status !== 'connected' || !config?.controlTopic) return false;
-      const body = JSON.stringify({ ...payload, ts: Date.now() });
-      clientRef.current.publish(config.controlTopic, body, { qos: 1 });
-      pushMessage('OUT', config.controlTopic, body);
+      const fmt = config.controlPayloadFormat || 'JSON_AND_CMD';
+      const isOn = String(payload.valve || '').toUpperCase() === 'ON';
+      const jsonBody = JSON.stringify({ ...payload, ts: Date.now() });
+      const primaryBody =
+        fmt === 'NUMERIC_1_0'
+          ? isOn
+            ? '1'
+            : '0'
+          : fmt === 'PLAIN_ON_OFF'
+          ? isOn
+            ? 'ON'
+            : 'OFF'
+          : jsonBody;
+
+      clientRef.current.publish(config.controlTopic, primaryBody, { qos: 0 });
+      pushMessage('OUT', config.controlTopic, primaryBody);
+
+      // Mirror "1"/"0" on simpleControlTopic for microBlock IDE Block Mode
+      const simpleTopic = (config.simpleControlTopic || `${config.controlTopic}/cmd`).trim();
+      if (
+        fmt === 'JSON_AND_CMD' &&
+        simpleTopic &&
+        simpleTopic !== config.controlTopic &&
+        !config.wsUrl.includes('netpie.io')
+      ) {
+        const simpleVal = isOn ? '1' : '0';
+        clientRef.current.publish(simpleTopic, simpleVal, { qos: 0 });
+        pushMessage('OUT', simpleTopic, simpleVal);
+      }
+
       if (payload.valve === 'ON' || payload.valve === 'OFF') {
         setLiveValveState(payload.valve);
       }
       return true;
     },
-    [status, config?.controlTopic, pushMessage]
+    [
+      status,
+      config?.controlTopic,
+      config?.simpleControlTopic,
+      config?.controlPayloadFormat,
+      config?.wsUrl,
+      pushMessage,
+    ]
   );
 
   const publishTestSensor = useCallback(

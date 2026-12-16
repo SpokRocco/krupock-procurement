@@ -6,6 +6,7 @@ import {
   insertIotTelemetryLogToSupabase,
 } from '../store/supabaseAdapter.js';
 import {
+  benchmarkAlternativeBrokers,
   buildDefaultCropProfile,
   buildDefaultMqttConfig,
   buildDefaultTelegramConfig,
@@ -14,11 +15,14 @@ import {
   computeCropAgeAndStage,
   CROP_PRESET_PROFILES,
   findCropPreset,
+  getTelegramBotWebhookStatus,
   hydrateProjectHybridConfig,
   publishMqttControlCommand,
   registerTelegramWebhook,
+  resolveCanonicalApiOrigin,
   runGeminiCropGrowthAnalysis,
   sendTelegramMessage,
+  testMqttBrokerConnection,
 } from '../services/iotMqttTelegramService.js';
 import type {
   IotFarmProjectEntity,
@@ -175,12 +179,12 @@ async function pushTelemetryAndEvaluate(
     };
     db.iotWateringLogs = [logEntry, ...(db.iotWateringLogs || [])].slice(0, 150);
 
-    // Bridge auto valve transitions to MQTT control topic when enabled
+    // Bridge auto valve transitions to MQTT control topic when enabled (awaited for Vercel Serverless)
     if (project.mqttConfig?.autoPublishFromServer) {
-      void publishMqttControlCommand(
+      await publishMqttControlCommand(
         project,
         buildValvePinPayload(project, project.defaultDurationSec, 'AUTO_ENGINE')
-      );
+      ).catch(() => {});
     }
   }
 
@@ -666,14 +670,14 @@ iotFarmRouter.post('/projects/:id/command', authenticateJwt, async (req: Authent
     };
     db.iotWateringLogs = [logEntry, ...(db.iotWateringLogs || [])].slice(0, 150);
 
-    // Also notify Telegram if notifyOnValveChange is enabled
+    // Also notify Telegram if notifyOnValveChange is enabled (awaited for Vercel Serverless)
     const tg = project.telegramConfig;
     if (tg?.enabled && tg.notifyOnValveChange && tg.botToken && tg.chatId) {
-      void sendTelegramMessage(
+      await sendTelegramMessage(
         tg.botToken,
         tg.chatId,
         `${b.valveStatus === 'ON' ? '💧 เปิดรดน้ำ' : '🛑 ปิดวาล์ว'} · <b>${project.projectName}</b> (${project.valvePin})\nโดย ${req.authUser?.fullName || 'ผู้ดูแลระบบ'} · ความชื้น ${project.latestTelemetry.soilMoisture}%`
-      );
+      ).catch(() => {});
     }
   }
 
@@ -821,7 +825,39 @@ iotFarmRouter.post('/projects/:id/ai-analyze', authenticateJwt, async (req, res)
 });
 
 // ============================================================================
-// 1C. TELEGRAM BOT SETUP, TEST ALERT & COMMAND SIMULATOR
+// 1C-0. LIVE MQTT BROKER, TCP PORT & DOWNLINK TOPIC DIAGNOSTICS
+// ============================================================================
+iotFarmRouter.post('/projects/:id/mqtt/test-connection', authenticateJwt, async (req, res) => {
+  const db = getDb();
+  const project = (db.iotFarmProjects || []).find((p) => p.id === req.params.id);
+  if (!project) {
+    res.status(404).json({ ok: false, error: 'ไม่พบโปรเจกต์ IoT' });
+    return;
+  }
+  hydrateProjectHybridConfig(project);
+  const b = req.body || {};
+  const effectiveCfg = {
+    ...project.mqttConfig!,
+    ...(b.mqttConfig || {}),
+    tcpPort: Number(b.mqttConfig?.tcpPort ?? project.mqttConfig!.tcpPort) || 1883,
+  };
+  const report = await testMqttBrokerConnection(effectiveCfg);
+  res.json({ ok: true, report });
+});
+
+iotFarmRouter.post('/projects/:id/mqtt/benchmark-brokers', authenticateJwt, async (req, res) => {
+  const db = getDb();
+  const project = (db.iotFarmProjects || []).find((p) => p.id === req.params.id);
+  if (!project) {
+    res.status(404).json({ ok: false, error: 'ไม่พบโปรเจกต์ IoT' });
+    return;
+  }
+  const results = await benchmarkAlternativeBrokers(project.shareCode);
+  res.json({ ok: true, results });
+});
+
+// ============================================================================
+// 1C. TELEGRAM BOT SETUP, LIVE WEBHOOK HEALTH, AUTORUN & COMMAND SIMULATOR
 // ============================================================================
 iotFarmRouter.post('/projects/:id/telegram/setup-webhook', authenticateJwt, async (req, res) => {
   const db = getDb();
@@ -837,9 +873,9 @@ iotFarmRouter.post('/projects/:id/telegram/setup-webhook', authenticateJwt, asyn
   if (token) project.telegramConfig!.botToken = token;
   if (chatId) project.telegramConfig!.chatId = chatId;
 
-  const publicOrigin = String(
-    b.publicBaseUrl || `${req.protocol}://${req.get('host') || 'krupock.com'}`
-  ).replace(/\/$/, '');
+  const publicOrigin = resolveCanonicalApiOrigin(
+    b.publicBaseUrl || `${req.protocol}://${req.get('host') || 'www.krupock.com'}`
+  );
   const webhookUrl = `${publicOrigin}/api/iot-farm/telegram/webhook/${project.id}/${project.telegramConfig!.webhookSecret}`;
 
   const result = await registerTelegramWebhook(token, webhookUrl);
@@ -856,6 +892,103 @@ iotFarmRouter.post('/projects/:id/telegram/setup-webhook', authenticateJwt, asyn
     botUsername: result.botUsername || '',
     description: result.description || '',
     error: result.error,
+    project,
+  });
+});
+
+iotFarmRouter.post('/projects/:id/telegram/status', authenticateJwt, async (req, res) => {
+  const db = getDb();
+  const project = (db.iotFarmProjects || []).find((p) => p.id === req.params.id);
+  if (!project) {
+    res.status(404).json({ ok: false, error: 'ไม่พบโปรเจกต์ IoT' });
+    return;
+  }
+  hydrateProjectHybridConfig(project);
+  const b = req.body || {};
+  const token = String(b.botToken || project.telegramConfig?.botToken || '').trim();
+  const publicOrigin = resolveCanonicalApiOrigin(
+    b.publicBaseUrl || `${req.protocol}://${req.get('host') || 'www.krupock.com'}`
+  );
+  const expectedWebhookUrl = `${publicOrigin}/api/iot-farm/telegram/webhook/${project.id}/${project.telegramConfig!.webhookSecret}`;
+  const status = await getTelegramBotWebhookStatus(token, expectedWebhookUrl);
+  res.json({
+    ok: true,
+    status,
+    autorunSchedule: {
+      cron: '*/15 * * * *',
+      timezone: 'Asia/Bangkok',
+      functionPath: 'api/jobs/iot-farm-autorun',
+      lastAutorunAt: project.telegramConfig?.lastAutorunAt || null,
+      lastAutorunSummary: project.telegramConfig?.lastAutorunSummary || null,
+    },
+  });
+});
+
+iotFarmRouter.post('/projects/:id/telegram/autorun-check', authenticateJwt, async (req, res) => {
+  const db = getDb();
+  const project = (db.iotFarmProjects || []).find((p) => p.id === req.params.id);
+  if (!project) {
+    res.status(404).json({ ok: false, error: 'ไม่พบโปรเจกต์ IoT' });
+    return;
+  }
+  hydrateProjectHybridConfig(project);
+  const actions: string[] = [];
+  const nowIso = new Date().toISOString();
+
+  // 1) Check valve expiry auto-shutoff
+  if (checkValveExpiry(project)) {
+    actions.push('ตรวจพบวาล์วครบเวลาที่ตั้งไว้ → ปิดวาล์วอัตโนมัติ (OFF)');
+    if (project.mqttConfig?.autoPublishFromServer) {
+      const pub = await publishMqttControlCommand(
+        project,
+        buildValvePinPayload(project, 0, 'AUTORUN_SHUTOFF')
+      );
+      actions.push(`ส่งคำสั่งปิดวาล์วไปยัง MQTT (${pub.topic}): ${pub.ok ? 'สำเร็จ' : pub.error}`);
+    }
+  } else {
+    actions.push(`สถานะโซลินอยด์ปกติ (${project.valveStatus}) · โหมด ${project.controlMode}`);
+  }
+
+  // 2) Verify Telegram Webhook + auto-heal if apex krupock.com redirect detected
+  const tg = project.telegramConfig!;
+  const publicOrigin = resolveCanonicalApiOrigin(
+    req.body?.publicBaseUrl || `${req.protocol}://${req.get('host') || 'www.krupock.com'}`
+  );
+  const expectedWebhookUrl = `${publicOrigin}/api/iot-farm/telegram/webhook/${project.id}/${tg.webhookSecret}`;
+
+  let webhookStatus = null;
+  if (tg.botToken) {
+    webhookStatus = await getTelegramBotWebhookStatus(tg.botToken, expectedWebhookUrl);
+    if (webhookStatus.ok && (webhookStatus.hasApexRedirectIssue || !webhookStatus.registeredWebhookUrl)) {
+      const healed = await registerTelegramWebhook(tg.botToken, expectedWebhookUrl);
+      if (healed.ok) {
+        tg.webhookRegisteredAt = nowIso;
+        tg.botUsername = healed.botUsername || tg.botUsername;
+        actions.push(`ซ่อมแซม Telegram Webhook อัตโนมัติเป็น ${expectedWebhookUrl} สำเร็จ`);
+        webhookStatus = await getTelegramBotWebhookStatus(tg.botToken, expectedWebhookUrl);
+      } else {
+        actions.push(`ลงทะเบียน Webhook อัตโนมัติไม่สำเร็จ: ${healed.error}`);
+      }
+    } else if (webhookStatus.ok) {
+      actions.push(
+        `Telegram Bot @${webhookStatus.botUsername} ออนไลน์ (Webhook ตรงเป้าหมาย${webhookStatus.lastErrorMessage ? ' · มี error เดิม: ' + webhookStatus.lastErrorMessage : ' · 0 errors'})`
+      );
+    } else {
+      actions.push(`ตรวจ Telegram Bot ไม่ผ่าน: ${webhookStatus.error}`);
+    }
+  } else {
+    actions.push('ยังไม่ได้ใส่ Bot Token จึงข้ามการตรวจ Telegram API (พร้อมใช้งานทันทีเมื่อใส่ Token จาก @BotFather)');
+  }
+
+  tg.lastAutorunAt = nowIso;
+  tg.lastAutorunSummary = actions.join(' | ');
+  saveDb(db);
+
+  res.json({
+    ok: true,
+    checkedAt: nowIso,
+    actions,
+    webhookStatus,
     project,
   });
 });
@@ -955,12 +1088,13 @@ iotFarmRouter.post('/telegram/webhook/:projectId/:secret', async (req, res) => {
   }
 
   if (cb?.id && project.telegramConfig?.botToken) {
-    void fetch(
+    await fetch(
       `https://api.telegram.org/bot${encodeURIComponent(project.telegramConfig.botToken)}/answerCallbackQuery`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ callback_query_id: cb.id, text: 'กำลังส่งคำสั่งไปยัง KidBright...' }),
+        signal: AbortSignal.timeout(4000),
       }
     ).catch(() => {});
   }
@@ -1022,7 +1156,9 @@ iotFarmRouter.get('/public-overview', async (_req, res) => {
       const isPublicWss =
         Boolean(project.mqttConfig?.wsUrl) &&
         !project.mqttConfig?.password &&
-        (project.mqttConfig?.provider === 'HIVEMQ_PUBLIC' || !project.mqttConfig?.username);
+        (project.mqttConfig?.provider === 'HIVEMQ_PUBLIC' ||
+          project.mqttConfig?.provider === 'EMQX_PUBLIC' ||
+          !project.mqttConfig?.username);
 
       return {
         id: project.id,
@@ -1054,9 +1190,16 @@ iotFarmRouter.get('/public-overview', async (_req, res) => {
         },
         publicMqtt: isPublicWss
           ? {
+              provider: project.mqttConfig!.provider,
               wsUrl: project.mqttConfig!.wsUrl,
+              tcpHost: project.mqttConfig!.tcpHost,
+              tcpPort: project.mqttConfig!.tcpPort,
+              clientIdPrefix: project.mqttConfig!.clientIdPrefix,
               sensorTopic: project.mqttConfig!.sensorTopic,
               controlTopic: project.mqttConfig!.controlTopic,
+              simpleControlTopic:
+                project.mqttConfig!.simpleControlTopic || `${project.mqttConfig!.controlTopic}/cmd`,
+              controlPayloadFormat: project.mqttConfig!.controlPayloadFormat || 'JSON_AND_CMD',
               autoConnectWs: project.mqttConfig!.autoConnectWs !== false,
             }
           : null,
@@ -1170,10 +1313,10 @@ iotFarmRouter.post('/public/:shareCode/command', async (req, res) => {
   saveDb(db);
 
   if (project.mqttConfig?.autoPublishFromServer) {
-    void publishMqttControlCommand(
+    await publishMqttControlCommand(
       project,
       buildValvePinPayload(project, durationSec, 'MOBILE_QR_APP')
-    );
+    ).catch(() => {});
   }
 
   res.json({

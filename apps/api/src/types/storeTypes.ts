@@ -1055,7 +1055,7 @@ export interface IotFarmScheduleItem {
 }
 
 export interface IotMqttBrokerConfig {
-  provider: 'HIVEMQ_CLOUD' | 'NETPIE_2020' | 'HIVEMQ_PUBLIC' | 'CUSTOM';
+  provider: 'EMQX_PUBLIC' | 'HIVEMQ_PUBLIC' | 'HIVEMQ_CLOUD' | 'NETPIE_2020' | 'CUSTOM';
   wsUrl: string;
   tcpHost: string;
   tcpPort: number;
@@ -1063,8 +1063,11 @@ export interface IotMqttBrokerConfig {
   username: string;
   password: string;
   clientIdPrefix: string;
+  exactClientId?: boolean;
   sensorTopic: string;
   controlTopic: string;
+  simpleControlTopic?: string;
+  controlPayloadFormat?: 'JSON_AND_CMD' | 'NUMERIC_1_0' | 'PLAIN_ON_OFF';
   autoConnectWs: boolean;
   autoPublishFromServer: boolean;
   dbLogIntervalMin: number; // 5..15 minutes recommended
@@ -1081,6 +1084,8 @@ export interface IotTelegramBotConfig {
   notifyOnValveChange: boolean;
   lastAlertSentAt: string | null;
   webhookRegisteredAt: string | null;
+  lastAutorunAt?: string | null;
+  lastAutorunSummary?: string | null;
 }
 
 export interface IotCropGrowthProfile {

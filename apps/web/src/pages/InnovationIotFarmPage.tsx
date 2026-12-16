@@ -166,7 +166,9 @@ export const InnovationIotFarmPage: React.FC = () => {
   >('dashboard');
   const [selectedId, setSelectedId] = useState<string>('');
   const [quickDuration, setQuickDuration] = useState<number>(180);
-  const [codeLang, setCodeLang] = useState<'micropython_hybrid' | 'arduino_hybrid' | 'webhook'>('micropython_hybrid');
+  const [codeLang, setCodeLang] = useState<
+    'microblock_guide' | 'micropython_hybrid' | 'arduino_hybrid' | 'webhook'
+  >('microblock_guide');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [publicPortalQrUrl, setPublicPortalQrUrl] = useState<string>('');
   const [publicQrModalOpen, setPublicQrModalOpen] = useState<boolean>(false);
@@ -209,8 +211,12 @@ export const InnovationIotFarmPage: React.FC = () => {
       username: activeProject.mqttConfig.username,
       password: activeProject.mqttConfig.password,
       clientIdPrefix: activeProject.mqttConfig.clientIdPrefix,
+      exactClientId: activeProject.mqttConfig.exactClientId,
       sensorTopic: activeProject.mqttConfig.sensorTopic,
       controlTopic: activeProject.mqttConfig.controlTopic,
+      simpleControlTopic:
+        activeProject.mqttConfig.simpleControlTopic || `${activeProject.mqttConfig.controlTopic}/cmd`,
+      controlPayloadFormat: activeProject.mqttConfig.controlPayloadFormat || 'JSON_AND_CMD',
       autoConnectWs: activeProject.mqttConfig.autoConnectWs,
     };
   }, [
@@ -218,8 +224,12 @@ export const InnovationIotFarmPage: React.FC = () => {
     activeProject?.mqttConfig?.wsUrl,
     activeProject?.mqttConfig?.username,
     activeProject?.mqttConfig?.password,
+    activeProject?.mqttConfig?.clientIdPrefix,
+    activeProject?.mqttConfig?.exactClientId,
     activeProject?.mqttConfig?.sensorTopic,
     activeProject?.mqttConfig?.controlTopic,
+    activeProject?.mqttConfig?.simpleControlTopic,
+    activeProject?.mqttConfig?.controlPayloadFormat,
     activeProject?.mqttConfig?.autoConnectWs,
   ]);
 
@@ -272,26 +282,25 @@ export const InnovationIotFarmPage: React.FC = () => {
     }
   }, [activeProject?.id, activeProject?.updatedAt]);
 
+  const canonicalOrigin = useMemo(() => {
+    const raw = typeof window !== 'undefined' ? window.location.origin : 'https://www.krupock.com';
+    return raw.replace(/^https?:\/\/krupock\.com$/i, 'https://www.krupock.com');
+  }, []);
+
   const publicAppUrl = useMemo(() => {
     if (!activeProject) return '';
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'https://krupock-procurement.vercel.app';
-    return `${origin}/iot-remote/${activeProject.shareCode}`;
-  }, [activeProject?.shareCode]);
+    return `${canonicalOrigin}/iot-remote/${activeProject.shareCode}`;
+  }, [activeProject?.shareCode, canonicalOrigin]);
 
   const deviceSyncUrl = useMemo(() => {
     if (!activeProject) return '';
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'https://krupock-procurement.vercel.app';
-    return `${origin}/api/iot-farm/device/${activeProject.deviceKey}/sync`;
-  }, [activeProject?.deviceKey]);
+    return `${canonicalOrigin}/api/iot-farm/device/${activeProject.deviceKey}/sync`;
+  }, [activeProject?.deviceKey, canonicalOrigin]);
 
   const deviceWebhookUrl = useMemo(() => {
     if (!activeProject) return '';
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'https://krupock-procurement.vercel.app';
-    return `${origin}/api/iot-farm/device/${activeProject.deviceKey}/webhook`;
-  }, [activeProject?.deviceKey]);
+    return `${canonicalOrigin}/api/iot-farm/device/${activeProject.deviceKey}/webhook`;
+  }, [activeProject?.deviceKey, canonicalOrigin]);
 
   useEffect(() => {
     if (!publicAppUrl) return;
@@ -408,39 +417,52 @@ export const InnovationIotFarmPage: React.FC = () => {
     [iotQuery.data?.logs, activeProject?.id]
   );
 
+  const mqWsUrl = activeProject?.mqttConfig?.wsUrl || 'wss://broker.hivemq.com:8884/mqtt';
   const mqHost = activeProject?.mqttConfig?.tcpHost || 'broker.hivemq.com';
   const mqPort = activeProject?.mqttConfig?.tcpPort || 1883;
+  const mqUseTls = Boolean(activeProject?.mqttConfig?.useTls || mqPort === 8883);
   const mqUser = activeProject?.mqttConfig?.username || '';
   const mqPass = activeProject?.mqttConfig?.password || '';
+  const mqClientId = activeProject?.mqttConfig?.clientIdPrefix || activeProject?.deviceKey || 'krupock_kb';
   const mqSensorTopic = activeProject?.mqttConfig?.sensorTopic || 'farm/sensor';
   const mqControlTopic = activeProject?.mqttConfig?.controlTopic || 'farm/control';
+  const mqSimpleControlTopic =
+    activeProject?.mqttConfig?.simpleControlTopic || `${mqControlTopic}/cmd`;
   const dbLogIntervalMin = activeProject?.mqttConfig?.dbLogIntervalMin || 10;
 
   const microPythonCode = activeProject
     ? `# ==========================================================
-# KidBright32 (ESP32) Smart Farm HYBRID: MQTT 2-Way + Webhook DB
+# KidBright32 (ESP32) Smart Farm HYBRID — สำหรับ microBlock IDE (Code Mode)
 # โครงงาน: ${activeProject.projectName}
 # 1) MQTT Real-time 2 ทาง (<0.2s):
-#    - ส่งเซนเซอร์ขึ้น Topic: ${mqSensorTopic}
-#    - รับคำสั่งวาล์วจาก Topic: ${mqControlTopic}
-# 2) HTTP POST Webhook บันทึกลง Supabase ทุก ${dbLogIntervalMin} นาที (วิเคราะห์ 7 วัน + Telegram Alert)
+#    - Broker TCP : ${mqHost}:${mqPort} ${mqUseTls ? '(TLS/SSL SNI เปิดใช้งาน)' : '(Plain TCP 1883)'}
+#    - ส่งเซนเซอร์ขึ้น Topic : ${mqSensorTopic}
+#    - รับคำสั่งวาล์ว JSON  : ${mqControlTopic}
+#    - รับคำสั่ง 1/0 (Block): ${mqSimpleControlTopic}
+# 2) HTTP POST Webhook บันทึกลง Supabase ทุก ${dbLogIntervalMin} นาที (ใช้ www.krupock.com ไม่ติด 308)
 # ต่อวงจร: OUT1(GPIO26)->Relay 5V->Solenoid 12V | IN1(GPIO32)->Soil | LM73(I2C) | LDR(GPIO36)
 # ==========================================================
 import network, time, ujson, urequests
 from machine import Pin, ADC, I2C
-from umqtt.simple import MQTTClient
+try:
+    from umqttsimple import MQTTClient  # ชื่อไลบรารีมาตรฐานใน microBlock IDE MQTT-extension
+except ImportError:
+    from umqtt.simple import MQTTClient
 
-WIFI_SSID = "ชื่อไวไฟโรงเรียนบ้านหาดเค็ด"
+WIFI_SSID = "ชื่อไวไฟ_2.4GHz_โรงเรียนบ้านหาดเค็ด"
 WIFI_PASS = "รหัสผ่านไวไฟ"
 
-MQTT_BROKER  = "${mqHost}"
-MQTT_PORT    = ${mqPort}
-MQTT_USER    = "${mqUser}"
-MQTT_PASS    = "${mqPass}"
-TOPIC_SENSOR = b"${mqSensorTopic}"
-TOPIC_CTRL   = b"${mqControlTopic}"
-WEBHOOK_URL  = "${deviceWebhookUrl}"
-DB_LOG_SEC   = ${dbLogIntervalMin * 60}  # บันทึกลง Supabase ทุก ${dbLogIntervalMin} นาที
+MQTT_BROKER    = "${mqHost}"
+MQTT_PORT      = ${mqPort}
+MQTT_USE_TLS   = ${mqUseTls ? 'True' : 'False'}
+MQTT_CLIENT_ID = "${mqClientId}"
+MQTT_USER      = ${mqUser ? `"${mqUser}"` : 'None'}
+MQTT_PASS      = ${mqPass ? `"${mqPass}"` : 'None'}
+TOPIC_SENSOR   = b"${mqSensorTopic}"
+TOPIC_CTRL     = b"${mqControlTopic}"
+TOPIC_CTRL_CMD = b"${mqSimpleControlTopic}"
+WEBHOOK_URL    = "${deviceWebhookUrl}"
+DB_LOG_SEC     = ${dbLogIntervalMin * 60}  # บันทึกลง Supabase ทุก ${dbLogIntervalMin} นาที
 
 PIN_MAP = {"OUT1": 26, "OUT2": 27, "USB": 25}
 valve = Pin(PIN_MAP["${activeProject.valvePin}"], Pin.OUT)
@@ -463,11 +485,18 @@ def read_lm73_temp():
 def on_mqtt_msg(topic, msg):
     global valve_state
     try:
-        cmd = ujson.loads(msg.decode())
-        v = str(cmd.get("valve", "OFF")).upper()
-        valve_state = "ON" if v == "ON" else "OFF"
+        text = msg.decode("utf-8").strip()
+        upper = text.upper()
+        if upper in ("1", "ON", "TRUE"):
+            valve_state = "ON"
+        elif upper in ("0", "OFF", "FALSE"):
+            valve_state = "OFF"
+        else:
+            cmd = ujson.loads(text)
+            v = str(cmd.get("valve", "OFF")).upper()
+            valve_state = "ON" if v in ("ON", "1") else "OFF"
         valve.value(1 if valve_state == "ON" else 0)
-        print("[MQTT CTRL] Valve ->", valve_state)
+        print("[MQTT CTRL]", topic, "-> Valve:", valve_state)
     except Exception as e:
         print("Parse cmd err:", e)
 
@@ -476,14 +505,25 @@ wlan.active(True)
 wlan.connect(WIFI_SSID, WIFI_PASS)
 while not wlan.isconnected():
     time.sleep(0.5)
-print("Wi-Fi OK:", wlan.ifconfig())
+print("Wi-Fi OK (2.4GHz):", wlan.ifconfig())
 
-client = MQTTClient("${activeProject.deviceKey}", MQTT_BROKER, port=MQTT_PORT,
-                    user=MQTT_USER or None, password=MQTT_PASS or None)
+ssl_opts = {"server_hostname": MQTT_BROKER} if MQTT_USE_TLS else {}
+client = MQTTClient(
+    MQTT_CLIENT_ID,
+    MQTT_BROKER,
+    port=MQTT_PORT,
+    user=MQTT_USER,
+    password=MQTT_PASS,
+    keepalive=60,
+    ssl=MQTT_USE_TLS,
+    ssl_params=ssl_opts,
+)
 client.set_callback(on_mqtt_msg)
 client.connect()
 client.subscribe(TOPIC_CTRL)
-print("MQTT Connected & Subscribed:", TOPIC_CTRL)
+if TOPIC_CTRL_CMD != TOPIC_CTRL:
+    client.subscribe(TOPIC_CTRL_CMD)
+print("MQTT Connected & Subscribed:", TOPIC_CTRL, TOPIC_CTRL_CMD)
 
 while True:
     try:
@@ -612,12 +652,14 @@ void loop() {
     : '';
 
   const webhookSample = activeProject
-    ? `# 1) MQTT Broker Topics (Real-time 2-Way < 0.2s)
-WebSocket URL : ${activeProject.mqttConfig?.wsUrl || 'wss://broker.hivemq.com:8884/mqtt'}
-Sensor Topic  : ${mqSensorTopic}
-Control Topic : ${mqControlTopic}
+    ? `# 1) MQTT Broker Reference URL & Topics (Real-time 2-Way < 0.2s)
+Reference WSS URL       : ${mqWsUrl}
+KidBright TCP Host/Port : ${mqHost}:${mqPort} (${mqUseTls ? 'TLS 8883' : 'Plain TCP 1883 - ใช้ได้กับ microBlock IDE'})
+Topic ขาขึ้น (Sensor)   : ${mqSensorTopic}
+Topic ขาลงหลัก (JSON)   : ${mqControlTopic}
+Topic ขาลง microBlock   : ${mqSimpleControlTopic} (ส่งเลข "1"=เปิด / "0"=ปิด ใช้กับบล็อก MQTT get receive number)
 
-# 2) Throttled Telemetry Webhook -> Supabase (ทุก ${dbLogIntervalMin} นาที)
+# 2) Throttled Telemetry Webhook -> Supabase (ทุก ${dbLogIntervalMin} นาที — ใช้ www.krupock.com ไม่ติด 308)
 POST ${deviceWebhookUrl}
 Content-Type: application/json
 
@@ -632,8 +674,8 @@ Content-Type: application/json
 # 3) KidBright HTTP Polling สำรอง (ใช้แทนได้เมื่อไม่เปิด MQTT)
 GET ${deviceSyncUrl}?moisture=42&temp=29.5&light=640
 
-# 4) Telegram Bot Webhook Endpoint (แจ้งเตือนดินแห้ง + รับคำสั่ง /on /off /status /ai)
-POST ${typeof window !== 'undefined' ? window.location.origin : 'https://krupock.com'}/api/iot-farm/telegram/webhook/${activeProject.id}/${activeProject.telegramConfig?.webhookSecret || ''}`
+# 4) Telegram Bot Webhook Endpoint (แจ้งเตือนดินแห้ง + รับคำสั่ง /on /off /status /ai + Autorun ทุก 15 นาที)
+POST ${canonicalOrigin}/api/iot-farm/telegram/webhook/${activeProject.id}/${activeProject.telegramConfig?.webhookSecret || ''}`
     : '';
 
   const copyText = (txt: string, label: string) => {
@@ -829,11 +871,69 @@ POST ${typeof window !== 'undefined' ? window.location.origin : 'https://krupock
               </button>
               <button
                 type="button"
+                onClick={() => setSubTab('hardware_guide')}
+                className="px-2.5 py-1 rounded-full bg-emerald-600 text-white font-black text-[10.5px] cursor-pointer hover:bg-emerald-700"
+              >
+                คู่มือ microBlock IDE
+              </button>
+              <button
+                type="button"
                 onClick={() => setSubTab('growth_ai')}
                 className="px-2.5 py-1 rounded-full bg-violet-600 text-white font-black text-[10.5px] cursor-pointer hover:bg-violet-700"
               >
                 วิเคราะห์พืชด้วย Gemini AI
               </button>
+            </div>
+          </div>
+
+          {/* Always-Visible MQTT Reference URL & KidBright Connection Strip */}
+          <div
+            data-testid="iot-dashboard-mqtt-ref-card"
+            className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20 p-3.5 space-y-2 shadow-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-black text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                <Radio className="w-4 h-4 text-emerald-600" />
+                MQTT Reference URL &amp; ค่าเชื่อมต่อ KidBright32 (microBlock IDE)
+                <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px]">
+                  {activeProject.mqttConfig?.provider || 'HIVEMQ_PUBLIC'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('mqtt_telegram')}
+                className="text-[11px] font-black text-indigo-700 dark:text-indigo-300 underline cursor-pointer"
+              >
+                เปลี่ยน Broker / ทดสอบ TCP &amp; Topic ขาลง →
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
+              {[
+                { label: 'MQTT Reference URL (WSS)', value: mqWsUrl },
+                { label: 'KidBright TCP Host : Port', value: `${mqHost}:${mqPort}` },
+                { label: 'Topic ขาขึ้น (farm/sensor)', value: mqSensorTopic },
+                { label: 'Topic ขาลง microBlock (ส่ง 1/0)', value: mqSimpleControlTopic },
+              ].map((row) => (
+                <div
+                  key={row.label}
+                  className="rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-slate-800 px-2.5 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold text-slate-500">{row.label}</div>
+                    <div className="font-mono font-black text-slate-900 dark:text-emerald-200 truncate">
+                      {row.value}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyText(row.value, row.label)}
+                    className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-100 text-slate-700 dark:text-slate-200 shrink-0 cursor-pointer"
+                    title={`คัดลอก ${row.label}`}
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -1513,18 +1613,20 @@ POST ${typeof window !== 'undefined' ? window.location.origin : 'https://krupock
             </div>
           </div>
 
-          {/* Code Generator */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
+          {/* Code Generator & microBlock IDE Step-by-Step Guide */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  { id: 'micropython_hybrid' as const, label: 'MicroPython Hybrid (MQTT + Webhook)' },
-                  { id: 'arduino_hybrid' as const, label: 'Arduino C++ Hybrid (PubSubClient + HTTP)' },
-                  { id: 'webhook' as const, label: 'MQTT Topics & Webhook Endpoints' },
+                  { id: 'microblock_guide' as const, label: '1. คู่มือติดตั้ง Extension & บล็อก microBlock IDE (แนะนำ)' },
+                  { id: 'micropython_hybrid' as const, label: '2. โค้ด MicroPython (microBlock Code Mode)' },
+                  { id: 'arduino_hybrid' as const, label: '3. Arduino C++ (PubSubClient + HTTP)' },
+                  { id: 'webhook' as const, label: '4. Reference URLs & Webhook Endpoints' },
                 ].map((c) => (
                   <button
                     key={c.id}
                     type="button"
+                    data-testid={`iot-code-tab-${c.id}`}
                     onClick={() => setCodeLang(c.id)}
                     className={`px-3.5 py-1.5 rounded-full font-black cursor-pointer ${
                       codeLang === c.id
@@ -1536,33 +1638,154 @@ POST ${typeof window !== 'undefined' ? window.location.origin : 'https://krupock
                   </button>
                 ))}
               </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    copyText(
-                      codeLang === 'micropython_hybrid'
-                        ? microPythonCode
-                        : codeLang === 'arduino_hybrid'
-                        ? arduinoCode
-                        : webhookSample,
-                      'โค้ด KidBright Hybrid'
-                    )
-                  }
-                  className="px-4 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5" /> คัดลอกโค้ดพร้อมอัปโหลด
-                </button>
-              </div>
+              {codeLang !== 'microblock_guide' && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyText(
+                        codeLang === 'micropython_hybrid'
+                          ? microPythonCode
+                          : codeLang === 'arduino_hybrid'
+                          ? arduinoCode
+                          : webhookSample,
+                        'โค้ด KidBright Hybrid'
+                      )
+                    }
+                    className="px-4 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> คัดลอกโค้ดพร้อมอัปโหลด
+                  </button>
+                </div>
+              )}
             </div>
 
-            <pre className="rounded-2xl bg-slate-950 text-emerald-300 p-4 text-[11px] font-mono overflow-x-auto leading-relaxed">
-              {codeLang === 'micropython_hybrid'
-                ? microPythonCode
-                : codeLang === 'arduino_hybrid'
-                ? arduinoCode
-                : webhookSample}
-            </pre>
+            {codeLang === 'microblock_guide' ? (
+              <div data-testid="iot-microblock-guide" className="space-y-4 text-xs">
+                {/* Step 1: Extension Install */}
+                <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/30 p-4 space-y-2.5">
+                  <div className="font-black text-sm text-indigo-900 dark:text-indigo-200">
+                    ขั้นที่ 1 · ติดตั้ง Extension ในโปรแกรม microBlock IDE (ide.microblock.app)
+                  </div>
+                  <ol className="list-decimal pl-5 space-y-1 text-slate-700 dark:text-slate-200 leading-relaxed">
+                    <li>เปิด <b>microBlock IDE</b> เลือกบอร์ด <b>KidBright32</b> แล้วอัปโหลดเฟิร์มแวร์ MicroPython ให้เรียบร้อย (ใช้ Wi-Fi คลื่น <b>2.4 GHz</b> เท่านั้น)</li>
+                    <li>คลิกปุ่ม <b>Extension</b> (ไอคอนจิ๊กซอว์ด้านซ้ายล่าง) แล้วค้นหาและกด <b>Install</b> ทั้ง 2 ตัวหลักนี้:</li>
+                  </ol>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
+                    {[
+                      {
+                        name: '1. WiFi Extension (จำเป็น)',
+                        url: 'https://github.com/microBlock-IDE/WiFi-extension',
+                        desc: 'ใช้ต่ออินเทอร์เน็ต Wi-Fi 2.4 GHz ก่อนเชื่อม MQTT',
+                      },
+                      {
+                        name: '2. MQTT Extension (จำเป็น)',
+                        url: 'https://github.com/microBlock-IDE/MQTT-extension',
+                        desc: 'ไลบรารี umqttsimple.py รองรับ TCP Port 1883 เท่านั้น',
+                      },
+                      {
+                        name: '3. HTTP Extension (เสริม)',
+                        url: 'https://github.com/microBlock-IDE/HTTP-extension',
+                        desc: 'สำหรับส่ง POST บันทึกกราฟ 7 วันลง Supabase ทุก 10 นาที',
+                      },
+                    ].map((ext) => (
+                      <div
+                        key={ext.name}
+                        className="rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 p-3 space-y-1"
+                      >
+                        <div className="font-black text-indigo-800 dark:text-indigo-300">{ext.name}</div>
+                        <div className="text-[10.5px] text-slate-500">{ext.desc}</div>
+                        <div className="flex items-center gap-1 pt-1">
+                          <code className="text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded truncate flex-1">
+                            {ext.url}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => copyText(ext.url, ext.name)}
+                            className="p-1 rounded bg-indigo-100 text-indigo-800 cursor-pointer shrink-0"
+                          >
+                            <Copy className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Step 2: Block Parameters */}
+                <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/30 p-4 space-y-2.5">
+                  <div className="font-black text-sm text-emerald-900 dark:text-emerald-200">
+                    ขั้นที่ 2 · ค่าที่ต้องกรอกในบล็อก MQTT Connect (ใช้ได้ทันที 100% กับ EMQX / HiveMQ Public)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {[
+                      { k: 'Host', v: mqHost, hint: 'แนะนำ broker.emqx.io หรือ broker.hivemq.com' },
+                      { k: 'Port (TCP)', v: String(mqPort), hint: 'โหมดต่อบล็อกต้องใช้พอร์ต 1883 เท่านั้น (ห้ามใช้ 8883 TLS)' },
+                      { k: 'Client Id', v: `${mqClientId}_kb`, hint: 'ตั้งไม่ซ้ำกับหน้าเว็บ (ยกเว้น NETPIE ที่ต้องใช้ Device ID)' },
+                      { k: 'Username / Password', v: mqUser ? mqUser : '(ปล่อยช่องว่าง! ไม่ต้องเสียบบล็อก)', hint: 'ถ้าใช้ Public Broker ห้ามเสียบบล็อกข้อความเปล่า ""' },
+                      { k: 'Topic ขาขึ้น (Publish)', v: mqSensorTopic, hint: 'ส่งเลขความชื้น (เช่น 55) หรือ CSV 55,29.5,640 ได้เลย!' },
+                      { k: 'Topic ขาลง (Subscribe)', v: mqSimpleControlTopic, hint: 'รับเลข 1 (เปิดน้ำ) / 0 (ปิดน้ำ) คู่กับ MQTT get receive number' },
+                    ].map((row) => (
+                      <div
+                        key={row.k}
+                        className="rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-slate-700 p-2.5 space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10.5px] font-black text-emerald-800 dark:text-emerald-300">
+                            {row.k}
+                          </span>
+                          {!row.v.startsWith('(') && (
+                            <button
+                              type="button"
+                              onClick={() => copyText(row.v, row.k)}
+                              className="p-1 rounded hover:bg-emerald-100 text-slate-600 cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="font-mono font-black text-[11px] text-slate-900 dark:text-white break-all">
+                          {row.v}
+                        </div>
+                        <div className="text-[10px] text-slate-500">{row.hint}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Step 3: Exact Block Recipe for Downlink & Uplink */}
+                <div className="rounded-2xl border border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/30 p-4 space-y-2">
+                  <div className="font-black text-sm text-amber-900 dark:text-amber-200">
+                    ขั้นที่ 3 · ลำดับการต่อบล็อกรับคำสั่งขาลง (ป้องกันบัก bytes ใน microBlock IDE!)
+                  </div>
+                  <div className="rounded-xl bg-slate-950 text-amber-200 p-3.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+{`1. [WiFi Connect] SSID: "ชื่อไวไฟ_2.4GHz"  Password: "รหัสผ่าน"
+2. [MQTT Connect] Host: "${mqHost}"  Port: ${mqPort}  Client Id: "${mqClientId}_kb"  (Username/Password ปล่อยว่าง)
+3. [MQTT on receive]
+      if [MQTT get receive number] == 1 :     <-- ใช้บล็อก get receive NUMBER เสมอ! (1=เปิด, 0=ปิด)
+          set output ${activeProject.valvePin} = ON (1)
+      else :
+          set output ${activeProject.valvePin} = OFF (0)
+4. [MQTT Subscribe topic] : "${mqSimpleControlTopic}"
+5. [forever]
+      [MQTT check message]                    <-- ต้องใส่ในลูป forever เพื่อให้รับคำสั่งจากเว็บ/Telegram ทันที!
+      [MQTT Publish topic] : "${mqSensorTopic}"  data: ค่าความชื้นดิน (เช่น 55 หรือ "55,29.4,640")
+      [wait 2 seconds]`}
+                  </div>
+                  <p className="text-[11px] text-amber-900 dark:text-amber-200">
+                    <b>💡 เคล็ดลับสำคัญที่ตรวจพบจากซอร์สโค้ด <code>microBlock-IDE/MQTT-extension</code>:</b> บล็อก <code>MQTT get receive text</code> คืนค่าเป็น <code>bytes (b&apos;ON&apos;)</code> จึงเปรียบเทียบกับข้อความ <code>&quot;ON&quot;</code> ในโหมดบล็อกไม่ติด! ระบบ KRUPOCK จึงส่งสัญญาณเลข <code>1</code> / <code>0</code> ไปที่ Topic <code>{mqSimpleControlTopic}</code> ให้อัตโนมัติ เพื่อให้ใช้คู่กับบล็อก <b><code>MQTT get receive number</code></b> (<code>float(msg)</code>) ได้ทันที 100%
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <pre className="rounded-2xl bg-slate-950 text-emerald-300 p-4 text-[11px] font-mono overflow-x-auto leading-relaxed">
+                {codeLang === 'micropython_hybrid'
+                  ? microPythonCode
+                  : codeLang === 'arduino_hybrid'
+                  ? arduinoCode
+                  : webhookSample}
+              </pre>
+            )}
           </div>
         </div>
       )}

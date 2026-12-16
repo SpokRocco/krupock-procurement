@@ -1,3 +1,4 @@
+import net from 'node:net';
 import mqtt from 'mqtt';
 import { GoogleGenAI } from '@google/genai';
 import type {
@@ -152,6 +153,20 @@ export function findCropPreset(keyOrName?: string): CropPresetProfile {
   );
 }
 
+/**
+ * Canonical non-redirecting API origin.
+ * IMPORTANT: https://krupock.com returns HTTP 308 -> https://www.krupock.com.
+ * Telegram Bot API setWebhook and ESP32 urequests DO NOT follow HTTP 308 redirects,
+ * so canonical production webhook URLs MUST always use https://www.krupock.com.
+ */
+export function resolveCanonicalApiOrigin(rawOrigin?: string): string {
+  const cleaned = String(rawOrigin || 'https://www.krupock.com')
+    .trim()
+    .replace(/\/+$/, '');
+  if (!cleaned) return 'https://www.krupock.com';
+  return cleaned.replace(/^https?:\/\/krupock\.com$/i, 'https://www.krupock.com');
+}
+
 export function buildDefaultMqttConfig(project: Pick<IotFarmProjectEntity, 'shareCode' | 'mqttBrokerUrl' | 'mqttTopic'>): IotMqttBrokerConfig {
   const slug = (project.shareCode || 'hadket-m3-g1').replace(/[^a-zA-Z0-9_-]/g, '');
   const basePrefix = `krupock/${slug}`;
@@ -164,8 +179,11 @@ export function buildDefaultMqttConfig(project: Pick<IotFarmProjectEntity, 'shar
     username: '',
     password: '',
     clientIdPrefix: `krupock_${slug}`,
+    exactClientId: false,
     sensorTopic: `${basePrefix}/farm/sensor`,
     controlTopic: `${basePrefix}/farm/control`,
+    simpleControlTopic: `${basePrefix}/farm/control/cmd`,
+    controlPayloadFormat: 'JSON_AND_CMD',
     autoConnectWs: true,
     autoPublishFromServer: true,
     dbLogIntervalMin: 10,
@@ -219,6 +237,19 @@ export function hydrateProjectHybridConfig(project: IotFarmProjectEntity): boole
     }
     if (!project.mqttConfig.controlTopic) {
       project.mqttConfig.controlTopic = `krupock/${project.shareCode}/farm/control`;
+      changed = true;
+    }
+    if (!project.mqttConfig.simpleControlTopic) {
+      project.mqttConfig.simpleControlTopic = `${project.mqttConfig.controlTopic}/cmd`;
+      changed = true;
+    }
+    if (!project.mqttConfig.controlPayloadFormat) {
+      project.mqttConfig.controlPayloadFormat = 'JSON_AND_CMD';
+      changed = true;
+    }
+    if (project.mqttConfig.provider === 'NETPIE_2020' && project.mqttConfig.tcpHost === 'mqtt.netpie.io') {
+      project.mqttConfig.tcpHost = 'broker.netpie.io';
+      project.mqttConfig.exactClientId = true;
       changed = true;
     }
     if (!project.mqttConfig.dbLogIntervalMin) {
@@ -468,23 +499,60 @@ export function buildSevenDayGrowthAnalytics(
 }
 
 // ============================================================================
-// 3. SERVER-SIDE MQTT PUBLISH BRIDGE (สำหรับ Webhook / Telegram -> KidBright)
+// 3. SERVER-SIDE MQTT PUBLISH BRIDGE & LIVE BROKER DIAGNOSTICS
 // ============================================================================
+function resolveClientId(cfg: IotMqttBrokerConfig, suffix: string): string {
+  const prefix = (cfg.clientIdPrefix || 'krupock_srv').trim();
+  if (cfg.exactClientId || cfg.provider === 'NETPIE_2020') {
+    return prefix || 'krupock_netpie_client';
+  }
+  return `${prefix.replace(/[^a-zA-Z0-9_-]/g, '')}_${suffix}`;
+}
+
 export async function publishMqttControlCommand(
   project: IotFarmProjectEntity,
   payload: Record<string, unknown>
-): Promise<{ ok: boolean; topic: string; broker: string; error?: string }> {
+): Promise<{ ok: boolean; topic: string; simpleTopic?: string; broker: string; error?: string }> {
   hydrateProjectHybridConfig(project);
   const cfg = project.mqttConfig!;
   const topic = cfg.controlTopic || `krupock/${project.shareCode}/farm/control`;
-  const targetUrl =
-    cfg.wsUrl && /^wss?:\/\//i.test(cfg.wsUrl.trim())
-      ? cfg.wsUrl.trim()
-      : `${cfg.useTls ? 'mqtts' : 'mqtt'}://${cfg.tcpHost || 'broker.hivemq.com'}:${cfg.tcpPort || 1883}`;
+  const simpleTopic = (cfg.simpleControlTopic || `${topic}/cmd`).trim();
+  const payloadFormat = cfg.controlPayloadFormat || 'JSON_AND_CMD';
+
+  const hasValidTcp = Boolean(cfg.tcpHost && !cfg.tcpHost.includes('YOUR-CLUSTER'));
+  const targetUrl = hasValidTcp
+    ? `${cfg.useTls || cfg.tcpPort === 8883 ? 'mqtts' : 'mqtt'}://${cfg.tcpHost.trim()}:${cfg.tcpPort || 1883}`
+    : cfg.wsUrl && /^wss?:\/\//i.test(cfg.wsUrl.trim())
+    ? cfg.wsUrl.trim()
+    : 'mqtt://broker.hivemq.com:1883';
+
+  const isValveOn = String(payload.valve || '').toUpperCase() === 'ON';
+  const jsonMsg = JSON.stringify({
+    deviceKey: project.deviceKey,
+    valvePin: project.valvePin,
+    ...payload,
+    ts: Date.now(),
+  });
+  const primaryMsg =
+    payloadFormat === 'NUMERIC_1_0'
+      ? isValveOn
+        ? '1'
+        : '0'
+      : payloadFormat === 'PLAIN_ON_OFF'
+      ? isValveOn
+        ? 'ON'
+        : 'OFF'
+      : jsonMsg;
 
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (result: { ok: boolean; topic: string; broker: string; error?: string }) => {
+    const finish = (result: {
+      ok: boolean;
+      topic: string;
+      simpleTopic?: string;
+      broker: string;
+      error?: string;
+    }) => {
       if (settled) return;
       settled = true;
       resolve(result);
@@ -496,32 +564,37 @@ export async function publishMqttControlCommand(
       } catch {
         // ignore
       }
-      finish({ ok: false, topic, broker: targetUrl, error: 'MQTT publish timeout (4s)' });
-    }, 4000);
+      finish({ ok: false, topic, simpleTopic, broker: targetUrl, error: 'MQTT publish timeout (5s)' });
+    }, 5000);
 
     const client = mqtt.connect(targetUrl, {
-      clientId: `${cfg.clientIdPrefix || 'krupock_srv'}_${Date.now().toString(36).slice(-5)}`,
-      username: cfg.username || undefined,
-      password: cfg.password || undefined,
+      clientId: resolveClientId(cfg, Date.now().toString(36).slice(-5)),
+      username: cfg.username?.trim() || undefined,
+      password: cfg.password?.trim() || undefined,
       clean: true,
-      connectTimeout: 3500,
+      connectTimeout: 4000,
       reconnectPeriod: 0,
     });
 
     client.on('connect', () => {
-      const msg = JSON.stringify({
-        deviceKey: project.deviceKey,
-        valvePin: project.valvePin,
-        ...payload,
-        ts: Date.now(),
-      });
-      client.publish(topic, msg, { qos: 1, retain: false }, (err) => {
-        clearTimeout(timer);
-        client.end(true);
+      client.publish(topic, primaryMsg, { qos: 0, retain: false }, (err) => {
         if (err) {
-          finish({ ok: false, topic, broker: targetUrl, error: err.message });
+          clearTimeout(timer);
+          client.end(true);
+          finish({ ok: false, topic, simpleTopic, broker: targetUrl, error: err.message });
+          return;
+        }
+        // In JSON_AND_CMD mode, also mirror "1"/"0" on simpleControlTopic for microBlock IDE Block Mode
+        if (payloadFormat === 'JSON_AND_CMD' && simpleTopic && simpleTopic !== topic && cfg.provider !== 'NETPIE_2020') {
+          client.publish(simpleTopic, isValveOn ? '1' : '0', { qos: 0, retain: false }, () => {
+            clearTimeout(timer);
+            client.end(true);
+            finish({ ok: true, topic, simpleTopic, broker: targetUrl });
+          });
         } else {
-          finish({ ok: true, topic, broker: targetUrl });
+          clearTimeout(timer);
+          client.end(true);
+          finish({ ok: true, topic, simpleTopic, broker: targetUrl });
         }
       });
     });
@@ -533,9 +606,391 @@ export async function publishMqttControlCommand(
       } catch {
         // ignore
       }
-      finish({ ok: false, topic, broker: targetUrl, error: err?.message || 'MQTT connection error' });
+      finish({
+        ok: false,
+        topic,
+        simpleTopic,
+        broker: targetUrl,
+        error: err?.message || 'MQTT connection error',
+      });
     });
   });
+}
+
+export async function testTcpPortReachability(
+  host: string,
+  port: number,
+  timeoutMs = 3500
+): Promise<{ ok: boolean; latencyMs: number; error?: string }> {
+  const cleanHost = (host || '').trim();
+  if (!cleanHost || cleanHost.includes('YOUR-CLUSTER')) {
+    return {
+      ok: false,
+      latencyMs: 0,
+      error: 'ยังเป็น Host ตัวอย่าง (YOUR-CLUSTER) กรุณาใส่ Host จริงของ Broker หรือเลือก EMQX / HiveMQ Public',
+    };
+  }
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const sock = net.createConnection({ host: cleanHost, port: Number(port) || 1883, timeout: timeoutMs }, () => {
+      const ms = Date.now() - t0;
+      sock.destroy();
+      resolve({ ok: true, latencyMs: ms });
+    });
+    sock.on('timeout', () => {
+      sock.destroy();
+      resolve({ ok: false, latencyMs: Date.now() - t0, error: `TCP Timeout (${timeoutMs}ms)` });
+    });
+    sock.on('error', (err) => {
+      resolve({ ok: false, latencyMs: Date.now() - t0, error: err.message });
+    });
+  });
+}
+
+export interface MqttDiagnosticReport {
+  ok: boolean;
+  provider: string;
+  tcpHost: string;
+  tcpPort: number;
+  wsUrl: string;
+  controlTopic: string;
+  simpleControlTopic: string;
+  tcpCheck: { ok: boolean; latencyMs: number; error?: string };
+  downlinkRoundtrip: {
+    ok: boolean;
+    mode: 'WSS_TO_TCP_2WAY' | 'SINGLE_CLIENT_LOOPBACK';
+    latencyMs: number;
+    receivedPayload?: string;
+    error?: string;
+  };
+  microBlockCompatible: boolean;
+  adviceTh: string[];
+}
+
+export async function testMqttBrokerConnection(
+  cfg: IotMqttBrokerConfig
+): Promise<MqttDiagnosticReport> {
+  const tcpHost = (cfg.tcpHost || '').trim();
+  const tcpPort = Number(cfg.tcpPort) || 1883;
+  const wsUrl = (cfg.wsUrl || '').trim();
+  const controlTopic = (cfg.controlTopic || 'farm/control').trim();
+  const simpleControlTopic = (cfg.simpleControlTopic || `${controlTopic}/cmd`).trim();
+  const adviceTh: string[] = [];
+
+  const tcpCheck = await testTcpPortReachability(tcpHost, tcpPort);
+  const microBlockCompatible = !cfg.useTls && tcpPort === 1883;
+
+  if (!microBlockCompatible) {
+    adviceTh.push(
+      `⚠️ พอร์ต ${tcpPort} (TLS/SSL) ใช้ไม่ได้กับบล็อก MQTT Extension ปกติของ microBlock IDE (เพราะบล็อกไม่ส่งค่า ssl=True) — ให้ใช้ EMQX Public (broker.emqx.io:1883) หรือ HiveMQ Public (broker.hivemq.com:1883) หรือวางโค้ดในโหมด MicroPython Code ของ microBlock IDE แทน`
+    );
+  }
+  if (cfg.provider === 'NETPIE_2020') {
+    adviceTh.push(
+      '🇹🇭 NETPIE 2020 ต้องกรอก Client ID ตรงกับ Device ID ห้ามต่อท้ายสุ่ม, Username = Token, Password = Secret และหากเปิดทั้งบอร์ด KidBright กับหน้าเว็บพร้อมกัน ต้องแยกสร้าง 2 Device ใน NETPIE เพื่อไม่ให้เตะกันหลุด'
+    );
+  }
+
+  if (!tcpCheck.ok) {
+    adviceTh.push(
+      `❌ ไม่สามารถเชื่อม TCP ${tcpHost}:${tcpPort} ได้ (${tcpCheck.error}) — แนะนำกดสลับไปใช้ EMQX Public (broker.emqx.io:1883) หรือ HiveMQ Public (broker.hivemq.com:1883)`
+    );
+    return {
+      ok: false,
+      provider: cfg.provider,
+      tcpHost,
+      tcpPort,
+      wsUrl,
+      controlTopic,
+      simpleControlTopic,
+      tcpCheck,
+      downlinkRoundtrip: {
+        ok: false,
+        mode: 'SINGLE_CLIENT_LOOPBACK',
+        latencyMs: 0,
+        error: tcpCheck.error || 'TCP unreachable',
+      },
+      microBlockCompatible,
+      adviceTh,
+    };
+  }
+
+  const testPayload = JSON.stringify({
+    ping: 'KRUPOCK_DIAGNOSTIC',
+    valve: 'OFF',
+    ts: Date.now(),
+  });
+  const canUseDualClients =
+    !cfg.exactClientId &&
+    cfg.provider !== 'NETPIE_2020' &&
+    Boolean(wsUrl && /^wss?:\/\//i.test(wsUrl));
+
+  const downlinkRoundtrip = await new Promise<MqttDiagnosticReport['downlinkRoundtrip']>((resolve) => {
+    const t0 = Date.now();
+    let settled = false;
+    const subUrl = `${cfg.useTls || tcpPort === 8883 ? 'mqtts' : 'mqtt'}://${tcpHost}:${tcpPort}`;
+    const pubUrl = canUseDualClients ? wsUrl : subUrl;
+    const probeTopic = `${controlTopic}/__diag_${Date.now().toString(36).slice(-4)}`;
+
+    const finish = (res: MqttDiagnosticReport['downlinkRoundtrip']) => {
+      if (settled) return;
+      settled = true;
+      try {
+        subClient?.end(true);
+      } catch {
+        // ignore
+      }
+      try {
+        pubClient?.end(true);
+      } catch {
+        // ignore
+      }
+      resolve(res);
+    };
+
+    const timer = setTimeout(() => {
+      finish({
+        ok: false,
+        mode: canUseDualClients ? 'WSS_TO_TCP_2WAY' : 'SINGLE_CLIENT_LOOPBACK',
+        latencyMs: Date.now() - t0,
+        error: 'หมดเวลาเชื่อมต่อ MQTT (6 วินาที) — ตรวจสอบ Username/Password, Client ID หรือ WSS URL',
+      });
+    }, 6000);
+
+    const commonOpts = {
+      username: cfg.username?.trim() || undefined,
+      password: cfg.password?.trim() || undefined,
+      clean: true,
+      connectTimeout: 4500,
+      reconnectPeriod: 0,
+    };
+
+    let subClient: mqtt.MqttClient | null = null;
+    let pubClient: mqtt.MqttClient | null = null;
+
+    if (canUseDualClients) {
+      let subReady = false;
+      let pubReady = false;
+      const sendIfReady = () => {
+        if (subReady && pubReady && pubClient) {
+          pubClient.publish(probeTopic, testPayload, { qos: 0 });
+        }
+      };
+
+      subClient = mqtt.connect(subUrl, {
+        ...commonOpts,
+        clientId: `krupock_kb_${Math.random().toString(36).slice(2, 7)}`,
+      });
+      pubClient = mqtt.connect(pubUrl, {
+        ...commonOpts,
+        clientId: `krupock_web_${Math.random().toString(36).slice(2, 7)}`,
+      });
+
+      subClient.on('connect', () => {
+        subClient!.subscribe(probeTopic, { qos: 0 }, (err) => {
+          if (err) {
+            clearTimeout(timer);
+            finish({
+              ok: false,
+              mode: 'WSS_TO_TCP_2WAY',
+              latencyMs: Date.now() - t0,
+              error: `Subscribe Topic ขาลงไม่สำเร็จ: ${err.message}`,
+            });
+            return;
+          }
+          subReady = true;
+          sendIfReady();
+        });
+      });
+      pubClient.on('connect', () => {
+        pubReady = true;
+        sendIfReady();
+      });
+      subClient.on('message', (t, buf) => {
+        if (t === probeTopic && buf.toString() === testPayload) {
+          clearTimeout(timer);
+          finish({
+            ok: true,
+            mode: 'WSS_TO_TCP_2WAY',
+            latencyMs: Date.now() - t0,
+            receivedPayload: buf.toString(),
+          });
+        }
+      });
+      subClient.on('error', (err) => {
+        clearTimeout(timer);
+        finish({
+          ok: false,
+          mode: 'WSS_TO_TCP_2WAY',
+          latencyMs: Date.now() - t0,
+          error: `TCP Subscriber (${subUrl}): ${err.message}`,
+        });
+      });
+      pubClient.on('error', (err) => {
+        clearTimeout(timer);
+        finish({
+          ok: false,
+          mode: 'WSS_TO_TCP_2WAY',
+          latencyMs: Date.now() - t0,
+          error: `WSS Publisher (${pubUrl}): ${err.message}`,
+        });
+      });
+    } else {
+      // Single-client loopback (safe for NETPIE 2020 exact Client ID)
+      const targetTopic = cfg.provider === 'NETPIE_2020' ? controlTopic : probeTopic;
+      subClient = mqtt.connect(subUrl, {
+        ...commonOpts,
+        clientId: resolveClientId(cfg, Math.random().toString(36).slice(2, 7)),
+      });
+      subClient.on('connect', () => {
+        subClient!.subscribe(targetTopic, { qos: 0 }, (err) => {
+          if (err) {
+            clearTimeout(timer);
+            finish({
+              ok: false,
+              mode: 'SINGLE_CLIENT_LOOPBACK',
+              latencyMs: Date.now() - t0,
+              error: `Subscribe ${targetTopic} ไม่สำเร็จ: ${err.message}`,
+            });
+            return;
+          }
+          subClient!.publish(targetTopic, testPayload, { qos: 0 });
+        });
+      });
+      subClient.on('message', (t, buf) => {
+        if (t === targetTopic) {
+          clearTimeout(timer);
+          finish({
+            ok: true,
+            mode: 'SINGLE_CLIENT_LOOPBACK',
+            latencyMs: Date.now() - t0,
+            receivedPayload: buf.toString(),
+          });
+        }
+      });
+      subClient.on('error', (err) => {
+        clearTimeout(timer);
+        finish({
+          ok: false,
+          mode: 'SINGLE_CLIENT_LOOPBACK',
+          latencyMs: Date.now() - t0,
+          error: err.message,
+        });
+      });
+    }
+  });
+
+  if (downlinkRoundtrip.ok) {
+    adviceTh.unshift(
+      `✅ ทดสอบรับ-ส่งจริงผ่าน 100%! (${downlinkRoundtrip.mode === 'WSS_TO_TCP_2WAY' ? 'หน้าเว็บ WSS → Topic ขาลง → บอร์ด KidBright TCP ' + tcpPort : 'เชื่อมต่อ Broker สำเร็จ'} ใช้เวลา ${downlinkRoundtrip.latencyMs} ms)`
+    );
+  } else {
+    adviceTh.unshift(
+      `❌ ทดสอบรับ-ส่งไม่สำเร็จ: ${downlinkRoundtrip.error || 'ไม่สามารถส่งแพ็กเก็ตได้'}`
+    );
+  }
+
+  return {
+    ok: tcpCheck.ok && downlinkRoundtrip.ok,
+    provider: cfg.provider,
+    tcpHost,
+    tcpPort,
+    wsUrl,
+    controlTopic,
+    simpleControlTopic,
+    tcpCheck,
+    downlinkRoundtrip,
+    microBlockCompatible,
+    adviceTh,
+  };
+}
+
+export async function benchmarkAlternativeBrokers(shareCode: string) {
+  const slug = (shareCode || 'hadket-m3-g1').replace(/[^a-zA-Z0-9_-]/g, '');
+  const presets: Array<{
+    provider: IotMqttBrokerConfig['provider'];
+    label: string;
+    tcpHost: string;
+    tcpPort: number;
+    wsUrl: string;
+    microBlockReady: boolean;
+    requiresAuth: boolean;
+  }> = [
+    {
+      provider: 'EMQX_PUBLIC',
+      label: 'EMQX Public (แนะนำสูงสุดสำหรับ microBlock IDE)',
+      tcpHost: 'broker.emqx.io',
+      tcpPort: 1883,
+      wsUrl: 'wss://broker.emqx.io:8084/mqtt',
+      microBlockReady: true,
+      requiresAuth: false,
+    },
+    {
+      provider: 'HIVEMQ_PUBLIC',
+      label: 'HiveMQ Public (เร็ว เสถียร ไม่ต้องใส่รหัส)',
+      tcpHost: 'broker.hivemq.com',
+      tcpPort: 1883,
+      wsUrl: 'wss://broker.hivemq.com:8884/mqtt',
+      microBlockReady: true,
+      requiresAuth: false,
+    },
+    {
+      provider: 'NETPIE_2020',
+      label: 'NETPIE 2020 (NECTEC ไทย · ต้องใช้ Device ID/Token/Secret)',
+      tcpHost: 'broker.netpie.io',
+      tcpPort: 1883,
+      wsUrl: 'wss://mqtt.netpie.io/mqtt',
+      microBlockReady: true,
+      requiresAuth: true,
+    },
+  ];
+
+  const results = await Promise.all(
+    presets.map(async (p) => {
+      if (p.requiresAuth) {
+        const tcpCheck = await testTcpPortReachability(p.tcpHost, p.tcpPort);
+        return {
+          ...p,
+          tcpOk: tcpCheck.ok,
+          tcpLatencyMs: tcpCheck.latencyMs,
+          roundtripOk: null as boolean | null,
+          roundtripLatencyMs: 0,
+          noteTh: tcpCheck.ok
+            ? `TCP ${p.tcpPort} ตอบกลับ ${tcpCheck.latencyMs}ms (ต้องใส่ Client ID + Token + Secret ของ NETPIE 2020)`
+            : `TCP ไม่ตอบสนอง (${tcpCheck.error})`,
+        };
+      }
+      const report = await testMqttBrokerConnection({
+        provider: p.provider,
+        wsUrl: p.wsUrl,
+        tcpHost: p.tcpHost,
+        tcpPort: p.tcpPort,
+        useTls: false,
+        username: '',
+        password: '',
+        clientIdPrefix: `krupock_${slug}`,
+        sensorTopic: `krupock/${slug}/farm/sensor`,
+        controlTopic: `krupock/${slug}/farm/control`,
+        simpleControlTopic: `krupock/${slug}/farm/control/cmd`,
+        controlPayloadFormat: 'JSON_AND_CMD',
+        autoConnectWs: true,
+        autoPublishFromServer: true,
+        dbLogIntervalMin: 10,
+      });
+      return {
+        ...p,
+        tcpOk: report.tcpCheck.ok,
+        tcpLatencyMs: report.tcpCheck.latencyMs,
+        roundtripOk: report.downlinkRoundtrip.ok,
+        roundtripLatencyMs: report.downlinkRoundtrip.latencyMs,
+        noteTh: report.ok
+          ? `ผ่าน 2 ทาง (WSS → Topic ขาลง → TCP ${p.tcpPort}) ใน ${report.downlinkRoundtrip.latencyMs}ms`
+          : report.downlinkRoundtrip.error || report.tcpCheck.error || 'ไม่ตอบสนอง',
+      };
+    })
+  );
+
+  return results;
 }
 
 // ============================================================================
@@ -623,6 +1078,110 @@ export async function registerTelegramWebhook(
     };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'ไม่สามารถติดต่อ Telegram API ได้' };
+  }
+}
+
+export async function getTelegramBotWebhookStatus(
+  botToken: string,
+  expectedWebhookUrl: string
+): Promise<{
+  ok: boolean;
+  configured: boolean;
+  botUsername: string;
+  registeredWebhookUrl: string;
+  expectedWebhookUrl: string;
+  urlMatches: boolean;
+  hasApexRedirectIssue: boolean;
+  pendingUpdateCount: number;
+  lastErrorDate: string | null;
+  lastErrorMessage: string | null;
+  error?: string;
+}> {
+  const token = (botToken || '').trim();
+  if (!token) {
+    return {
+      ok: false,
+      configured: false,
+      botUsername: '',
+      registeredWebhookUrl: '',
+      expectedWebhookUrl,
+      urlMatches: false,
+      hasApexRedirectIssue: false,
+      pendingUpdateCount: 0,
+      lastErrorDate: null,
+      lastErrorMessage: null,
+      error: 'ยังไม่ได้กรอก Bot Token จาก @BotFather',
+    };
+  }
+  try {
+    const [meRes, infoRes] = await Promise.all([
+      fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/getMe`, {
+        signal: AbortSignal.timeout(8000),
+      }),
+      fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/getWebhookInfo`, {
+        signal: AbortSignal.timeout(8000),
+      }),
+    ]);
+    const meJson = (await meRes.json().catch(() => ({}))) as {
+      ok?: boolean;
+      description?: string;
+      result?: { username?: string };
+    };
+    const infoJson = (await infoRes.json().catch(() => ({}))) as {
+      ok?: boolean;
+      description?: string;
+      result?: {
+        url?: string;
+        pending_update_count?: number;
+        last_error_date?: number;
+        last_error_message?: string;
+      };
+    };
+    if (!meRes.ok || !meJson.ok) {
+      return {
+        ok: false,
+        configured: true,
+        botUsername: '',
+        registeredWebhookUrl: '',
+        expectedWebhookUrl,
+        urlMatches: false,
+        hasApexRedirectIssue: false,
+        pendingUpdateCount: 0,
+        lastErrorDate: null,
+        lastErrorMessage: null,
+        error: meJson.description || 'Bot Token ไม่ถูกต้อง',
+      };
+    }
+    const regUrl = String(infoJson.result?.url || '').trim();
+    const hasApexRedirectIssue = /^https?:\/\/krupock\.com\//i.test(regUrl);
+    const urlMatches = regUrl === expectedWebhookUrl;
+    const lastErrTs = infoJson.result?.last_error_date;
+    return {
+      ok: true,
+      configured: true,
+      botUsername: meJson.result?.username || '',
+      registeredWebhookUrl: regUrl,
+      expectedWebhookUrl,
+      urlMatches,
+      hasApexRedirectIssue,
+      pendingUpdateCount: Number(infoJson.result?.pending_update_count || 0),
+      lastErrorDate: lastErrTs ? new Date(lastErrTs * 1000).toISOString() : null,
+      lastErrorMessage: infoJson.result?.last_error_message || null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      configured: true,
+      botUsername: '',
+      registeredWebhookUrl: '',
+      expectedWebhookUrl,
+      urlMatches: false,
+      hasApexRedirectIssue: false,
+      pendingUpdateCount: 0,
+      lastErrorDate: null,
+      lastErrorMessage: null,
+      error: err instanceof Error ? err.message : 'ไม่สามารถติดต่อ Telegram API ได้',
+    };
   }
 }
 
