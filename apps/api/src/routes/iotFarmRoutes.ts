@@ -432,6 +432,10 @@ iotFarmRouter.get('/projects', authenticateJwt, (_req, res) => {
 });
 
 iotFarmRouter.post('/projects', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  if (req.authUser?.role === 'VIEWER_STUDENT') {
+    res.status(403).json({ ok: false, error: 'บัญชีนักเรียนสามารถดูผลและสั่งเปิด-ปิดรดน้ำเท่านั้น ไม่สามารถสร้างโครงงานใหม่ได้' });
+    return;
+  }
   const b = req.body || {};
   const projectName = String(b.projectName || '').trim();
   const cropPreset = findCropPreset(String(b.cropPresetKey || b.cropType || 'ผักบุ้งจีน'));
@@ -522,6 +526,10 @@ iotFarmRouter.post('/projects', authenticateJwt, (req: AuthenticatedRequest, res
 });
 
 iotFarmRouter.put('/projects/:id', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  if (req.authUser?.role === 'VIEWER_STUDENT') {
+    res.status(403).json({ ok: false, error: 'บัญชีนักเรียนไม่สามารถแก้ไขการตั้งค่าระบบหรือ Broker ได้' });
+    return;
+  }
   const db = getDb();
   const list = db.iotFarmProjects || [];
   const idx = list.findIndex((p) => p.id === req.params.id);
@@ -604,7 +612,11 @@ iotFarmRouter.put('/projects/:id', authenticateJwt, (req: AuthenticatedRequest, 
   res.json({ ok: true, project: updated });
 });
 
-iotFarmRouter.delete('/projects/:id', authenticateJwt, (req, res) => {
+iotFarmRouter.delete('/projects/:id', authenticateJwt, (req: AuthenticatedRequest, res) => {
+  if (req.authUser?.role === 'VIEWER_STUDENT') {
+    res.status(403).json({ ok: false, error: 'บัญชีนักเรียนไม่สามารถลบโปรเจกต์ได้' });
+    return;
+  }
   const db = getDb();
   db.iotFarmProjects = (db.iotFarmProjects || []).filter((p) => p.id !== req.params.id);
   saveDb(db);
@@ -964,8 +976,104 @@ iotFarmRouter.post('/telegram/webhook/:projectId/:secret', async (req, res) => {
 });
 
 // ============================================================================
-// 2. PUBLIC MOBILE QR APP ENDPOINTS (นักเรียนเปิดจาก QR Code บนมือถือได้ทันที)
+// 2. PUBLIC SMART FARM SHOWCASE DASHBOARD (ดูผลเรียลไทม์ วิเคราะห์ 7 วัน ไม่ต้องล็อกอิน)
+//    & PUBLIC MOBILE QR APP ENDPOINTS
 // ============================================================================
+iotFarmRouter.get('/public-overview', async (_req, res) => {
+  const db = getDb();
+  let changed = false;
+  for (const p of db.iotFarmProjects || []) {
+    if (checkValveExpiry(p)) changed = true;
+    if (hydrateProjectHybridConfig(p)) changed = true;
+  }
+  if (changed) saveDb(db);
+
+  const projects = await Promise.all(
+    (db.iotFarmProjects || []).map(async (project) => {
+      const localPts = (db.iotTelemetryPoints || []).filter((t) => t.projectId === project.id);
+      const supaRows = await fetchIotTelemetryLogsFromSupabase(project.id, 7, 300);
+      const mergedMap = new Map<string, IotTelemetryPointEntity>(localPts.map((pt) => [pt.id, pt]));
+      for (const r of supaRows) {
+        const d = new Date(new Date(r.recorded_at).getTime() + 7 * 3600_000);
+        mergedMap.set(r.id, {
+          id: r.id,
+          projectId: r.project_id,
+          recordedAt: r.recorded_at,
+          timeLabel: `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`,
+          soilMoisture: Number(r.soil_moisture),
+          temperatureC: Number(r.temperature_c),
+          lightLux: Number(r.light_lux),
+          valveStatus: r.valve_status === 'ON' ? 'ON' : 'OFF',
+          waterLiters: Number(r.water_liters || 0),
+          source: r.source || 'SUPABASE_LOG',
+        });
+      }
+      const mergedPts = Array.from(mergedMap.values()).sort((a, b) =>
+        a.recordedAt.localeCompare(b.recordedAt)
+      );
+      const logs = (db.iotWateringLogs || [])
+        .filter((l) => l.projectId === project.id)
+        .slice(0, 12);
+
+      const cropStage = computeCropAgeAndStage(project.cropProfile!, project.latestTelemetry);
+      const analytics = buildSevenDayGrowthAnalytics(project, mergedPts, logs);
+
+      // Safe public MQTT config (ONLY expose public WSS listener when no private password is set)
+      const isPublicWss =
+        Boolean(project.mqttConfig?.wsUrl) &&
+        !project.mqttConfig?.password &&
+        (project.mqttConfig?.provider === 'HIVEMQ_PUBLIC' || !project.mqttConfig?.username);
+
+      return {
+        id: project.id,
+        shareCode: project.shareCode,
+        projectName: project.projectName,
+        cropType: project.cropType,
+        gradeLevel: project.gradeLevel,
+        studentTeam: project.studentTeam,
+        advisorName: project.advisorName,
+        boardModel: project.boardModel,
+        valvePin: project.valvePin,
+        protocolMode: project.protocolMode,
+        valveStatus: project.valveStatus,
+        controlMode: project.controlMode,
+        autoMoistureMin: project.autoMoistureMin,
+        autoMoistureMax: project.autoMoistureMax,
+        defaultDurationSec: project.defaultDurationSec,
+        valveExpiresAt: project.valveExpiresAt,
+        dbLogIntervalMin: project.mqttConfig?.dbLogIntervalMin || 10,
+        telegramActive: Boolean(project.telegramConfig?.enabled),
+        latestTelemetry: project.latestTelemetry,
+        cropProfile: project.cropProfile,
+        cropStage,
+        analytics,
+        lastAiAdvice: project.lastAiAdvice || null,
+        faceplate: {
+          ...project.faceplate,
+          pinCode: undefined,
+        },
+        publicMqtt: isPublicWss
+          ? {
+              wsUrl: project.mqttConfig!.wsUrl,
+              sensorTopic: project.mqttConfig!.sensorTopic,
+              controlTopic: project.mqttConfig!.controlTopic,
+              autoConnectWs: project.mqttConfig!.autoConnectWs !== false,
+            }
+          : null,
+        recentTelemetry: mergedPts.slice(-18),
+        recentLogs: logs,
+        updatedAt: project.updatedAt,
+      };
+    })
+  );
+
+  res.json({
+    ok: true,
+    schoolName: db.settings?.schoolName || 'โรงเรียนบ้านหาดเค็ด',
+    projects,
+  });
+});
+
 iotFarmRouter.get('/public/:shareCode', (req, res) => {
   const db = getDb();
   const project = (db.iotFarmProjects || []).find((p) => p.shareCode === req.params.shareCode);

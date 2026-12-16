@@ -937,6 +937,23 @@ export const CmsSettingsPage: React.FC<{
                   </button>
                   <button
                     type="button"
+                    data-testid="cms-add-smart-farm-quicklink-btn"
+                    onClick={() =>
+                      handleAddQuickLink({
+                        labelTh: 'Smart Farm IoT ม.3 (เรียลไทม์)',
+                        descriptionTh: 'ดูผลเซนเซอร์ วิเคราะห์พืช 7 วัน & ล็อกอินนักเรียนสั่งรดน้ำ',
+                        url: '/smart-farm',
+                        iconName: 'Sprout',
+                        colorTheme: 'emerald',
+                        openInNewTab: false,
+                      })
+                    }
+                    className="px-2.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> Smart Farm IoT ม.3
+                  </button>
+                  <button
+                    type="button"
                     onClick={() =>
                       handleAddQuickLink({
                         labelTh: 'น้องลิ้นจี่ AI โรงเรียน',
@@ -966,6 +983,17 @@ export const CmsSettingsPage: React.FC<{
                     className="px-2.5 py-1.5 rounded-full bg-slate-900 dark:bg-indigo-600 hover:brightness-110 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" /> เพิ่มลิงก์กำหนดเอง
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      patchWelcomePopup({
+                        quickLinks: DEFAULT_WELCOME_POPUP_QUICK_LINKS.map((l) => ({ ...l })),
+                      });
+                    }}
+                    className="px-2.5 py-1.5 rounded-full bg-white dark:bg-slate-800 border border-violet-300 dark:border-violet-700 text-violet-800 dark:text-violet-200 font-black text-[11px] inline-flex items-center gap-1 cursor-pointer hover:bg-violet-50"
+                  >
+                    รีเซ็ตเมนูลัดมาตรฐาน
                   </button>
                 </div>
               </div>
@@ -1058,6 +1086,9 @@ export const CmsSettingsPage: React.FC<{
                           className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 font-bold"
                         >
                           <option value="Sparkles">✨ ดาว/วัดแวว</option>
+                          <option value="Sprout">🌱 Smart Farm IoT</option>
+                          <option value="Droplets">💧 รดน้ำอัตโนมัติ</option>
+                          <option value="Cpu">💻 บอร์ด KidBright</option>
                           <option value="Bot">🤖 น้องลิ้นจี่ AI</option>
                           <option value="Globe">🌐 เว็บ/ผลงาน</option>
                           <option value="BookOpenCheck">📘 การเรียนรู้</option>

@@ -210,7 +210,7 @@ export const WelcomeIntroModal: React.FC<WelcomeIntroModalProps> = ({
     wp?.descriptionTh ||
     'บูรณาการงานธุรการชั้นเรียน ปพ.5 บันทึกออมเงิน ดื่มนม-สุขภาพ เยี่ยมบ้าน GIS นวัตกรรมวัดแววความสามารถพิเศษ น้องลิ้นจี่ AI และงานพัสดุ e-GP ครบจบในระบบเดียว';
   const primaryLabel = wp?.primaryCtaLabel || 'เข้าสู่เว็บไซต์';
-  const secondaryLabel = wp?.secondaryCtaLabel || 'เข้าสู่ระบบสำหรับคุณครู';
+  const secondaryLabel = wp?.secondaryCtaLabel || 'เข้าสู่ระบบสำหรับคุณครู / นักเรียน';
 
   const activeSlide = slides[slideIndex] || null;
 
@@ -474,7 +474,7 @@ export const WelcomeIntroModal: React.FC<WelcomeIntroModalProps> = ({
                     className={`grid grid-cols-1 ${
                       quickLinks.length === 1
                         ? 'sm:grid-cols-1'
-                        : quickLinks.length === 2
+                        : quickLinks.length === 2 || quickLinks.length === 4
                         ? 'sm:grid-cols-2'
                         : 'sm:grid-cols-3'
                     } gap-2.5`}

@@ -297,6 +297,27 @@ export function ensureCmsDefaults(db: PlatformDatabase): void {
     };
   }
 
+  // One-time safe migration: add Smart Farm IoT public dashboard quick link to existing welcome_popup
+  if (!db.smartFarmQuickLinkSeeded && db.siteSettings?.welcome_popup) {
+    const links = Array.isArray(db.siteSettings.welcome_popup.quickLinks)
+      ? db.siteSettings.welcome_popup.quickLinks
+      : [];
+    const hasSmartFarm = links.some(
+      (l) => l.id === 'wp-link-smart-farm' || l.url === '/smart-farm'
+    );
+    if (!hasSmartFarm) {
+      const smartFarmDef = DEFAULT_WELCOME_POPUP_QUICK_LINKS.find(
+        (l) => l.id === 'wp-link-smart-farm'
+      );
+      if (smartFarmDef) {
+        const insertAt = links.length > 0 ? 1 : 0;
+        links.splice(insertAt, 0, { ...smartFarmDef });
+        db.siteSettings.welcome_popup.quickLinks = links;
+      }
+    }
+    db.smartFarmQuickLinkSeeded = true;
+  }
+
   if (!Array.isArray(db.cmsPublicContents)) {
     db.cmsPublicContents = createDefaultCmsContents();
   }

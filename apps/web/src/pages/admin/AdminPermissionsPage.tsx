@@ -996,6 +996,75 @@ export const AdminPermissionsPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Card 1B: Dedicated Student Role Account Card (Smart Farm IoT Control) */}
+          {(() => {
+            const stuAcc = users.find(
+              (u) => u.id === 'usr-student-iot' || u.role === 'VIEWER_STUDENT'
+            );
+            if (!stuAcc) return null;
+            return (
+              <div
+                data-testid="admin-student-account-card"
+                className="rounded-[24px] border-2 border-emerald-200 dark:border-emerald-900 bg-gradient-to-br from-emerald-50/70 via-white to-teal-50/40 dark:from-slate-900 dark:to-emerald-950/20 p-5 flex flex-wrap items-center justify-between gap-4"
+              >
+                <div className="space-y-1 max-w-2xl">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 text-[11px] font-black">
+                    <Users className="w-3.5 h-3.5" /> บัญชีบทบาทนักเรียน (Smart Farm IoT ม.3)
+                  </div>
+                  <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                    {stuAcc.fullName} · Username: <code className="text-emerald-700 dark:text-emerald-300">@{stuAcc.username}</code>
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    ใช้สำหรับให้นักเรียนชั้น ม.3 เข้าสู่ระบบสั่งเปิด-ปิดโซลินอยด์วาล์วในหน้า Smart Farm หน้าบ้าน (<code>/smart-farm</code>) หรือผ่านป๊อปอัปหลัก (ค่าเริ่มต้น <code>student</code> / <code>1234</code> — Super Admin เปลี่ยนรหัสผ่านหรือปิด-เปิดการใช้งานได้ตลอดเวลา)
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${
+                        stuAcc.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {stuAcc.isActive ? '● เปิดใช้งานอยู่' : '○ ปิดใช้งานอยู่'}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${
+                        stuAcc.usingDefaultPassword
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-indigo-100 text-indigo-800'
+                      }`}
+                    >
+                      {stuAcc.usingDefaultPassword ? 'รหัสผ่านเริ่มต้น (1234)' : 'ตั้งรหัสผ่านใหม่แล้ว ✓'}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openCredentialsModal(stuAcc)}
+                    className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+                  >
+                    <KeyRound className="w-4 h-4" /> แก้ไขชื่อผู้ใช้ &amp; รหัสผ่านนักเรียน
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateCredentialsMutation.mutate({
+                        userId: stuAcc.id,
+                        isActive: !stuAcc.isActive,
+                      })
+                    }
+                    className={`px-4 py-2.5 rounded-2xl font-black text-xs cursor-pointer ${
+                      stuAcc.isActive
+                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
+                    }`}
+                  >
+                    {stuAcc.isActive ? 'ปิดการใช้งานชั่วคราว' : 'เปิดใช้งานบัญชีนักเรียน'}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Card 2: All System Accounts Security Audit & Password Reset Table */}
           <div className="rounded-[24px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">

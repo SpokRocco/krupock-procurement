@@ -988,6 +988,7 @@ export interface PlatformDatabase {
   activeTermKey?: string;
   masterStudents2569T2Synced?: boolean;
   obecComputing2560Synced?: boolean;
+  smartFarmQuickLinkSeeded?: boolean;
   demoDataPurgedAt?: string;
   teacherTimetableSlots?: TeacherTimetableSlotEntity[];
   timetableTermSnapshots?: TimetableTermSnapshotEntity[];

@@ -31,6 +31,7 @@ import { InnovationSoarAnalysisPage } from './pages/InnovationSoarAnalysisPage';
 import { TalentScreeningInnovationPage } from './pages/TalentScreeningInnovationPage';
 import { StudentInteractiveTalentKiosk } from './components/talent/StudentInteractiveTalentKiosk';
 import { PublicIotMobileAppPage } from './pages/PublicIotMobileAppPage';
+import { PublicSmartFarmPage } from './pages/PublicSmartFarmPage';
 import { PublicAssetQrPage } from './pages/PublicAssetQrPage';
 import { LycheeStudioPage } from './pages/LycheeStudioPage';
 import { ProcurementAssetPage } from './pages/ProcurementAssetPage';
@@ -108,6 +109,22 @@ function MainRouter() {
   if (routePathOnly.startsWith('/iot-remote/')) {
     const shareCode = routePathOnly.replace('/iot-remote/', '').replace(/\/$/, '');
     return <PublicIotMobileAppPage shareCode={shareCode} />;
+  }
+
+  // Public Smart Farm Live Showcase & Student/Admin Login-Gated Control (/smart-farm)
+  if (
+    routePathOnly === '/smart-farm' ||
+    routePathOnly === '/iot-farm-public' ||
+    (user?.role === 'VIEWER_STUDENT' &&
+      (routePathOnly === '/' || routePathOnly === '/dashboard' || routePathOnly === '/login'))
+  ) {
+    return (
+      <PublicSmartFarmPage
+        onReturnHome={() => {
+          navigate(user && user.role !== 'VIEWER_STUDENT' ? '/dashboard' : '/');
+        }}
+      />
+    );
   }
 
   // Public Interactive Student Self-Assessment Kiosk for OBEC Special Talent Screening (/talent-kiosk)

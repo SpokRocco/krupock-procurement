@@ -90,7 +90,7 @@ export const LoginPage: React.FC<{
   const [allowSignup, setAllowSignup] = useState(true);
 
   // Login state — NEVER pre-fill default admin credentials on any device
-  const [loginMode, setLoginMode] = useState<'SUPER_ADMIN' | 'TEACHER_STAFF'>('SUPER_ADMIN');
+  const [loginMode, setLoginMode] = useState<'SUPER_ADMIN' | 'TEACHER_STAFF' | 'VIEWER_STUDENT'>('SUPER_ADMIN');
   const [homeroomGrade, setHomeroomGrade] = useState<string>('ป.4');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -151,14 +151,14 @@ export const LoginPage: React.FC<{
   const handleLogin = async (
     u = username,
     p = password,
-    modeOverride: 'SUPER_ADMIN' | 'TEACHER_STAFF' = loginMode,
+    modeOverride: 'SUPER_ADMIN' | 'TEACHER_STAFF' | 'VIEWER_STUDENT' = loginMode,
     gradeOverride = homeroomGrade
   ) => {
     setError('');
     setLoading(true);
     try {
       await login(u, p, {
-        mode: modeOverride,
+        mode: modeOverride === 'TEACHER_STAFF' ? 'TEACHER_STAFF' : 'SUPER_ADMIN',
         homeroomGrade: modeOverride === 'TEACHER_STAFF' ? gradeOverride : undefined,
       });
     } catch (e) {
@@ -526,44 +526,73 @@ export const LoginPage: React.FC<{
                     </p>
                   </div>
 
-                  {/* Interactive Mode Switcher (Super Admin vs Homeroom Teacher) */}
-                  <div className="grid grid-cols-2 gap-2 text-xs">
+                  {/* Interactive Mode Switcher (Admin / Homeroom Teacher / Student Smart Farm) */}
+                  <div className="grid grid-cols-3 gap-2 text-xs">
                     <button
                       type="button"
                       onClick={() => setLoginMode('SUPER_ADMIN')}
-                      className={`rounded-2xl border-2 p-3 text-left transition cursor-pointer ${
+                      className={`rounded-2xl border-2 p-2.5 text-left transition cursor-pointer ${
                         loginMode === 'SUPER_ADMIN'
                           ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40 shadow-xs'
                           : 'border-slate-200 dark:border-slate-800 hover:border-indigo-300'
                       }`}
                     >
-                      <div className="font-black flex items-center gap-1.5 text-indigo-800 dark:text-indigo-200">
-                        <ShieldCheck className="w-4 h-4 text-indigo-600" />
-                        <span>โหมดผู้ดูแล / ปกติ</span>
+                      <div className="font-black flex items-center gap-1 text-indigo-800 dark:text-indigo-200 text-[11px]">
+                        <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <span>ผู้ดูแล / ครู</span>
                       </div>
-                      <div className="text-[10.5px] text-slate-500 mt-0.5">
-                        เข้าตามสิทธิ์จริงของบัญชี
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        สิทธิ์เต็มตามบัญชี
                       </div>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setLoginMode('TEACHER_STAFF')}
-                      className={`rounded-2xl border-2 p-3 text-left transition cursor-pointer ${
+                      className={`rounded-2xl border-2 p-2.5 text-left transition cursor-pointer ${
                         loginMode === 'TEACHER_STAFF'
                           ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 shadow-xs'
                           : 'border-slate-200 dark:border-slate-800 hover:border-emerald-300'
                       }`}
                     >
-                      <div className="font-black flex items-center gap-1.5 text-emerald-800 dark:text-emerald-200">
-                        <GraduationCap className="w-4 h-4 text-emerald-600" />
-                        <span>โหมดครูประจำชั้น</span>
+                      <div className="font-black flex items-center gap-1 text-emerald-800 dark:text-emerald-200 text-[11px]">
+                        <GraduationCap className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>ครูประจำชั้น</span>
                       </div>
-                      <div className="text-[10.5px] text-slate-500 mt-0.5">
-                        เลือกชั้นที่รับผิดชอบทันที
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        เลือกชั้นที่รับผิดชอบ
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="login-mode-student-btn"
+                      onClick={() => setLoginMode('VIEWER_STUDENT')}
+                      className={`rounded-2xl border-2 p-2.5 text-left transition cursor-pointer ${
+                        loginMode === 'VIEWER_STUDENT'
+                          ? 'border-teal-500 bg-teal-50/80 dark:bg-teal-950/40 shadow-xs'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-teal-300'
+                      }`}
+                    >
+                      <div className="font-black flex items-center gap-1 text-teal-800 dark:text-teal-200 text-[11px]">
+                        <Sparkles className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                        <span>นักเรียน ม.3</span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        สั่งรดน้ำ Smart Farm
                       </div>
                     </button>
                   </div>
+
+                  {loginMode === 'VIEWER_STUDENT' && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      className="rounded-2xl bg-teal-50/80 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 px-3.5 py-2.5 text-[11px] text-teal-900 dark:text-teal-200"
+                    >
+                      🌱 <b>โหมดนักเรียนควบคุม Smart Farm IoT:</b> กรอกชื่อผู้ใช้ <code>student</code> และรหัสผ่านที่ครูแจ้ง เมื่อเข้าสู่ระบบจะเปิดหน้าควบคุมโซลินอยด์วาล์วรดน้ำทันที
+                    </motion.div>
+                  )}
 
                   {loginMode === 'TEACHER_STAFF' && (
                     <motion.div

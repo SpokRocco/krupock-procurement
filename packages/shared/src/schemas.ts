@@ -406,6 +406,16 @@ export const DEFAULT_WELCOME_POPUP_QUICK_LINKS: Array<z.infer<typeof WelcomePopu
     enabled: true,
   },
   {
+    id: 'wp-link-smart-farm',
+    labelTh: 'Smart Farm IoT ม.3 (เรียลไทม์)',
+    descriptionTh: 'ดูผลเซนเซอร์ วิเคราะห์พืช 7 วัน & ล็อกอินนักเรียนสั่งรดน้ำ',
+    url: '/smart-farm',
+    iconName: 'Sprout',
+    colorTheme: 'emerald',
+    openInNewTab: false,
+    enabled: true,
+  },
+  {
     id: 'wp-link-lychee',
     labelTh: 'คุยกับน้องลิ้นจี่ AI โรงเรียน',
     descriptionTh: 'ผู้ช่วยอัจฉริยะตอบคำถามและข้อมูลโรงเรียนบ้านหาดเค็ด',

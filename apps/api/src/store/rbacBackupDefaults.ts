@@ -1,10 +1,44 @@
+import bcrypt from 'bcryptjs';
 import type { PlatformDatabase } from '../types/storeTypes.js';
 
 /**
- * Ensures Invite Codes, Backup Logs, and Super Admin-only RBAC/Backup sidebar menus exist.
+ * Ensures Invite Codes, default Student Smart Farm account, Backup Logs, and Super Admin-only RBAC/Backup sidebar menus exist.
  */
 export function ensureRbacBackupDefaults(db: PlatformDatabase): void {
   const nowIso = new Date().toISOString();
+
+  // Seed default Student Role account (username: student / default password: 1234)
+  // Super Admin can edit username/password/status anytime in /admin/permissions -> Security tab.
+  if (!Array.isArray(db.users)) {
+    db.users = [];
+  }
+  const hasStudentAccount = db.users.some(
+    (u) => u.id === 'usr-student-iot' || u.username.toLowerCase() === 'student'
+  );
+  if (!hasStudentAccount) {
+    db.users.push({
+      id: 'usr-student-iot',
+      username: 'student',
+      email: 'student.m3@hadket.ac.th',
+      passwordHash: bcrypt.hashSync('1234', 10),
+      fullName: 'นักเรียนชั้น ม.3 (ผู้ควบคุม Smart Farm IoT)',
+      position: 'นักเรียนโครงงานนวัตกรรม IoT KidBright ชั้น ม.3',
+      academicStanding: 'นักเรียนชั้นมัธยมศึกษาปีที่ 3',
+      learningArea: 'วิทยาศาสตร์และเทคโนโลยี (IoT Smart Farm)',
+      phone: '',
+      avatarUrl: '',
+      role: 'VIEWER_STUDENT',
+      assignedPillars: ['INNOVATION'],
+      useCustomMenuPermissions: true,
+      allowedMenuIds: ['menu-inno-root', 'menu-inno-iot-farm', 'menu-inno-showcase'],
+      homeroomGradeLevel: 'ม.3',
+      homeroomRoomNumber: '1',
+      homeroomLevelGroup: 'LOWER_SECONDARY',
+      homeroomConfigured: true,
+      isActive: true,
+      createdAt: nowIso,
+    });
+  }
 
   if (!Array.isArray(db.inviteCodes)) {
     db.inviteCodes = [];

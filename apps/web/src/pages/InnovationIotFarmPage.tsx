@@ -39,6 +39,8 @@ import {
   YAxis,
 } from 'recharts';
 import { apiRequest } from '../lib/apiClient';
+import { useSiteSettings } from '../context/SiteSettingsContext';
+import { BRAND_CREATOR_INFO } from '@obec/shared';
 import { useIotMqttClient, type LiveMqttSensorFrame } from '../hooks/useIotMqttClient';
 import {
   IotGrowthAnalyticsAiPanel,
@@ -158,6 +160,7 @@ const CROP_EMOJIS = ['🥬', '🥗', '🌱', '🍅', '🌶️', '🥒', '🥕', 
 
 export const InnovationIotFarmPage: React.FC = () => {
   const qc = useQueryClient();
+  const { siteSettings } = useSiteSettings();
   const [subTab, setSubTab] = useState<
     'dashboard' | 'growth_ai' | 'mqtt_telegram' | 'app_builder' | 'hardware_guide'
   >('dashboard');
@@ -165,6 +168,8 @@ export const InnovationIotFarmPage: React.FC = () => {
   const [quickDuration, setQuickDuration] = useState<number>(180);
   const [codeLang, setCodeLang] = useState<'micropython_hybrid' | 'arduino_hybrid' | 'webhook'>('micropython_hybrid');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [publicPortalQrUrl, setPublicPortalQrUrl] = useState<string>('');
+  const [publicQrModalOpen, setPublicQrModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<string>('');
   const [createOpen, setCreateOpen] = useState(false);
   const lastForwardMsRef = useRef<number>(0);
@@ -635,6 +640,31 @@ POST ${typeof window !== 'undefined' ? window.location.origin : 'https://krupock
     navigator.clipboard.writeText(txt).then(() => showToast(`คัดลอก ${label} แล้ว!`));
   };
 
+  const publicSmartFarmPortalUrl = useMemo(() => {
+    const origin =
+      typeof window !== 'undefined' ? window.location.origin : 'https://krupock.com';
+    return `${origin}/smart-farm`;
+  }, []);
+
+  useEffect(() => {
+    QRCode.toDataURL(publicSmartFarmPortalUrl, {
+      width: 280,
+      margin: 2,
+      color: { dark: '#064e3b', light: '#ffffff' },
+    })
+      .then((url) => setPublicPortalQrUrl(url))
+      .catch(() => setPublicPortalQrUrl(''));
+  }, [publicSmartFarmPortalUrl]);
+
+  const downloadPublicPortalQrPng = () => {
+    if (!publicPortalQrUrl) return;
+    const a = document.createElement('a');
+    a.href = publicPortalQrUrl;
+    a.download = 'QR_SmartFarm_Public_Hadket.png';
+    a.click();
+    showToast('ดาวน์โหลด QR Code แดชบอร์ด Smart Farm หน้าบ้าน (.PNG) เรียบร้อย!');
+  };
+
   const downloadQrPng = () => {
     if (!qrDataUrl || !activeProject) return;
     const a = document.createElement('a');
@@ -673,13 +703,30 @@ POST ${typeof window !== 'undefined' ? window.location.origin : 'https://krupock
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="px-4 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> สร้างโปรเจกต์แปลงผัก ม.3 ใหม่
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="iot-open-public-qr-btn"
+              onClick={() => setPublicQrModalOpen(true)}
+              className="px-4 py-2.5 rounded-full bg-white text-emerald-900 hover:bg-emerald-50 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <QrCode className="w-4 h-4 text-emerald-600" /> QR Code หน้าบ้าน Smart Farm
+            </button>
+            <button
+              type="button"
+              onClick={() => window.open(publicSmartFarmPortalUrl, '_blank', 'noopener,noreferrer')}
+              className="px-4 py-2.5 rounded-full bg-slate-950/75 hover:bg-slate-950 border border-white/25 text-white font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <ExternalLink className="w-4 h-4 text-emerald-300" /> เปิดหน้าบ้าน (แท็บใหม่)
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="px-4 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black inline-flex items-center gap-1.5 shadow-md cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> สร้างโปรเจกต์แปลงผัก ม.3 ใหม่
+            </button>
+          </div>
         </div>
 
         {/* Project Switcher */}
@@ -1618,6 +1665,90 @@ POST ${typeof window !== 'undefined' ? window.location.origin : 'https://krupock
               >
                 สร้างโปรเจกต์ + QR Code
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DEDICATED QR CODE MODAL FOR PUBLIC SMART FARM FRONT-END (LIKE TALENT SCREENING) */}
+      {publicQrModalOpen && (
+        <div
+          className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPublicQrModalOpen(false)}
+        >
+          <div
+            data-testid="iot-public-qr-modal"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-[28px] bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 shadow-2xl p-6 text-center space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <QrCode className="w-5 h-5 text-emerald-600" />
+                QR Code ระบบ Smart Farm หน้าบ้าน (ม.3)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPublicQrModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-500 leading-relaxed">
+              สแกนเพื่อเข้าชมแนวทางการทำงาน แดชบอร์ดเซนเซอร์เรียลไทม์ กราฟวิเคราะห์ 7 วัน และรายงาน AI โดยไม่ต้องล็อกอิน · สำหรับนักเรียน ม.3 หรือครูที่ต้องการสั่งรดน้ำ สามารถกดล็อกอินด้วยบัญชี <b>student</b> หรือผู้ดูแลระบบได้ทันที!
+            </p>
+
+            {publicPortalQrUrl && (
+              <div className="inline-block p-3 rounded-2xl bg-white border-2 border-emerald-200 shadow-sm">
+                <img
+                  src={publicPortalQrUrl}
+                  alt="QR Code แดชบอร์ด Smart Farm หน้าบ้าน"
+                  className="w-56 h-56 mx-auto"
+                />
+              </div>
+            )}
+
+            <div className="rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 font-mono text-[11px] break-all text-emerald-700 dark:text-emerald-300">
+              {publicSmartFarmPortalUrl}
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => copyText(publicSmartFarmPortalUrl, 'ลิงก์หน้าบ้าน Smart Farm')}
+                className="px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" /> คัดลอกลิงก์
+              </button>
+              <button
+                type="button"
+                onClick={downloadPublicPortalQrPng}
+                className="px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> ดาวน์โหลด QR (.PNG)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPublicQrModalOpen(false);
+                  window.open(publicSmartFarmPortalUrl, '_blank', 'noopener,noreferrer');
+                }}
+                className="px-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> เปิดหน้าบ้าน (แท็บใหม่)
+              </button>
+            </div>
+
+            <div className="pt-3 mt-1 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 space-y-0.5">
+              <div className="font-black text-emerald-700 dark:text-emerald-300">
+                ผู้จัดทำและพัฒนาแพลตฟอร์ม:{' '}
+                {siteSettings.footer_config?.authorCredit?.authorName || BRAND_CREATOR_INFO.creatorName}
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                {siteSettings.footer_config?.authorCredit?.authorRole || 'ครูชำนาญการ · โรงเรียนบ้านหาดเค็ด'} ·{' '}
+                {siteSettings.organization_name_th || 'สพป.น่าน เขต 1 (สพฐ.)'} · {BRAND_CREATOR_INFO.brandName}
+              </div>
             </div>
           </div>
         </div>
