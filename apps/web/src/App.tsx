@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ShieldAlert, Home } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -74,6 +74,18 @@ function MainRouter() {
     setRoute(nextRoute);
     window.history.pushState({}, '', nextRoute);
   };
+
+  // Sync URL cleanly to /smart-farm when a logged-in student lands on /, /dashboard, or /login
+  useEffect(() => {
+    const cleanPath = route.split('?')[0];
+    if (
+      user?.role === 'VIEWER_STUDENT' &&
+      (cleanPath === '/' || cleanPath === '/dashboard' || cleanPath === '/login')
+    ) {
+      window.history.replaceState({}, '', '/smart-farm');
+      setRoute('/smart-farm');
+    }
+  }, [user?.role, route]);
 
   // Standalone Pop-out Window for Nong Lychee AI School Mascot (/lychee)
   if (route.split('?')[0] === '/lychee') {

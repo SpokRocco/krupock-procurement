@@ -908,17 +908,17 @@ export const CmsSettingsPage: React.FC<{
 
             {/* SUB-SECTION A: Public Quick-Access Links (No Login Required) */}
             <div className="rounded-2xl border border-violet-200/80 dark:border-violet-900/60 bg-violet-50/40 dark:bg-slate-950/60 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-2.5">
                 <div>
                   <h4 className="text-xs sm:text-sm font-black text-violet-950 dark:text-violet-200 flex items-center gap-1.5">
                     <Link2 className="w-4 h-4 text-violet-600" />
                     ลิงก์เมนูด่วนบนป๊อปอัป (เข้าใช้งานได้ทันทีโดยไม่ต้องเข้าสู่ระบบ)
                   </h4>
-                  <p className="text-[11px] text-slate-500">
-                    เพิ่ม แก้ไข หรือเปิด-ปิดลิงก์สาธารณะ เช่น ลิงก์วัดแวว 8 ด้าน (<code>/talent-kiosk</code>), น้องลิ้นจี่ AI (<code>/lychee</code>), คลังผลงาน (<code>/showcase</code>) หรือ URL ภายนอกใดก็ได้
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    เพิ่ม แก้ไข หรือเปิด-ปิดลิงก์สาธารณะ เช่น วัดแวว 8 ด้าน (<code>/talent-kiosk</code>), Smart Farm IoT ม.3 (<code>/smart-farm</code>), น้องลิ้นจี่ AI (<code>/lychee</code>), คลังผลงาน (<code>/showcase</code>) หรือ URL ภายนอกใดก็ได้
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -931,7 +931,7 @@ export const CmsSettingsPage: React.FC<{
                         openInNewTab: false,
                       })
                     }
-                    className="px-2.5 py-1.5 rounded-full bg-violet-600 hover:bg-violet-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    className="whitespace-nowrap px-3 py-1.5 rounded-full bg-violet-600 hover:bg-violet-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" /> วัดแวว 8 ด้าน
                   </button>
@@ -948,7 +948,7 @@ export const CmsSettingsPage: React.FC<{
                         openInNewTab: false,
                       })
                     }
-                    className="px-2.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    className="whitespace-nowrap px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" /> Smart Farm IoT ม.3
                   </button>
@@ -964,7 +964,7 @@ export const CmsSettingsPage: React.FC<{
                         openInNewTab: true,
                       })
                     }
-                    className="px-2.5 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    className="whitespace-nowrap px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" /> น้องลิ้นจี่ AI
                   </button>
@@ -980,7 +980,7 @@ export const CmsSettingsPage: React.FC<{
                         openInNewTab: true,
                       })
                     }
-                    className="px-2.5 py-1.5 rounded-full bg-slate-900 dark:bg-indigo-600 hover:brightness-110 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    className="whitespace-nowrap px-3 py-1.5 rounded-full bg-slate-900 dark:bg-indigo-600 hover:brightness-110 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" /> เพิ่มลิงก์กำหนดเอง
                   </button>
@@ -991,7 +991,7 @@ export const CmsSettingsPage: React.FC<{
                         quickLinks: DEFAULT_WELCOME_POPUP_QUICK_LINKS.map((l) => ({ ...l })),
                       });
                     }}
-                    className="px-2.5 py-1.5 rounded-full bg-white dark:bg-slate-800 border border-violet-300 dark:border-violet-700 text-violet-800 dark:text-violet-200 font-black text-[11px] inline-flex items-center gap-1 cursor-pointer hover:bg-violet-50"
+                    className="whitespace-nowrap px-3 py-1.5 rounded-full bg-white dark:bg-slate-800 border border-violet-300 dark:border-violet-700 text-violet-800 dark:text-violet-200 font-black text-[11px] inline-flex items-center gap-1 cursor-pointer hover:bg-violet-50"
                   >
                     รีเซ็ตเมนูลัดมาตรฐาน
                   </button>

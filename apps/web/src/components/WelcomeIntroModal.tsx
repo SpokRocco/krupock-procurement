@@ -258,7 +258,7 @@ export const WelcomeIntroModal: React.FC<WelcomeIntroModalProps> = ({
                 type="button"
                 aria-label="ปิดหน้าต่างต้อนรับ"
                 onClick={() => handleDismiss(onClose)}
-                className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/30 text-white flex items-center justify-center cursor-pointer transition"
+                className="absolute top-4 right-4 z-20 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/30 text-white flex items-center justify-center cursor-pointer transition"
               >
                 <X className="w-4 h-4" />
               </button>
