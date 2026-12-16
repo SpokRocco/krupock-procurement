@@ -4,8 +4,11 @@ import type {
   IotWateringLogEntity,
   PlatformDatabase,
 } from '../types/storeTypes.js';
+import { hydrateProjectHybridConfig } from '../services/iotMqttTelegramService.js';
 
 export function buildDefaultIotFarmProjects(nowIso: string): IotFarmProjectEntity[] {
+  const planted1 = new Date(Date.now() - 12 * 86400_000).toISOString().slice(0, 10);
+  const planted2 = new Date(Date.now() - 18 * 86400_000).toISOString().slice(0, 10);
   return [
     {
       id: 'iot-m3-group1',
@@ -19,8 +22,50 @@ export function buildDefaultIotFarmProjects(nowIso: string): IotFarmProjectEntit
       boardModel: 'KidBright32 V1.5 (ESP32 Wi-Fi)',
       valvePin: 'OUT1',
       protocolMode: 'HYBRID',
-      mqttBrokerUrl: 'broker.hivemq.com:1883',
-      mqttTopic: 'krupock/hadket/m3/g1/solenoid',
+      mqttBrokerUrl: 'wss://broker.hivemq.com:8884/mqtt',
+      mqttTopic: 'krupock/hadket-m3-g1/farm/control',
+      mqttConfig: {
+        provider: 'HIVEMQ_PUBLIC',
+        wsUrl: 'wss://broker.hivemq.com:8884/mqtt',
+        tcpHost: 'broker.hivemq.com',
+        tcpPort: 1883,
+        useTls: false,
+        username: '',
+        password: '',
+        clientIdPrefix: 'krupock_m3_g1',
+        sensorTopic: 'krupock/hadket-m3-g1/farm/sensor',
+        controlTopic: 'krupock/hadket-m3-g1/farm/control',
+        autoConnectWs: true,
+        autoPublishFromServer: true,
+        dbLogIntervalMin: 10,
+      },
+      telegramConfig: {
+        enabled: false,
+        botToken: '',
+        botUsername: '',
+        chatId: '',
+        webhookSecret: 'tg_hadket_m3_g1_2569',
+        alertLowMoistureEnabled: true,
+        alertCooldownMin: 15,
+        notifyOnValveChange: true,
+        lastAlertSentAt: null,
+        webhookRegisteredAt: null,
+      },
+      cropProfile: {
+        cropPresetKey: 'morning_glory',
+        cropName: 'ผักบุ้งจีนอินทรีย์',
+        plantedDate: planted1,
+        harvestDays: 25,
+        optimalMoistureMin: 55,
+        optimalMoistureMax: 78,
+        optimalTempMin: 25,
+        optimalTempMax: 33,
+        optimalLightMin: 550,
+        optimalLightMax: 950,
+        plotAreaSqm: 4.5,
+      },
+      lastTelemetryLoggedAt: nowIso,
+      lastAiAdvice: null,
       valveStatus: 'OFF',
       controlMode: 'AUTO',
       autoMoistureMin: 45,
@@ -68,9 +113,51 @@ export function buildDefaultIotFarmProjects(nowIso: string): IotFarmProjectEntit
       advisorName: 'นายปิยะพันธุ์ ขันไร่',
       boardModel: 'KidBright32 V1.5 (ESP32 Wi-Fi)',
       valvePin: 'OUT1',
-      protocolMode: 'HTTP_POLLING_WEBHOOK',
-      mqttBrokerUrl: 'broker.hivemq.com:1883',
-      mqttTopic: 'krupock/hadket/m3/g2/solenoid',
+      protocolMode: 'HYBRID',
+      mqttBrokerUrl: 'wss://broker.hivemq.com:8884/mqtt',
+      mqttTopic: 'krupock/hadket-m3-g2/farm/control',
+      mqttConfig: {
+        provider: 'HIVEMQ_PUBLIC',
+        wsUrl: 'wss://broker.hivemq.com:8884/mqtt',
+        tcpHost: 'broker.hivemq.com',
+        tcpPort: 1883,
+        useTls: false,
+        username: '',
+        password: '',
+        clientIdPrefix: 'krupock_m3_g2',
+        sensorTopic: 'krupock/hadket-m3-g2/farm/sensor',
+        controlTopic: 'krupock/hadket-m3-g2/farm/control',
+        autoConnectWs: true,
+        autoPublishFromServer: true,
+        dbLogIntervalMin: 10,
+      },
+      telegramConfig: {
+        enabled: false,
+        botToken: '',
+        botUsername: '',
+        chatId: '',
+        webhookSecret: 'tg_hadket_m3_g2_2569',
+        alertLowMoistureEnabled: true,
+        alertCooldownMin: 15,
+        notifyOnValveChange: true,
+        lastAlertSentAt: null,
+        webhookRegisteredAt: null,
+      },
+      cropProfile: {
+        cropPresetKey: 'green_oak',
+        cropName: 'ผักสลัดกรีนโอ๊ค',
+        plantedDate: planted2,
+        harvestDays: 45,
+        optimalMoistureMin: 60,
+        optimalMoistureMax: 80,
+        optimalTempMin: 20,
+        optimalTempMax: 29,
+        optimalLightMin: 400,
+        optimalLightMax: 750,
+        plotAreaSqm: 3.6,
+      },
+      lastTelemetryLoggedAt: nowIso,
+      lastAiAdvice: null,
       valveStatus: 'OFF',
       controlMode: 'MANUAL',
       autoMoistureMin: 50,
@@ -110,38 +197,50 @@ export function buildDefaultIotFarmProjects(nowIso: string): IotFarmProjectEntit
   ];
 }
 
-export function buildDefaultTelemetryPoints(nowIso: string): IotTelemetryPointEntity[] {
-  const times = [
-    { label: '07:00', m1: 42, t1: 24.5, l1: 310, v1: 'ON' as const, m2: 49, t2: 24.1, l2: 280, v2: 'ON' as const },
-    { label: '08:00', m1: 71, t1: 26.2, l1: 520, v1: 'OFF' as const, m2: 74, t2: 25.8, l2: 450, v2: 'OFF' as const },
-    { label: '10:00', m1: 66, t1: 29.1, l1: 780, v1: 'OFF' as const, m2: 69, t2: 28.4, l2: 680, v2: 'OFF' as const },
-    { label: '12:00', m1: 54, t1: 32.0, l1: 920, v1: 'OFF' as const, m2: 61, t2: 30.8, l2: 790, v2: 'OFF' as const },
-    { label: '14:00', m1: 47, t1: 31.4, l1: 840, v1: 'OFF' as const, m2: 53, t2: 30.1, l2: 700, v2: 'ON' as const },
-    { label: '16:00', m1: 58, t1: 29.4, l1: 640, v1: 'OFF' as const, m2: 64, t2: 28.2, l2: 520, v2: 'OFF' as const },
+export function buildDefaultTelemetryPoints(_nowIso: string): IotTelemetryPointEntity[] {
+  // Seed realistic 7-day multi-time-of-day telemetry so 7-day trend & Gemini AI immediately shine
+  const slots = [
+    { hour: 7, label: '07:00', m1: 68, t1: 24.4, l1: 340, v1: 'ON' as const, m2: 72, t2: 23.9, l2: 310, v2: 'ON' as const },
+    { hour: 11, label: '11:30', m1: 59, t1: 30.2, l1: 810, v1: 'OFF' as const, m2: 65, t2: 28.8, l2: 690, v2: 'OFF' as const },
+    { hour: 14, label: '14:30', m1: 41, t1: 33.4, l1: 940, v1: 'ON' as const, m2: 52, t2: 31.1, l2: 790, v2: 'ON' as const },
+    { hour: 17, label: '17:30', m1: 64, t1: 28.6, l1: 520, v1: 'OFF' as const, m2: 68, t2: 27.4, l2: 460, v2: 'OFF' as const },
   ];
   const out: IotTelemetryPointEntity[] = [];
-  times.forEach((pt, idx) => {
-    out.push({
-      id: `tel-g1-${idx + 1}`,
-      projectId: 'iot-m3-group1',
-      recordedAt: nowIso,
-      timeLabel: pt.label,
-      soilMoisture: pt.m1,
-      temperatureC: pt.t1,
-      lightLux: pt.l1,
-      valveStatus: pt.v1,
+  const now = Date.now();
+  for (let dayOffset = 6; dayOffset >= 0; dayOffset -= 1) {
+    const baseDay = new Date(now - dayOffset * 86400_000);
+    const yyyy = baseDay.getFullYear();
+    const mm = String(baseDay.getMonth() + 1).padStart(2, '0');
+    const dd = String(baseDay.getDate()).padStart(2, '0');
+    const drift = (6 - dayOffset) % 3;
+    slots.forEach((sl, sIdx) => {
+      const recIso = new Date(`${yyyy}-${mm}-${dd}T${String(sl.hour).padStart(2, '0')}:${sIdx === 1 || sIdx === 2 || sIdx === 3 ? '30' : '00'}:00+07:00`).toISOString();
+      out.push({
+        id: `tel-g1-d${dayOffset}-s${sIdx}`,
+        projectId: 'iot-m3-group1',
+        recordedAt: recIso,
+        timeLabel: sl.label,
+        soilMoisture: Math.max(32, Math.min(82, sl.m1 - (sIdx === 2 ? drift * 2 : 0) + (sIdx === 0 ? drift : 0))),
+        temperatureC: Number((sl.t1 + (sIdx === 2 ? drift * 0.5 : 0)).toFixed(1)),
+        lightLux: sl.l1 + drift * 20,
+        valveStatus: sl.v1,
+        waterLiters: sl.v1 === 'ON' ? 2.4 : 0,
+        source: 'WEBHOOK_API',
+      });
+      out.push({
+        id: `tel-g2-d${dayOffset}-s${sIdx}`,
+        projectId: 'iot-m3-group2',
+        recordedAt: recIso,
+        timeLabel: sl.label,
+        soilMoisture: Math.max(40, Math.min(84, sl.m2 - (sIdx === 2 ? drift : 0))),
+        temperatureC: Number((sl.t2 + drift * 0.3).toFixed(1)),
+        lightLux: sl.l2 + drift * 15,
+        valveStatus: sl.v2,
+        waterLiters: sl.v2 === 'ON' ? 1.8 : 0,
+        source: 'WEBHOOK_API',
+      });
     });
-    out.push({
-      id: `tel-g2-${idx + 1}`,
-      projectId: 'iot-m3-group2',
-      recordedAt: nowIso,
-      timeLabel: pt.label,
-      soilMoisture: pt.m2,
-      temperatureC: pt.t2,
-      lightLux: pt.l2,
-      valveStatus: pt.v2,
-    });
-  });
+  }
   return out;
 }
 
@@ -198,6 +297,9 @@ export function ensureIotFarmDefaults(db: PlatformDatabase): void {
     if (db.iotWateringLogs.length === 0) {
       db.iotWateringLogs = buildDefaultWateringLogs(nowIso);
     }
+  }
+  for (const proj of db.iotFarmProjects) {
+    hydrateProjectHybridConfig(proj);
   }
 
   // Ensure sidebar menu item exists under Innovation Pillar

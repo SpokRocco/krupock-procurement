@@ -1374,3 +1374,64 @@ export async function fetchSupabaseTableRows(
     return [];
   }
 }
+
+export interface SupabaseIotTelemetryRow {
+  id: string;
+  project_id: string;
+  device_key: string;
+  recorded_at: string;
+  soil_moisture: number;
+  temperature_c: number;
+  light_lux: number;
+  valve_status: 'ON' | 'OFF';
+  water_liters: number;
+  source: string;
+}
+
+export async function insertIotTelemetryLogToSupabase(
+  row: SupabaseIotTelemetryRow
+): Promise<boolean> {
+  const { url, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !serviceRoleKey) return false;
+  try {
+    const res = await fetch(`${url}/rest/v1/iot_farm_telemetry_logs`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        Prefer: 'resolution=merge-duplicates,return=minimal',
+      },
+      body: JSON.stringify([row]),
+      signal: AbortSignal.timeout(6000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchIotTelemetryLogsFromSupabase(
+  projectId: string,
+  days = 7,
+  limit = 400
+): Promise<SupabaseIotTelemetryRow[]> {
+  const { url, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !serviceRoleKey || !projectId) return [];
+  try {
+    const sinceIso = new Date(Date.now() - Math.max(1, days) * 86400_000).toISOString();
+    const qs = `project_id=eq.${encodeURIComponent(projectId)}&recorded_at=gte.${encodeURIComponent(sinceIso)}&order=recorded_at.asc&limit=${limit}`;
+    const res = await fetch(`${url}/rest/v1/iot_farm_telemetry_logs?${qs}`, {
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const rows = (await res.json()) as unknown;
+    return Array.isArray(rows) ? (rows as SupabaseIotTelemetryRow[]) : [];
+  } catch {
+    return [];
+  }
+}

@@ -1053,6 +1053,64 @@ export interface IotFarmScheduleItem {
   enabled: boolean;
 }
 
+export interface IotMqttBrokerConfig {
+  provider: 'HIVEMQ_CLOUD' | 'NETPIE_2020' | 'HIVEMQ_PUBLIC' | 'CUSTOM';
+  wsUrl: string;
+  tcpHost: string;
+  tcpPort: number;
+  useTls: boolean;
+  username: string;
+  password: string;
+  clientIdPrefix: string;
+  sensorTopic: string;
+  controlTopic: string;
+  autoConnectWs: boolean;
+  autoPublishFromServer: boolean;
+  dbLogIntervalMin: number; // 5..15 minutes recommended
+}
+
+export interface IotTelegramBotConfig {
+  enabled: boolean;
+  botToken: string;
+  botUsername: string;
+  chatId: string;
+  webhookSecret: string;
+  alertLowMoistureEnabled: boolean;
+  alertCooldownMin: number;
+  notifyOnValveChange: boolean;
+  lastAlertSentAt: string | null;
+  webhookRegisteredAt: string | null;
+}
+
+export interface IotCropGrowthProfile {
+  cropPresetKey: string;
+  cropName: string;
+  plantedDate: string; // YYYY-MM-DD
+  harvestDays: number;
+  optimalMoistureMin: number;
+  optimalMoistureMax: number;
+  optimalTempMin: number;
+  optimalTempMax: number;
+  optimalLightMin: number;
+  optimalLightMax: number;
+  plotAreaSqm: number;
+  notes?: string;
+}
+
+export interface IotAiGrowthAdvice {
+  generatedAt: string;
+  engine: 'GEMINI_AI' | 'SMART_AGRONOMY_FALLBACK';
+  modelUsed: string;
+  healthScore: number;
+  healthGrade: 'ดีเยี่ยม' | 'ดี' | 'ควรเฝ้าระวัง' | 'เร่งแก้ไข';
+  summaryTh: string;
+  dryingPatternTh: string;
+  growthStageAdviceTh: string;
+  recommendedAutoMin: number;
+  recommendedAutoMax: number;
+  actionChecklist: string[];
+}
+
 export interface IotFarmProjectEntity {
   id: string;
   shareCode: string;
@@ -1067,6 +1125,11 @@ export interface IotFarmProjectEntity {
   protocolMode: 'HTTP_POLLING_WEBHOOK' | 'MQTT_NETPIE_HIVEMQ' | 'HYBRID';
   mqttBrokerUrl: string;
   mqttTopic: string;
+  mqttConfig?: IotMqttBrokerConfig;
+  telegramConfig?: IotTelegramBotConfig;
+  cropProfile?: IotCropGrowthProfile;
+  lastTelemetryLoggedAt?: string | null;
+  lastAiAdvice?: IotAiGrowthAdvice | null;
   valveStatus: 'ON' | 'OFF';
   controlMode: 'AUTO' | 'MANUAL';
   autoMoistureMin: number;
@@ -1097,6 +1160,8 @@ export interface IotTelemetryPointEntity {
   temperatureC: number;
   lightLux: number;
   valveStatus: 'ON' | 'OFF';
+  waterLiters?: number;
+  source?: string;
 }
 
 export interface StudentSavingCarryOverrideEntity {
@@ -1241,8 +1306,14 @@ export interface ClassHomeroomAssignmentEntity {
 export interface IotWateringLogEntity {
   id: string;
   projectId: string;
-  action: 'VALVE_ON' | 'VALVE_OFF' | 'AUTO_TRIGGER' | 'WEBHOOK_SYNC';
-  source: 'WEB_DASHBOARD' | 'MOBILE_QR_APP' | 'KIDBRIGHT_AUTO' | 'WEBHOOK_API';
+  action: 'VALVE_ON' | 'VALVE_OFF' | 'AUTO_TRIGGER' | 'WEBHOOK_SYNC' | 'TELEGRAM_ALERT';
+  source:
+    | 'WEB_DASHBOARD'
+    | 'MOBILE_QR_APP'
+    | 'KIDBRIGHT_AUTO'
+    | 'WEBHOOK_API'
+    | 'MQTT_REALTIME'
+    | 'TELEGRAM_BOT';
   actorName: string;
   durationSec: number;
   soilMoistureAtTime: number;
