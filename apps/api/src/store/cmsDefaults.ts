@@ -1,4 +1,8 @@
-import { DEFAULT_WELCOME_POPUP_QUICK_LINKS, resolveObecAcademicInfoFromDate } from '@obec/shared';
+import {
+  DEFAULT_HEADER_NAV_MENUS,
+  DEFAULT_WELCOME_POPUP_QUICK_LINKS,
+  resolveObecAcademicInfoFromDate,
+} from '@obec/shared';
 import type {
   CmsPublicContentEntity,
   PlatformDatabase,
@@ -36,6 +40,9 @@ export function createDefaultSiteSettings(existingDirectorName = ''): SiteSettin
       showSearch: true,
       showThemeToggle: true,
       loginButtonLabel: 'เข้าสู่ระบบบุคลากร',
+      headerMenus: DEFAULT_HEADER_NAV_MENUS.map((m) => ({ ...m })),
+      showSystemPublicMenus: false,
+      showcaseDefaultView: 'IOS_ICONS',
     },
     footer_config: {
       aboutText:
@@ -253,7 +260,13 @@ export function ensureCmsDefaults(db: PlatformDatabase): void {
       ...db.siteSettings,
       id: 1,
       theme_config: { ...defaults.theme_config, ...(db.siteSettings.theme_config || {}) },
-      header_config: { ...defaults.header_config, ...(db.siteSettings.header_config || {}) },
+      header_config: {
+        ...defaults.header_config,
+        ...(db.siteSettings.header_config || {}),
+        headerMenus: Array.isArray(db.siteSettings.header_config?.headerMenus)
+          ? db.siteSettings.header_config.headerMenus
+          : DEFAULT_HEADER_NAV_MENUS.map((m) => ({ ...m })),
+      },
       footer_config: {
         ...defaults.footer_config,
         ...(db.siteSettings.footer_config || {}),

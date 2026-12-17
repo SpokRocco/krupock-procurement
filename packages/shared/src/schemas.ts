@@ -18,7 +18,13 @@ export const PillarGroupSchema = z.enum([
 
 export const MenuTypeSchema = z.enum(['INTERNAL', 'CUSTOM_PAGE', 'EXTERNAL_LINK']);
 export const MenuScopeSchema = z.enum(['PUBLIC', 'ADMIN', 'BOTH']);
-export const CmsContentTypeSchema = z.enum(['HERO_SLIDE', 'NEWS', 'ANNOUNCEMENT', 'QUICK_LINK']);
+export const CmsContentTypeSchema = z.enum([
+  'HERO_SLIDE',
+  'NEWS',
+  'ANNOUNCEMENT',
+  'QUICK_LINK',
+  'INNOVATION_APP',
+]);
 
 export const LoginSchema = z.object({
   username: z.string().min(2, 'กรุณาระบุชื่อผู้ใช้งาน').max(80),
@@ -313,13 +319,74 @@ export const SiteThemeConfigSchema = z.object({
   fontFamily: z.string().max(120).default('Sukhumvit Set'),
 });
 
+export const HeaderNavMenuItemSchema = z.object({
+  id: z.string().min(1).max(80),
+  labelTh: z.string().min(1, 'กรุณาระบุชื่อเมนูหัวเว็บ').max(120),
+  url: z.string().min(1, 'กรุณาระบุลิงก์หรือเส้นทาง').max(1000),
+  iconName: z.string().max(50).default('Globe'),
+  badgeText: z.string().max(30).default(''),
+  colorTheme: z
+    .enum(['indigo', 'emerald', 'amber', 'rose', 'sky', 'violet', 'slate'])
+    .default('indigo'),
+  openInNewTab: z.boolean().default(false),
+  enabled: z.boolean().default(true),
+});
+
+export type HeaderNavMenuItem = z.infer<typeof HeaderNavMenuItemSchema>;
+
+export const DEFAULT_HEADER_NAV_MENUS: HeaderNavMenuItem[] = [
+  {
+    id: 'hdr-showcase',
+    labelTh: 'คลังนวัตกรรม & สื่อเรียน',
+    url: '/showcase',
+    iconName: 'LayoutGrid',
+    badgeText: 'สาธารณะ',
+    colorTheme: 'indigo',
+    openInNewTab: false,
+    enabled: true,
+  },
+  {
+    id: 'hdr-talent',
+    labelTh: 'วัดแวว 8 ด้าน สพฐ.',
+    url: '/talent-kiosk',
+    iconName: 'Sparkles',
+    badgeText: '',
+    colorTheme: 'violet',
+    openInNewTab: false,
+    enabled: true,
+  },
+  {
+    id: 'hdr-smart-farm',
+    labelTh: 'Smart Farm IoT ม.3',
+    url: '/smart-farm',
+    iconName: 'Sprout',
+    badgeText: 'LIVE',
+    colorTheme: 'emerald',
+    openInNewTab: false,
+    enabled: true,
+  },
+  {
+    id: 'hdr-lychee',
+    labelTh: 'น้องลิ้นจี่ AI',
+    url: '/lychee',
+    iconName: 'Bot',
+    badgeText: '',
+    colorTheme: 'rose',
+    openInNewTab: true,
+    enabled: true,
+  },
+];
+
 export const SiteHeaderConfigSchema = z.object({
   showTopBar: z.boolean().default(true),
   announcementText: z.string().max(300).default(''),
-  announcementLink: z.string().max(300).default('/showcase'),
+  announcementLink: z.string().max(500).default('/showcase'),
   showSearch: z.boolean().default(true),
   showThemeToggle: z.boolean().default(true),
   loginButtonLabel: z.string().max(80).default('เข้าสู่ระบบบุคลากร'),
+  headerMenus: z.array(HeaderNavMenuItemSchema).max(20).default(DEFAULT_HEADER_NAV_MENUS),
+  showSystemPublicMenus: z.boolean().default(false),
+  showcaseDefaultView: z.enum(['IOS_ICONS', 'FLAT_CARDS']).default('IOS_ICONS'),
 });
 
 export const SiteFooterSocialLinksSchema = z.object({
@@ -488,13 +555,36 @@ export const UpdateSiteSettingsSchema = z.object({
   welcome_popup: SiteWelcomePopupConfigSchema.partial().optional(),
 });
 
+export const IosIconGradientSchema = z.enum([
+  'ios-blue',
+  'ios-emerald',
+  'ios-orange',
+  'ios-purple',
+  'ios-pink',
+  'ios-teal',
+  'ios-amber',
+  'ios-indigo',
+  'ios-slate',
+]);
+
+export type IosIconGradient = z.infer<typeof IosIconGradientSchema>;
+
+export const CmsDisplayStyleSchema = z.enum(['IOS_ICON', 'FLAT_CARD', 'BOTH']);
+export type CmsDisplayStyle = z.infer<typeof CmsDisplayStyleSchema>;
+
 export const CreateCmsContentSchema = z.object({
   content_type: CmsContentTypeSchema,
   title_th: z.string().min(1, 'กรุณาระบุหัวข้อภาษาไทย').max(255),
   summary_th: z.string().max(2000).optional().default(''),
   body_html: z.string().max(50_000).optional().default(''),
   cover_image_url: z.string().max(2_000_000).optional().default(''),
-  action_url: z.string().max(255).optional().default(''),
+  action_url: z.string().max(2000).optional().default(''),
+  icon_name: z.string().max(60).optional().default('Sparkles'),
+  icon_gradient: IosIconGradientSchema.optional().default('ios-indigo'),
+  display_style: CmsDisplayStyleSchema.optional().default('BOTH'),
+  badge_text: z.string().max(40).optional().default(''),
+  category_tag: z.string().max(80).optional().default(''),
+  open_in_new_tab: z.boolean().optional().default(true),
   sort_order: z.number().int().min(0).default(0),
   is_pinned: z.boolean().default(false),
   is_published: z.boolean().default(true),

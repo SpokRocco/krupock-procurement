@@ -1,6 +1,10 @@
 import React, { createContext, useContext, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { DEFAULT_WELCOME_POPUP_QUICK_LINKS, resolveObecAcademicInfoFromDate } from '@obec/shared';
+import {
+  DEFAULT_HEADER_NAV_MENUS,
+  DEFAULT_WELCOME_POPUP_QUICK_LINKS,
+  resolveObecAcademicInfoFromDate,
+} from '@obec/shared';
 import {
   apiRequest,
   CmsPublicBootstrapDto,
@@ -35,6 +39,9 @@ const FALLBACK_SITE_SETTINGS: SiteSettingsDto = {
     showSearch: true,
     showThemeToggle: true,
     loginButtonLabel: 'เข้าสู่ระบบบุคลากร',
+    headerMenus: DEFAULT_HEADER_NAV_MENUS,
+    showSystemPublicMenus: false,
+    showcaseDefaultView: 'IOS_ICONS',
   },
   footer_config: {
     aboutText:
@@ -146,12 +153,22 @@ export const SiteSettingsProvider: React.FC<{ children: React.ReactNode }> = ({ 
     formatGradeRoom(grade, room, showRoomNumber);
   const publicMenus = data?.publicMenus || [];
   const contents = data?.contents || [];
-  const grouped = data?.grouped || {
-    heroSlides: [],
-    news: [],
-    announcements: [],
-    quickLinks: [],
-  };
+  const grouped = data?.grouped
+    ? {
+        ...data.grouped,
+        innovationApps:
+          data.grouped.innovationApps ??
+          contents.filter(
+            (c) => c.content_type === 'INNOVATION_APP' || c.content_type === 'QUICK_LINK'
+          ),
+      }
+    : {
+        heroSlides: [],
+        news: [],
+        announcements: [],
+        quickLinks: [],
+        innovationApps: [],
+      };
 
   useEffect(() => {
     const title = siteSettings.seo_config?.metaTitle || siteSettings.site_name_th;

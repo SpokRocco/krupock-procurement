@@ -177,14 +177,19 @@ function MainRouter() {
     return <PublicAssetQrPage assetCode={decoded} />;
   }
 
-  if (publicShowcaseOpen && !user) {
+  if ((publicShowcaseOpen || routePathOnly === '/showcase' || routePathOnly.startsWith('/showcase/')) && !user) {
     return (
       <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 p-4 sm:p-8 max-w-6xl mx-auto">
         <InnovationShowcasePage
           showcaseMode
+          onNavigate={(nextUrl) => {
+            setPublicShowcaseOpen(nextUrl === '/showcase' || nextUrl.startsWith('/showcase#'));
+            navigate(nextUrl);
+          }}
           onExitShowcase={() => {
             setPublicShowcaseOpen(false);
-            window.history.pushState({}, '', '/');
+            setRoute('/login');
+            window.history.pushState({}, '', '/login');
           }}
         />
         <NongLycheeFloatingLauncher />
@@ -376,7 +381,7 @@ function MainRouter() {
       return <ClassroomPage initialRoute={basePath} onNavigate={navigate} />;
     }
     if (basePath === '/showcase') {
-      return <InnovationShowcasePage showcaseMode />;
+      return <InnovationShowcasePage showcaseMode onNavigate={navigate} />;
     }
     if (basePath.startsWith('/innovation/soar-analysis')) {
       return <InnovationSoarAnalysisPage onNavigate={navigate} />;
@@ -391,7 +396,7 @@ function MainRouter() {
       return <LycheeStudioPage onNavigate={navigate} />;
     }
     if (basePath.startsWith('/innovation')) {
-      return <InnovationShowcasePage />;
+      return <InnovationShowcasePage onNavigate={navigate} />;
     }
     if (basePath.startsWith('/procurement')) {
       return <ProcurementAssetPage initialRoute={basePath} />;

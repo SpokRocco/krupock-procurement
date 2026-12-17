@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   CmsContentTypeSchema,
   CreateCmsContentSchema,
+  DEFAULT_HEADER_NAV_MENUS,
   DEFAULT_WELCOME_POPUP_QUICK_LINKS,
   UpdateCmsContentSchema,
   UpdateSiteSettingsSchema,
@@ -48,6 +49,9 @@ cmsRouter.get('/public', (_req, res) => {
       news: publishedContents.filter((c) => c.content_type === 'NEWS'),
       announcements: publishedContents.filter((c) => c.content_type === 'ANNOUNCEMENT'),
       quickLinks: publishedContents.filter((c) => c.content_type === 'QUICK_LINK'),
+      innovationApps: publishedContents.filter(
+        (c) => c.content_type === 'INNOVATION_APP' || c.content_type === 'QUICK_LINK'
+      ),
     },
   });
 });
@@ -114,6 +118,20 @@ cmsRouter.put(
       header_config: {
         ...current.header_config,
         ...(data.header_config || {}),
+        headerMenus:
+          data.header_config?.headerMenus !== undefined
+            ? data.header_config.headerMenus
+            : Array.isArray(current.header_config?.headerMenus)
+            ? current.header_config.headerMenus
+            : DEFAULT_HEADER_NAV_MENUS.map((m) => ({ ...m })),
+        showSystemPublicMenus:
+          data.header_config?.showSystemPublicMenus !== undefined
+            ? Boolean(data.header_config.showSystemPublicMenus)
+            : Boolean(current.header_config?.showSystemPublicMenus ?? false),
+        showcaseDefaultView:
+          data.header_config?.showcaseDefaultView ||
+          current.header_config?.showcaseDefaultView ||
+          'IOS_ICONS',
       },
       footer_config: {
         ...current.footer_config,
@@ -261,6 +279,12 @@ cmsRouter.post(
       body_html: parsed.data.body_html || '',
       cover_image_url: parsed.data.cover_image_url || '',
       action_url: parsed.data.action_url || '',
+      icon_name: parsed.data.icon_name || 'Sparkles',
+      icon_gradient: parsed.data.icon_gradient || 'ios-indigo',
+      display_style: parsed.data.display_style || 'BOTH',
+      badge_text: parsed.data.badge_text || '',
+      category_tag: parsed.data.category_tag || '',
+      open_in_new_tab: parsed.data.open_in_new_tab ?? true,
       sort_order: parsed.data.sort_order ?? 0,
       is_pinned: parsed.data.is_pinned ?? false,
       is_published: parsed.data.is_published ?? true,

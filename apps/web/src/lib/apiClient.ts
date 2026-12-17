@@ -108,6 +108,21 @@ export interface CmsPublicContentDto {
   body_html: string;
   cover_image_url: string;
   action_url: string;
+  icon_name?: string;
+  icon_gradient?:
+    | 'ios-blue'
+    | 'ios-emerald'
+    | 'ios-orange'
+    | 'ios-purple'
+    | 'ios-pink'
+    | 'ios-teal'
+    | 'ios-amber'
+    | 'ios-indigo'
+    | 'ios-slate';
+  display_style?: 'IOS_ICON' | 'FLAT_CARD' | 'BOTH';
+  badge_text?: string;
+  category_tag?: string;
+  open_in_new_tab?: boolean;
   sort_order: number;
   is_pinned: boolean;
   is_published: boolean;
@@ -127,6 +142,7 @@ export interface CmsPublicBootstrapDto {
     news: CmsPublicContentDto[];
     announcements: CmsPublicContentDto[];
     quickLinks: CmsPublicContentDto[];
+    innovationApps?: CmsPublicContentDto[];
   };
 }
 

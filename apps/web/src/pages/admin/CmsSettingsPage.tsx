@@ -2,8 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type CmsContentType,
+  type CmsDisplayStyle,
+  DEFAULT_HEADER_NAV_MENUS,
   DEFAULT_WELCOME_POPUP_QUICK_LINKS,
   getObecAcademicYearOptions,
+  type HeaderNavMenuItem,
+  type IosIconGradient,
   resolveObecAcademicInfoFromDate,
   type SiteWelcomePopupConfig,
   type WelcomePopupQuickLink,
@@ -45,6 +49,11 @@ import {
 import { SiteFooter } from '../../components/SiteFooter';
 import { WelcomeIntroModal } from '../../components/WelcomeIntroModal';
 import { AiVoiceSettingsPanel } from '../../components/admin/AiVoiceSettingsPanel';
+import { DynamicLucideIcon } from '../../components/DynamicIcon';
+import {
+  IOS_APP_ICON_CHOICES,
+  IOS_GRADIENT_OPTIONS,
+} from '../../components/innovation/IosInnovationAppShelf';
 import {
   uploadImageToGoogleDrive,
   type GoogleDriveImageSubFolder,
@@ -99,6 +108,11 @@ const CONTENT_TYPE_META: Record<
     badgeClass: 'bg-violet-100 text-violet-800 dark:bg-violet-950/70 dark:text-violet-200',
     icon: <ExternalLink className="w-3.5 h-3.5" />,
   },
+  INNOVATION_APP: {
+    label: 'แอป/ลิงก์คลังนวัตกรรม iOS (INNOVATION_APP)',
+    badgeClass: 'bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-200',
+    icon: <Sparkles className="w-3.5 h-3.5" />,
+  },
 };
 
 async function uploadCmsImageViaDrive(
@@ -122,6 +136,12 @@ interface ContentFormState {
   body_html: string;
   cover_image_url: string;
   action_url: string;
+  icon_name: string;
+  icon_gradient: IosIconGradient;
+  display_style: CmsDisplayStyle;
+  badge_text: string;
+  category_tag: string;
+  open_in_new_tab: boolean;
   sort_order: number;
   is_pinned: boolean;
   is_published: boolean;
@@ -129,12 +149,18 @@ interface ContentFormState {
 
 const EMPTY_CONTENT_FORM: ContentFormState = {
   id: '',
-  content_type: 'NEWS',
+  content_type: 'INNOVATION_APP',
   title_th: '',
   summary_th: '',
   body_html: '',
   cover_image_url: '',
   action_url: '',
+  icon_name: 'Globe',
+  icon_gradient: 'ios-blue',
+  display_style: 'BOTH',
+  badge_text: '',
+  category_tag: 'ลิงก์ภายนอก',
+  open_in_new_tab: true,
   sort_order: 1,
   is_pinned: false,
   is_published: true,
@@ -231,6 +257,12 @@ export const CmsSettingsPage: React.FC<{
         body_html: contentForm.body_html,
         cover_image_url: contentForm.cover_image_url,
         action_url: contentForm.action_url,
+        icon_name: contentForm.icon_name || 'Sparkles',
+        icon_gradient: contentForm.icon_gradient || 'ios-blue',
+        display_style: contentForm.display_style || 'BOTH',
+        badge_text: contentForm.badge_text || '',
+        category_tag: contentForm.category_tag || '',
+        open_in_new_tab: Boolean(contentForm.open_in_new_tab),
         sort_order: Number(contentForm.sort_order) || 0,
         is_pinned: contentForm.is_pinned,
         is_published: contentForm.is_published,
@@ -1568,8 +1600,340 @@ export const CmsSettingsPage: React.FC<{
                   />
                 </label>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label className="space-y-1">
+                  <span className="font-bold">มุมมองเริ่มต้นของคลังนวัตกรรม (สาธารณะ)</span>
+                  <select
+                    data-testid="cms-showcase-default-view-select"
+                    value={draft.header_config.showcaseDefaultView || 'IOS_ICONS'}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        header_config: {
+                          ...draft.header_config,
+                          showcaseDefaultView: e.target.value as 'IOS_ICONS' | 'FLAT_CARDS',
+                        },
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
+                  >
+                    <option value="IOS_ICONS">ไอคอน iOS (สไตล์หน้าจอ iPhone)</option>
+                    <option value="FLAT_CARDS">แฟลตการ์ด iOS (Flat Glass Cards)</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 cursor-pointer self-end">
+                  <span className="font-bold">รวมเมนูสาธารณะจาก Menu Builder ด้วย</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(draft.header_config.showSystemPublicMenus)}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        header_config: {
+                          ...draft.header_config,
+                          showSystemPublicMenus: e.target.checked,
+                        },
+                      })
+                    }
+                    className="w-4 h-4 accent-indigo-600"
+                  />
+                </label>
+              </div>
             </div>
           </div>
+
+          {/* FULL-WIDTH: SUPER ADMIN HEADER MENU MANAGER (header_config.headerMenus) */}
+          {(() => {
+            const headerMenus: HeaderNavMenuItem[] = Array.isArray(draft.header_config.headerMenus)
+              ? draft.header_config.headerMenus
+              : DEFAULT_HEADER_NAV_MENUS.map((m) => ({ ...m }));
+
+            const setHeaderMenus = (nextMenus: HeaderNavMenuItem[]) => {
+              setDraft((prev) => ({
+                ...prev,
+                header_config: {
+                  ...prev.header_config,
+                  headerMenus: nextMenus,
+                },
+              }));
+            };
+
+            const addHeaderMenuPreset = (preset: Omit<HeaderNavMenuItem, 'id' | 'enabled'>) => {
+              setHeaderMenus([
+                ...headerMenus,
+                {
+                  id: `hdr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+                  enabled: true,
+                  ...preset,
+                },
+              ]);
+            };
+
+            const updateHeaderMenu = (id: string, patch: Partial<HeaderNavMenuItem>) => {
+              setHeaderMenus(headerMenus.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+            };
+
+            const moveHeaderMenu = (idx: number, dir: -1 | 1) => {
+              const target = idx + dir;
+              if (target < 0 || target >= headerMenus.length) return;
+              const copy = [...headerMenus];
+              const tmp = copy[idx];
+              copy[idx] = copy[target];
+              copy[target] = tmp;
+              setHeaderMenus(copy);
+            };
+
+            return (
+              <div
+                data-testid="cms-header-menus-editor"
+                className="lg:col-span-12 rounded-[24px] border border-indigo-200/80 dark:border-indigo-900 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xs"
+              >
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm sm:text-base font-extrabold flex items-center gap-2 text-slate-900 dark:text-white">
+                        <Layout className="w-4 h-4 text-indigo-600" />
+                        จัดการเมนูแถบหัวเว็บสาธารณะ (header_config · เลือกเปิด/ปิด เพิ่ม แก้ไขเมนูได้อิสระ)
+                      </h2>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Super Admin สามารถติ๊กเลือกกำหนดได้ว่าจะให้แสดงเมนูใดบ้างบนหัวเว็บหน้าสาธารณะ (<code>/showcase</code>) และเพิ่มลิงก์ภายนอกหรือเมนูระบบได้ไม่จำกัด (สูงสุด 20 เมนู)
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Quick-Add Header Menu Presets */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addHeaderMenuPreset({
+                          labelTh: 'คลังนวัตกรรม & สื่อเรียน',
+                          url: '/showcase',
+                          iconName: 'LayoutGrid',
+                          badgeText: 'สาธารณะ',
+                          colorTheme: 'indigo',
+                          openInNewTab: false,
+                        })
+                      }
+                      className="whitespace-nowrap px-3 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> คลังนวัตกรรม
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addHeaderMenuPreset({
+                          labelTh: 'วัดแวว 8 ด้าน สพฐ.',
+                          url: '/talent-kiosk',
+                          iconName: 'Sparkles',
+                          badgeText: '',
+                          colorTheme: 'violet',
+                          openInNewTab: false,
+                        })
+                      }
+                      className="whitespace-nowrap px-3 py-1.5 rounded-full bg-violet-600 hover:bg-violet-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> วัดแวว 8 ด้าน
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addHeaderMenuPreset({
+                          labelTh: 'Smart Farm IoT ม.3',
+                          url: '/smart-farm',
+                          iconName: 'Sprout',
+                          badgeText: 'LIVE',
+                          colorTheme: 'emerald',
+                          openInNewTab: false,
+                        })
+                      }
+                      className="whitespace-nowrap px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Smart Farm IoT ม.3
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addHeaderMenuPreset({
+                          labelTh: 'น้องลิ้นจี่ AI',
+                          url: '/lychee',
+                          iconName: 'Bot',
+                          badgeText: '',
+                          colorTheme: 'rose',
+                          openInNewTab: true,
+                        })
+                      }
+                      className="whitespace-nowrap px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> น้องลิ้นจี่ AI
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="cms-add-custom-header-menu-btn"
+                      onClick={() =>
+                        addHeaderMenuPreset({
+                          labelTh: 'ลิงก์ภายนอกใหม่',
+                          url: 'https://',
+                          iconName: 'ExternalLink',
+                          badgeText: '',
+                          colorTheme: 'sky',
+                          openInNewTab: true,
+                        })
+                      }
+                      className="whitespace-nowrap px-3 py-1.5 rounded-full bg-slate-900 dark:bg-sky-600 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> เพิ่มเมนู / ลิงก์ภายนอก
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHeaderMenus(DEFAULT_HEADER_NAV_MENUS.map((m) => ({ ...m })))
+                      }
+                      className="whitespace-nowrap px-3 py-1.5 rounded-full bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 font-black text-[11px] cursor-pointer hover:bg-indigo-50"
+                    >
+                      รีเซ็ตเมนูมาตรฐาน
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Preview Strip */}
+                <div className="rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+                  <div className="text-[10.5px] font-black text-slate-500">
+                    ตัวอย่างเมนูหัวเว็บที่จะแสดงผลจริง ({headerMenus.filter((m) => m.enabled).length} เมนูที่เปิดแสดง):
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {headerMenus
+                      .filter((m) => m.enabled)
+                      .map((m) => (
+                        <span
+                          key={m.id}
+                          className="px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-extrabold text-[11px] inline-flex items-center gap-1.5 shadow-2xs"
+                        >
+                          <DynamicLucideIcon name={m.iconName} className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>{m.labelTh}</span>
+                          {m.badgeText && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[9px] font-black">
+                              {m.badgeText}
+                            </span>
+                          )}
+                          {m.openInNewTab && <ExternalLink className="w-3 h-3 text-slate-400" />}
+                        </span>
+                      ))}
+                    {headerMenus.filter((m) => m.enabled).length === 0 && (
+                      <span className="text-[11px] text-slate-400">
+                        (ไม่ได้เปิดแสดงเมนูหัวเว็บ — แสดงเฉพาะโลโก้และปุ่มเข้าสู่ระบบ)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Editable Menu Rows */}
+                <div className="space-y-2.5">
+                  {headerMenus.map((m, idx) => (
+                    <div
+                      key={m.id}
+                      data-testid={`cms-header-menu-row-${idx}`}
+                      className={`rounded-2xl border p-3 transition ${
+                        m.enabled
+                          ? 'border-indigo-200/80 dark:border-slate-700 bg-white dark:bg-slate-950'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 opacity-70'
+                      }`}
+                    >
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+                        <div className="md:col-span-2 flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 font-black cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={m.enabled}
+                              onChange={(e) => updateHeaderMenu(m.id, { enabled: e.target.checked })}
+                              className="w-4 h-4 accent-indigo-600"
+                            />
+                            <span className={m.enabled ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-400'}>
+                              {m.enabled ? 'แสดง' : 'ซ่อน'}
+                            </span>
+                          </label>
+                          <div className="flex items-center gap-0.5 ml-auto md:ml-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveHeaderMenu(idx, -1)}
+                              className="p-1 rounded bg-slate-100 dark:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                              title="เลื่อนขึ้น"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === headerMenus.length - 1}
+                              onClick={() => moveHeaderMenu(idx, 1)}
+                              className="p-1 rounded bg-slate-100 dark:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                              title="เลื่อนลง"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <input
+                          value={m.labelTh}
+                          onChange={(e) => updateHeaderMenu(m.id, { labelTh: e.target.value })}
+                          placeholder="ชื่อเมนูที่แสดงบนหัวเว็บ"
+                          className="md:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-bold"
+                        />
+
+                        <input
+                          value={m.url}
+                          onChange={(e) => updateHeaderMenu(m.id, { url: e.target.value })}
+                          placeholder="/showcase หรือ https://..."
+                          className="md:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono text-[11px]"
+                        />
+
+                        <select
+                          value={m.iconName}
+                          onChange={(e) => updateHeaderMenu(m.id, { iconName: e.target.value })}
+                          className="md:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 font-semibold"
+                        >
+                          {IOS_APP_ICON_CHOICES.map((ic) => (
+                            <option key={ic} value={ic}>
+                              {ic}
+                            </option>
+                          ))}
+                          <option value="LayoutGrid">LayoutGrid</option>
+                          <option value="Home">Home</option>
+                        </select>
+
+                        <div className="md:col-span-2 flex items-center justify-between gap-1.5">
+                          <label className="inline-flex items-center gap-1 text-[10.5px] font-bold cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={m.openInNewTab}
+                              onChange={(e) =>
+                                updateHeaderMenu(m.id, { openInNewTab: e.target.checked })
+                              }
+                              className="w-3.5 h-3.5 accent-indigo-600"
+                            />
+                            แท็บใหม่
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setHeaderMenus(headerMenus.filter((item) => item.id !== m.id))
+                            }
+                            className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            title="ลบเมนูนี้"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -2022,10 +2386,11 @@ export const CmsSettingsPage: React.FC<{
               {(
                 [
                   { code: 'ALL', label: `ทั้งหมด (${allContents.length})` },
+                  { code: 'INNOVATION_APP', label: 'แอป/ลิงก์คลังนวัตกรรม iOS' },
+                  { code: 'QUICK_LINK', label: 'ลิงก์ด่วน' },
                   { code: 'HERO_SLIDE', label: 'Hero Slide' },
                   { code: 'NEWS', label: 'ข่าวประชาสัมพันธ์' },
                   { code: 'ANNOUNCEMENT', label: 'ประกาศสำคัญ' },
-                  { code: 'QUICK_LINK', label: 'ลิงก์ด่วน' },
                 ] as const
               ).map((f) => (
                 <button
@@ -2153,6 +2518,12 @@ export const CmsSettingsPage: React.FC<{
                             body_html: item.body_html,
                             cover_image_url: item.cover_image_url,
                             action_url: item.action_url,
+                            icon_name: item.icon_name || 'Globe',
+                            icon_gradient: item.icon_gradient || 'ios-blue',
+                            display_style: item.display_style || 'BOTH',
+                            badge_text: item.badge_text || '',
+                            category_tag: item.category_tag || '',
+                            open_in_new_tab: item.open_in_new_tab ?? /^https?:\/\//i.test(item.action_url || ''),
                             sort_order: item.sort_order,
                             is_pinned: item.is_pinned,
                             is_published: item.is_published,
@@ -2226,10 +2597,11 @@ export const CmsSettingsPage: React.FC<{
                     }
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                   >
+                    <option value="INNOVATION_APP">INNOVATION_APP (แอป / ลิงก์คลังนวัตกรรม iOS)</option>
+                    <option value="QUICK_LINK">QUICK_LINK (ลิงก์ด่วน / ลิงก์ภายนอก iOS)</option>
                     <option value="HERO_SLIDE">HERO_SLIDE (สไลด์หน้าแรก)</option>
                     <option value="NEWS">NEWS (ข่าวประชาสัมพันธ์)</option>
                     <option value="ANNOUNCEMENT">ANNOUNCEMENT (ประกาศสำคัญ)</option>
-                    <option value="QUICK_LINK">QUICK_LINK (ลิงก์ด่วน)</option>
                   </select>
                 </label>
 
@@ -2327,7 +2699,86 @@ export const CmsSettingsPage: React.FC<{
                 </div>
               </div>
 
+              {(contentForm.content_type === 'INNOVATION_APP' ||
+                contentForm.content_type === 'QUICK_LINK') && (
+                <div className="rounded-2xl border border-sky-200/80 dark:border-sky-900 bg-sky-50/50 dark:bg-sky-950/20 p-3.5 space-y-3">
+                  <div className="font-black text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-sky-600" />
+                    ตั้งค่าสไตล์ไอคอน iOS &amp; แฟลตการ์ด (แสดงผลบนหน้าคลังนวัตกรรมสาธารณะทันที)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <label className="space-y-1">
+                      <span className="font-bold">สัญลักษณ์ไอคอน</span>
+                      <select
+                        value={contentForm.icon_name}
+                        onChange={(e) =>
+                          setContentForm({ ...contentForm, icon_name: e.target.value })
+                        }
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 font-semibold"
+                      >
+                        {IOS_APP_ICON_CHOICES.map((ic) => (
+                          <option key={ic} value={ic}>
+                            {ic}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-bold">หมวดหมู่ (Category Tag)</span>
+                      <input
+                        value={contentForm.category_tag}
+                        onChange={(e) =>
+                          setContentForm({ ...contentForm, category_tag: e.target.value })
+                        }
+                        placeholder="เช่น สื่อการสอน ป.1 / ลิงก์ภายนอก"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-bold">ป้ายมุมไอคอน (Badge)</span>
+                      <input
+                        value={contentForm.badge_text}
+                        onChange={(e) =>
+                          setContentForm({ ...contentForm, badge_text: e.target.value })
+                        }
+                        placeholder="เช่น ป.1, NEW, EXT"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {IOS_GRADIENT_OPTIONS.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setContentForm({ ...contentForm, icon_gradient: g.id })}
+                        className={`px-2 py-1 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                          contentForm.icon_gradient === g.id
+                            ? 'border-slate-900 bg-slate-900 text-white'
+                            : 'border-slate-200 bg-white dark:bg-slate-900'
+                        }`}
+                      >
+                        <span className={`w-3.5 h-3.5 rounded bg-gradient-to-br ${g.bg}`} />
+                        {g.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-5 pt-1">
+                <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={contentForm.open_in_new_tab}
+                    onChange={(e) =>
+                      setContentForm({ ...contentForm, open_in_new_tab: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-sky-600"
+                  />
+                  เปิดลิงก์ในแท็บใหม่
+                </label>
                 <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
                   <input
                     type="checkbox"
