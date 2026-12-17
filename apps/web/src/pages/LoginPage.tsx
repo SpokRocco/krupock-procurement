@@ -35,6 +35,7 @@ import {
   isWelcomeDismissedToday,
   WelcomeIntroModal,
 } from '../components/WelcomeIntroModal';
+import { RoutePhotoSlideManager } from '../components/PhotoSlidePopupModal';
 
 const LEARNING_AREAS = [
   'ภาษาไทย',
@@ -269,7 +270,7 @@ export const LoginPage: React.FC<{
 
   return (
     <div className="min-h-screen relative overflow-x-hidden bg-gradient-to-br from-slate-50 via-indigo-50/60 to-orange-50/70 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 text-slate-900 dark:text-slate-100 flex flex-col">
-      {/* Welcome Intro Popup Modal */}
+      {/* Welcome Intro Popup Modal (Popup Window #1) */}
       <WelcomeIntroModal
         open={welcomeOpen}
         onClose={() => setWelcomeOpen(false)}
@@ -279,6 +280,13 @@ export const LoginPage: React.FC<{
         }}
         onGoToTeacherLogin={focusLoginForm}
         onNavigatePublic={onNavigatePublic}
+      />
+
+      {/* 2nd Popup Window: Photo Slide Spotlight (auto-opens after Popup #1 closes when configured for "/") */}
+      <RoutePhotoSlideManager
+        currentRoute="/"
+        waitForWelcomeClose={welcomeOpen}
+        onNavigate={onNavigatePublic}
       />
 
       {/* Floating Ambient Gradient Orbs (Framer Motion) */}

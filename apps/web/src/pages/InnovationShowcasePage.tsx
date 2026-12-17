@@ -454,6 +454,7 @@ export const InnovationShowcasePage: React.FC<{
         cmsItems={cmsAppItems}
         defaultView={siteSettings.header_config?.showcaseDefaultView || 'IOS_ICONS'}
         canManage={canManageCmsApps}
+        isSuperAdmin={user?.role === 'SUPER_ADMIN'}
         onNavigateInternal={onNavigate}
       />
 

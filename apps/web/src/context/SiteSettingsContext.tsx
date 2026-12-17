@@ -98,6 +98,7 @@ const FALLBACK_SITE_SETTINGS: SiteSettingsDto = {
     slides: [],
     autoSlide: true,
     slideIntervalSec: 5,
+    photoSlidePopups: [],
   },
   updated_by: null,
   updated_at: '',

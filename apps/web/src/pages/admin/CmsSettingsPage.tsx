@@ -8,6 +8,8 @@ import {
   getObecAcademicYearOptions,
   type HeaderNavMenuItem,
   type IosIconGradient,
+  PHOTO_SLIDE_TARGET_ROUTES,
+  type PhotoSlidePopupRule,
   resolveObecAcademicInfoFromDate,
   type SiteWelcomePopupConfig,
   type WelcomePopupQuickLink,
@@ -48,6 +50,7 @@ import {
 } from '../../lib/apiClient';
 import { SiteFooter } from '../../components/SiteFooter';
 import { WelcomeIntroModal } from '../../components/WelcomeIntroModal';
+import { PhotoSlidePopupModal } from '../../components/PhotoSlidePopupModal';
 import { AiVoiceSettingsPanel } from '../../components/admin/AiVoiceSettingsPanel';
 import { DynamicLucideIcon } from '../../components/DynamicIcon';
 import {
@@ -338,6 +341,8 @@ export const CmsSettingsPage: React.FC<{
 
   const [previewWelcomeOpen, setPreviewWelcomeOpen] = useState(false);
   const [newSlideUrl, setNewSlideUrl] = useState('');
+  const [previewPhotoPopupRule, setPreviewPhotoPopupRule] = useState<PhotoSlidePopupRule | null>(null);
+  const [photoSlideUrlByRule, setPhotoSlideUrlByRule] = useState<Record<string, string>>({});
 
   const getBaseWelcomePopup = (prevWp?: Partial<SiteWelcomePopupConfig>): SiteWelcomePopupConfig => ({
     enabled: true,
@@ -357,6 +362,133 @@ export const CmsSettingsPage: React.FC<{
     slides: Array.isArray(prevWp?.slides) ? prevWp.slides : [],
     autoSlide: prevWp?.autoSlide ?? true,
     slideIntervalSec: prevWp?.slideIntervalSec ?? 5,
+    photoSlidePopups: Array.isArray(prevWp?.photoSlidePopups) ? prevWp.photoSlidePopups : [],
+  });
+
+  const getPhotoSlidePopups = (): PhotoSlidePopupRule[] =>
+    getBaseWelcomePopup(draft.welcome_popup).photoSlidePopups || [];
+
+  const setPhotoSlidePopups = (nextList: PhotoSlidePopupRule[]) => {
+    setDraft((prev) => ({
+      ...prev,
+      welcome_popup: {
+        ...getBaseWelcomePopup(prev.welcome_popup),
+        photoSlidePopups: nextList,
+      },
+    }));
+  };
+
+  const handleAddPhotoSlidePopup = (preset?: {
+    titleTh: string;
+    subtitleTh: string;
+    targetRoute: string;
+    matchMode?: 'EXACT' | 'PREFIX';
+  }) => {
+    const existing = getPhotoSlidePopups();
+    const newRule: PhotoSlidePopupRule = {
+      id: `pspop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      enabled: true,
+      titleTh: preset?.titleTh || 'ประชาสัมพันธ์ภาพกิจกรรม (Photo Slide)',
+      subtitleTh: preset?.subtitleTh || 'ภาพข่าวและกิจกรรมสำคัญประจำเมนูนี้',
+      badgeText: 'PHOTO SLIDE · หน้าต่างที่ 2',
+      targetRoute: preset?.targetRoute || '/',
+      matchMode: preset?.matchMode || 'EXACT',
+      showAfterWelcome: true,
+      dismissMode: 'ONCE_PER_DAY',
+      autoSlide: true,
+      slideIntervalSec: 5,
+      slides: [],
+    };
+    setPhotoSlidePopups([...existing, newRule]);
+    showSuccessToast(`เพิ่มหน้าต่างป๊อปอัป Photo Slide (${newRule.targetRoute}) แล้ว — เพิ่มรูปภาพแล้วกดบันทึก!`);
+  };
+
+  const handleUpdatePhotoSlidePopup = (id: string, patch: Partial<PhotoSlidePopupRule>) => {
+    setPhotoSlidePopups(getPhotoSlidePopups().map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  };
+
+  const handleRemovePhotoSlidePopup = (id: string) => {
+    setPhotoSlidePopups(getPhotoSlidePopups().filter((r) => r.id !== id));
+  };
+
+  const handleUploadSlideToPhotoPopup = async (
+    ruleId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setUploadingField(`photo_popup_${ruleId}`);
+    try {
+      const uploaded: WelcomePopupSlide[] = [];
+      for (const file of files) {
+        const directUrl = await uploadCmsImageViaDrive(file, 'news');
+        uploaded.push({
+          id: `psl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          imageUrl: directUrl,
+          titleTh: '',
+          captionTh: '',
+          linkUrl: '',
+          openInNewTab: false,
+        });
+      }
+      const target = getPhotoSlidePopups().find((r) => r.id === ruleId);
+      if (target) {
+        handleUpdatePhotoSlidePopup(ruleId, {
+          slides: [...(target.slides || []), ...uploaded].slice(0, 20),
+        });
+      }
+      showSuccessToast(`อัปโหลดภาพสไลด์ ${uploaded.length} ภาพเรียบร้อย (กดบันทึกการตั้งค่าเพื่อใช้งาน)`);
+    } catch (err) {
+      showSuccessToast(err instanceof Error ? err.message : 'อัปโหลดภาพสไลด์ไม่สำเร็จ');
+    } finally {
+      setUploadingField(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddUrlSlideToPhotoPopup = (ruleId: string) => {
+    const clean = (photoSlideUrlByRule[ruleId] || '').trim();
+    if (!clean) return;
+    const target = getPhotoSlidePopups().find((r) => r.id === ruleId);
+    if (!target) return;
+    handleUpdatePhotoSlidePopup(ruleId, {
+      slides: [
+        ...(target.slides || []),
+        {
+          id: `psl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+          imageUrl: clean,
+          titleTh: '',
+          captionTh: '',
+          linkUrl: '',
+          openInNewTab: false,
+        },
+      ].slice(0, 20),
+    });
+    setPhotoSlideUrlByRule((prev) => ({ ...prev, [ruleId]: '' }));
+    showSuccessToast('เพิ่มรูปภาพสไลด์ลงหน้าต่างที่ 2 แล้ว (กดบันทึกเพื่อยืนยัน)');
+  };
+
+  const quickUpdateShowcaseDefaultView = useMutation({
+    mutationFn: (nextDefault: 'IOS_ICONS' | 'FLAT_CARDS') =>
+      apiRequest<{ ok: boolean; siteSettings: SiteSettingsDto }>('/cms/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          header_config: {
+            ...draft.header_config,
+            showcaseDefaultView: nextDefault,
+          },
+        }),
+      }),
+    onSuccess: async (res, nextDefault) => {
+      if (res.siteSettings) setDraft(res.siteSettings);
+      await qc.invalidateQueries({ queryKey: ['cms-admin-settings'] });
+      await refreshSiteSettings();
+      showSuccessToast(
+        nextDefault === 'IOS_ICONS'
+          ? 'ตั้งค่าเริ่มต้นคลังนวัตกรรมของระบบเป็น "ไอคอน iOS" เรียบร้อย!'
+          : 'ตั้งค่าเริ่มต้นคลังนวัตกรรมของระบบเป็น "แฟลตการ์ด" เรียบร้อย!'
+      );
+    },
   });
 
   const patchWelcomePopup = (patch: Partial<SiteWelcomePopupConfig>) => {
@@ -1357,6 +1489,428 @@ export const CmsSettingsPage: React.FC<{
                   onNavigate(url);
                 }
               }}
+            />
+          </div>
+
+          {/* ============================================================== */}
+          {/* 2ND POPUP WINDOW MANAGER: PER-MENU / PER-TASK PHOTO SLIDE      */}
+          {/* ============================================================== */}
+          <div
+            data-testid="cms-photo-slide-popups-panel"
+            className="lg:col-span-12 rounded-[24px] border border-sky-200/80 dark:border-sky-900 bg-gradient-to-br from-sky-50/50 via-white to-indigo-50/40 dark:from-slate-900 dark:to-sky-950/25 p-5 space-y-4 shadow-xs"
+          >
+            <div className="flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200 text-[10.5px] font-black mb-1">
+                    <ImageIcon className="w-3.5 h-3.5 text-sky-600" />
+                    หน้าต่างป๊อปอัปที่ 2 · Photo Slide ประชาสัมพันธ์เฉพาะเมนู / เฉพาะงาน
+                  </div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                    จัดการป๊อปอัปสไลด์รูปภาพเพิ่มเติม (แสดงต่อจากป๊อปอัปข้อความ หรือเปิดเฉพาะเมนูที่เลือก)
+                  </h2>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    สร้างหน้าต่างป๊อปอัปแบบ Photo Slide แยกเป็นรายเมนูได้อิสระ เช่น หน้าแรก (เด้งเป็นหน้าต่างที่ 2 หลังปิดป๊อปอัปข้อความ), คลังนวัตกรรม (<code>/showcase</code>), Smart Farm (<code>/smart-farm</code>), งานออมเงิน, งานพัสดุ ฯลฯ
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="cms-add-photo-popup-btn"
+                  onClick={() => handleAddPhotoSlidePopup()}
+                  className="px-4 py-2 rounded-full bg-gradient-to-r from-[#007AFF] to-[#5856D6] hover:brightness-110 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md cursor-pointer shrink-0"
+                >
+                  <Plus className="w-4 h-4" /> เพิ่มหน้าต่าง Photo Slide ใหม่
+                </button>
+              </div>
+
+              {/* Quick Preset Buttons by Task/Menu */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-black text-slate-500">เพิ่มด่วนตามเมนู:</span>
+                {[
+                  {
+                    label: '+ หน้าแรก (หน้าต่างที่ 2)',
+                    titleTh: 'ภาพกิจกรรมเด่นโรงเรียนบ้านหาดเค็ด',
+                    subtitleTh: 'แสดงต่อทันทีหลังปิดป๊อปอัปข้อความต้อนรับหลัก',
+                    targetRoute: '/',
+                    matchMode: 'EXACT' as const,
+                  },
+                  {
+                    label: '+ คลังนวัตกรรม (/showcase)',
+                    titleTh: 'ประชาสัมพันธ์ผลงานนวัตกรรม & สื่อการเรียน',
+                    subtitleTh: 'เปิดแสดงให้ผู้เยี่ยมชมทั่วไปบนหน้าคลังนวัตกรรมสาธารณะ',
+                    targetRoute: '/showcase',
+                    matchMode: 'EXACT' as const,
+                  },
+                  {
+                    label: '+ Smart Farm IoT (/smart-farm)',
+                    titleTh: 'ภาพความคืบหน้าแปลงผัก IoT ม.3',
+                    subtitleTh: 'แสดงเมื่อเข้าหน้าแดชบอร์ด Smart Farm',
+                    targetRoute: '/smart-farm',
+                    matchMode: 'EXACT' as const,
+                  },
+                  {
+                    label: '+ งานธุรการชั้นเรียน',
+                    titleTh: 'ประกาศและภาพกิจกรรมงานธุรการชั้นเรียน',
+                    subtitleTh: 'แสดงในเมนูงานธุรการชั้นเรียน',
+                    targetRoute: '/classroom',
+                    matchMode: 'PREFIX' as const,
+                  },
+                  {
+                    label: '+ งานพัสดุ & e-GP',
+                    titleTh: 'แจ้งเตือนแนวปฏิบัติงานพัสดุ สพฐ.',
+                    subtitleTh: 'แสดงเฉพาะเมนูงานพัสดุและครุภัณฑ์',
+                    targetRoute: '/procurement',
+                    matchMode: 'PREFIX' as const,
+                  },
+                ].map((pr) => (
+                  <button
+                    key={pr.label}
+                    type="button"
+                    onClick={() => handleAddPhotoSlidePopup(pr)}
+                    className="whitespace-nowrap px-3 py-1 rounded-full bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-800 hover:border-indigo-400 text-sky-800 dark:text-sky-200 font-bold text-[11px] cursor-pointer transition"
+                  >
+                    {pr.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {getPhotoSlidePopups().length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-sky-300 dark:border-slate-700 bg-white/70 dark:bg-slate-950/50 p-6 text-center text-xs text-slate-500">
+                ยังไม่มีหน้าต่างป๊อปอัป Photo Slide เพิ่มเติม — กดปุ่ม &ldquo;+ เพิ่มหน้าต่าง Photo Slide ใหม่&rdquo; หรือเลือกจากปุ่มเพิ่มด่วนด้านบนเมื่อต้องการแสดงสไลด์ภาพเพิ่มเติมเฉพาะงาน/เฉพาะเมนู
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {getPhotoSlidePopups().map((rule, ruleIdx) => {
+                  const isKnownRoute = PHOTO_SLIDE_TARGET_ROUTES.some(
+                    (r) => r.route === rule.targetRoute
+                  );
+                  return (
+                    <div
+                      key={rule.id}
+                      data-testid={`cms-photo-popup-rule-${ruleIdx}`}
+                      className={`rounded-2xl border p-4 space-y-3.5 transition ${
+                        rule.enabled
+                          ? 'border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-900 shadow-xs'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 opacity-75'
+                      }`}
+                    >
+                      {/* Rule Header */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-black">
+                            หน้าต่างที่ 2 · #{ruleIdx + 1}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-mono text-[10.5px] font-bold">
+                            {rule.targetRoute} ({rule.matchMode === 'PREFIX' ? 'รวมหน้าย่อย' : 'เฉพาะหน้านี้'})
+                          </span>
+                          <span className="text-[11px] font-bold text-slate-500">
+                            {rule.slides.length} ภาพสไลด์
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 font-black text-[11px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={rule.enabled}
+                              onChange={(e) =>
+                                handleUpdatePhotoSlidePopup(rule.id, { enabled: e.target.checked })
+                              }
+                              className="w-3.5 h-3.5 accent-emerald-600"
+                            />
+                            <span className={rule.enabled ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-400'}>
+                              {rule.enabled ? 'เปิดแสดงผล' : 'ปิดไว้'}
+                            </span>
+                          </label>
+
+                          <button
+                            type="button"
+                            data-testid={`cms-preview-photo-popup-btn-${ruleIdx}`}
+                            disabled={rule.slides.length === 0}
+                            onClick={() => setPreviewPhotoPopupRule(rule)}
+                            className="px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                          >
+                            <Eye className="w-3 h-3" /> ดูตัวอย่างหน้าต่างที่ 2
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePhotoSlidePopup(rule.id)}
+                            className="p-1.5 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            title="ลบชุดป๊อปอัปนี้"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Rule Config Grid */}
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                        <label className="sm:col-span-5 space-y-1">
+                          <span className="font-bold">เลือกเมนู/หน้าที่ต้องการให้แสดงผล</span>
+                          <select
+                            value={isKnownRoute ? rule.targetRoute : '__CUSTOM__'}
+                            onChange={(e) => {
+                              if (e.target.value !== '__CUSTOM__') {
+                                handleUpdatePhotoSlidePopup(rule.id, {
+                                  targetRoute: e.target.value,
+                                });
+                              }
+                            }}
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 font-bold"
+                          >
+                            {PHOTO_SLIDE_TARGET_ROUTES.map((rt) => (
+                              <option key={rt.route} value={rt.route}>
+                                [{rt.group}] {rt.labelTh}
+                              </option>
+                            ))}
+                            <option value="__CUSTOM__">กำหนดเส้นทางเมนูเอง (Custom Path)</option>
+                          </select>
+                        </label>
+
+                        <label className="sm:col-span-3 space-y-1">
+                          <span className="font-bold">เส้นทาง Route Path</span>
+                          <input
+                            value={rule.targetRoute}
+                            onChange={(e) =>
+                              handleUpdatePhotoSlidePopup(rule.id, { targetRoute: e.target.value })
+                            }
+                            placeholder="/showcase หรือ /classroom/savings"
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 font-mono text-[11px]"
+                          />
+                        </label>
+
+                        <label className="sm:col-span-2 space-y-1">
+                          <span className="font-bold">ขอบเขตการแสดง</span>
+                          <select
+                            value={rule.matchMode}
+                            onChange={(e) =>
+                              handleUpdatePhotoSlidePopup(rule.id, {
+                                matchMode: e.target.value as 'EXACT' | 'PREFIX',
+                              })
+                            }
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 font-bold"
+                          >
+                            <option value="EXACT">เฉพาะหน้านี้</option>
+                            <option value="PREFIX">รวมทุกหน้าย่อย</option>
+                          </select>
+                        </label>
+
+                        <label className="sm:col-span-2 space-y-1">
+                          <span className="font-bold">ความถี่การเด้ง</span>
+                          <select
+                            value={rule.dismissMode}
+                            onChange={(e) =>
+                              handleUpdatePhotoSlidePopup(rule.id, {
+                                dismissMode: e.target.value as 'ONCE_PER_DAY' | 'ALWAYS',
+                              })
+                            }
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 font-bold"
+                          >
+                            <option value="ONCE_PER_DAY">ติ๊กปิดได้ 1 วัน</option>
+                            <option value="ALWAYS">แสดงทุกครั้ง</option>
+                          </select>
+                        </label>
+
+                        <label className="sm:col-span-4 space-y-1">
+                          <span className="font-bold">หัวข้อหน้าต่าง Photo Slide *</span>
+                          <input
+                            value={rule.titleTh}
+                            onChange={(e) =>
+                              handleUpdatePhotoSlidePopup(rule.id, { titleTh: e.target.value })
+                            }
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
+                          />
+                        </label>
+
+                        <label className="sm:col-span-4 space-y-1">
+                          <span className="font-bold">คำบรรยายรอง (Subtitle)</span>
+                          <input
+                            value={rule.subtitleTh || ''}
+                            onChange={(e) =>
+                              handleUpdatePhotoSlidePopup(rule.id, { subtitleTh: e.target.value })
+                            }
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                          />
+                        </label>
+
+                        <label className="sm:col-span-4 space-y-1">
+                          <span className="font-bold">ป้ายหัวมุม (Badge)</span>
+                          <input
+                            value={rule.badgeText || ''}
+                            onChange={(e) =>
+                              handleUpdatePhotoSlidePopup(rule.id, { badgeText: e.target.value })
+                            }
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                          />
+                        </label>
+                      </div>
+
+                      {/* Auto-Slide Controls + Upload / Add URL Bar */}
+                      <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <label className="inline-flex items-center gap-1.5 font-bold cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={rule.autoSlide}
+                              onChange={(e) =>
+                                handleUpdatePhotoSlidePopup(rule.id, { autoSlide: e.target.checked })
+                              }
+                              className="w-3.5 h-3.5 accent-indigo-600"
+                            />
+                            Auto Slide
+                          </label>
+                          <div className="flex items-center gap-1">
+                            {[3, 5, 8, 10, 15].map((sec) => (
+                              <button
+                                key={sec}
+                                type="button"
+                                onClick={() =>
+                                  handleUpdatePhotoSlidePopup(rule.id, { slideIntervalSec: sec })
+                                }
+                                className={`px-2 py-0.5 rounded-lg text-[10.5px] font-black cursor-pointer ${
+                                  rule.slideIntervalSec === sec
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {sec}วิ
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 flex-1 justify-end min-w-[240px]">
+                          <input
+                            data-testid={`cms-photo-popup-url-input-${ruleIdx}`}
+                            value={photoSlideUrlByRule[rule.id] || ''}
+                            onChange={(e) =>
+                              setPhotoSlideUrlByRule((prev) => ({
+                                ...prev,
+                                [rule.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="วาง URL รูปภาพสไลด์..."
+                            className="flex-1 min-w-[160px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            data-testid={`cms-photo-popup-add-url-btn-${ruleIdx}`}
+                            disabled={!(photoSlideUrlByRule[rule.id] || '').trim()}
+                            onClick={() => handleAddUrlSlideToPhotoPopup(rule.id)}
+                            className="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white font-black text-[11px] disabled:opacity-40 cursor-pointer shrink-0"
+                          >
+                            + เพิ่ม URL ภาพ
+                          </button>
+                          <label className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>
+                              {uploadingField === `photo_popup_${rule.id}`
+                                ? 'กำลังอัปโหลด...'
+                                : 'อัปโหลดภาพ'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              className="hidden"
+                              onChange={(e) => handleUploadSlideToPhotoPopup(rule.id, e)}
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Slides Inside This Rule */}
+                      {rule.slides.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 text-center text-[11px] text-slate-400">
+                          ยังไม่มีภาพในชุดสไลด์นี้ — กรุณาอัปโหลดรูปภาพหรือวาง URL รูปภาพอย่างน้อย 1 รูปเพื่อให้หน้าต่างที่ 2 แสดงผล
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          {rule.slides.map((sl, sIdx) => (
+                            <div
+                              key={sl.id}
+                              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950 p-2.5 flex gap-2.5"
+                            >
+                              <div className="w-20 h-16 rounded-lg overflow-hidden bg-slate-200 shrink-0 relative">
+                                <img
+                                  src={sl.imageUrl}
+                                  alt={sl.titleTh || `ภาพ ${sIdx + 1}`}
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="absolute top-1 left-1 px-1 py-0.2 rounded bg-black/70 text-white text-[9px] font-black">
+                                  #{sIdx + 1}
+                                </span>
+                              </div>
+                              <div className="flex-1 min-w-0 space-y-1">
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    value={sl.titleTh || ''}
+                                    onChange={(e) =>
+                                      handleUpdatePhotoSlidePopup(rule.id, {
+                                        slides: rule.slides.map((x) =>
+                                          x.id === sl.id ? { ...x, titleTh: e.target.value } : x
+                                        ),
+                                      })
+                                    }
+                                    placeholder="หัวข้อภาพ (ไม่บังคับ)"
+                                    className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-bold"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdatePhotoSlidePopup(rule.id, {
+                                        slides: rule.slides.filter((x) => x.id !== sl.id),
+                                      })
+                                    }
+                                    className="p-1 rounded bg-rose-50 text-rose-600 cursor-pointer"
+                                    title="ลบภาพนี้"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                                <input
+                                  value={sl.captionTh || ''}
+                                  onChange={(e) =>
+                                    handleUpdatePhotoSlidePopup(rule.id, {
+                                      slides: rule.slides.map((x) =>
+                                        x.id === sl.id ? { ...x, captionTh: e.target.value } : x
+                                      ),
+                                    })
+                                  }
+                                  placeholder="คำบรรยายใต้ภาพ"
+                                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[10.5px]"
+                                />
+                                <input
+                                  value={sl.linkUrl || ''}
+                                  onChange={(e) =>
+                                    handleUpdatePhotoSlidePopup(rule.id, {
+                                      slides: rule.slides.map((x) =>
+                                        x.id === sl.id ? { ...x, linkUrl: e.target.value } : x
+                                      ),
+                                    })
+                                  }
+                                  placeholder="ลิงก์เมื่อคลิกภาพ (ไม่บังคับ)"
+                                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[10px] font-mono"
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <PhotoSlidePopupModal
+              open={Boolean(previewPhotoPopupRule)}
+              rule={previewPhotoPopupRule}
+              previewMode
+              onClose={() => setPreviewPhotoPopupRule(null)}
             />
           </div>
         </div>
@@ -2381,6 +2935,54 @@ export const CmsSettingsPage: React.FC<{
       {/* TAB 5: CMS PUBLIC CONTENTS CRUD */}
       {activeTab === 'CONTENTS' && (
         <div className="space-y-4 text-xs">
+          {/* Super Admin System Default View Switcher for Innovation Showcase */}
+          <div
+            data-testid="cms-contents-default-view-card"
+            className="rounded-2xl border border-indigo-200/80 dark:border-indigo-900 bg-gradient-to-r from-indigo-50/70 via-white to-sky-50/70 dark:from-slate-900 dark:to-indigo-950/30 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs"
+          >
+            <div className="space-y-0.5">
+              <div className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-indigo-600" />
+                ตั้งค่าการแสดงผลเริ่มต้นของคลังนวัตกรรม (System Default View · Super Admin)
+              </div>
+              <p className="text-[11px] text-slate-500">
+                เลือกได้ว่าจะให้ผู้ใช้งานทั่วไปและคุณครูเปิดหน้าคลังนวัตกรรม (<code>/showcase</code> &amp; <code>/innovation</code>) มาเจอแบบ <b>ไอคอน iOS</b> หรือ <b>แฟลตการ์ด</b> เป็นค่าเริ่มต้นของระบบ (บันทึกทันที)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="cms-set-default-ios-icons-btn"
+                disabled={quickUpdateShowcaseDefaultView.isPending}
+                onClick={() => quickUpdateShowcaseDefaultView.mutate('IOS_ICONS')}
+                className={`px-4 py-2 rounded-2xl border font-black text-xs inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  (draft.header_config.showcaseDefaultView || 'IOS_ICONS') === 'IOS_ICONS'
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-md'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                }`}
+              >
+                <Layout className="w-3.5 h-3.5" />
+                ไอคอน iOS (iPhone)
+                {(draft.header_config.showcaseDefaultView || 'IOS_ICONS') === 'IOS_ICONS' && ' ✓'}
+              </button>
+              <button
+                type="button"
+                data-testid="cms-set-default-flat-cards-btn"
+                disabled={quickUpdateShowcaseDefaultView.isPending}
+                onClick={() => quickUpdateShowcaseDefaultView.mutate('FLAT_CARDS')}
+                className={`px-4 py-2 rounded-2xl border font-black text-xs inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  draft.header_config.showcaseDefaultView === 'FLAT_CARDS'
+                    ? 'bg-sky-600 text-white border-sky-600 shadow-md'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-sky-400'
+                }`}
+              >
+                <Newspaper className="w-3.5 h-3.5" />
+                แฟลตการ์ด (Flat Cards)
+                {draft.header_config.showcaseDefaultView === 'FLAT_CARDS' && ' ✓'}
+              </button>
+            </div>
+          </div>
+
           <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {(

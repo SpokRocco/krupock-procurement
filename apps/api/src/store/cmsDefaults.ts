@@ -99,6 +99,7 @@ export function createDefaultSiteSettings(existingDirectorName = ''): SiteSettin
       slides: [],
       autoSlide: true,
       slideIntervalSec: 5,
+      photoSlidePopups: [],
     },
     updated_by: 'usr-super-admin',
     updated_at: nowIso,
@@ -306,6 +307,9 @@ export function ensureCmsDefaults(db: PlatformDatabase): void {
           typeof db.siteSettings.welcome_popup?.slideIntervalSec === 'number'
             ? Math.max(2, Math.min(60, db.siteSettings.welcome_popup.slideIntervalSec))
             : defaults.welcome_popup!.slideIntervalSec,
+        photoSlidePopups: Array.isArray(db.siteSettings.welcome_popup?.photoSlidePopups)
+          ? db.siteSettings.welcome_popup.photoSlidePopups
+          : [],
       },
     };
   }

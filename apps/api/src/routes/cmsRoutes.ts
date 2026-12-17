@@ -191,6 +191,12 @@ cmsRouter.put(
           data.welcome_popup?.slideIntervalSec !== undefined
             ? Math.max(2, Math.min(60, Number(data.welcome_popup.slideIntervalSec) || 5))
             : current.welcome_popup?.slideIntervalSec ?? 5,
+        photoSlidePopups:
+          data.welcome_popup?.photoSlidePopups !== undefined
+            ? data.welcome_popup.photoSlidePopups
+            : Array.isArray(current.welcome_popup?.photoSlidePopups)
+            ? current.welcome_popup.photoSlidePopups
+            : [],
       },
       updated_by: req.authUser!.id,
       updated_at: nowIso,

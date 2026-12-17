@@ -4,18 +4,21 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type CmsDisplayStyle, type IosIconGradient } from '@obec/shared';
 import {
   ArrowUpRight,
+  CheckCircle2,
   Edit3,
   ExternalLink,
   Globe,
   LayoutGrid,
   List,
   Plus,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { apiRequest, type CmsPublicContentDto } from '../../lib/apiClient';
+import { useSiteSettings } from '../../context/SiteSettingsContext';
 import { DynamicLucideIcon } from '../DynamicIcon';
 import { uploadImageToGoogleDrive } from '../../services/googleDriveUpload';
 
@@ -270,9 +273,17 @@ export const IosInnovationAppShelf: React.FC<{
   cmsItems: CmsPublicContentDto[];
   defaultView?: 'IOS_ICONS' | 'FLAT_CARDS';
   canManage?: boolean;
+  isSuperAdmin?: boolean;
   onNavigateInternal?: (route: string) => void;
-}> = ({ cmsItems, defaultView = 'IOS_ICONS', canManage = false, onNavigateInternal }) => {
+}> = ({
+  cmsItems,
+  defaultView = 'IOS_ICONS',
+  canManage = false,
+  isSuperAdmin = false,
+  onNavigateInternal,
+}) => {
   const qc = useQueryClient();
+  const { siteSettings, refreshSiteSettings } = useSiteSettings();
   const [viewMode, setViewMode] = useState<'IOS_ICONS' | 'FLAT_CARDS'>(defaultView);
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -380,6 +391,33 @@ export const IosInnovationAppShelf: React.FC<{
     },
     onError: (err: unknown) => {
       showToast(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
+    },
+  });
+
+  const setSystemDefaultViewMutation = useMutation({
+    mutationFn: (nextDefault: 'IOS_ICONS' | 'FLAT_CARDS') =>
+      apiRequest('/cms/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          header_config: {
+            ...siteSettings.header_config,
+            showcaseDefaultView: nextDefault,
+          },
+        }),
+      }),
+    onSuccess: async (_res, nextDefault) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['cms-admin-settings'] }),
+        refreshSiteSettings(),
+      ]);
+      showToast(
+        nextDefault === 'IOS_ICONS'
+          ? 'บันทึกค่าเริ่มต้นระบบเป็น "ไอคอน iOS" เรียบร้อย! (ผู้ใช้งานทุกคนจะเห็นมุมมองนี้ทันที)'
+          : 'บันทึกค่าเริ่มต้นระบบเป็น "แฟลตการ์ด" เรียบร้อย! (ผู้ใช้งานทุกคนจะเห็นมุมมองนี้ทันที)'
+      );
+    },
+    onError: (err: unknown) => {
+      showToast(err instanceof Error ? err.message : 'บันทึกค่าเริ่มต้นระบบไม่สำเร็จ');
     },
   });
 
@@ -497,6 +535,34 @@ export const IosInnovationAppShelf: React.FC<{
               <span>แฟลตการ์ด</span>
             </button>
           </div>
+
+          {/* Super Admin 1-Click Set System Default View Control */}
+          {isSuperAdmin && (
+            <div className="inline-flex items-center gap-1.5">
+              {viewMode === defaultView ? (
+                <span
+                  data-testid="ios-current-default-badge"
+                  className="px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-black text-[11px] inline-flex items-center gap-1"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  ค่าเริ่มต้นระบบ: {defaultView === 'IOS_ICONS' ? 'ไอคอน iOS' : 'แฟลตการ์ด'}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="ios-set-system-default-btn"
+                  disabled={setSystemDefaultViewMutation.isPending}
+                  onClick={() => setSystemDefaultViewMutation.mutate(viewMode)}
+                  className="px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] inline-flex items-center gap-1 shadow-sm cursor-pointer disabled:opacity-50 transition"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {setSystemDefaultViewMutation.isPending
+                    ? 'กำลังบันทึก...'
+                    : `ตั้ง "${viewMode === 'IOS_ICONS' ? 'ไอคอน iOS' : 'แฟลตการ์ด'}" เป็นค่าเริ่มต้นระบบ`}
+                </button>
+              )}
+            </div>
+          )}
 
           {canManage && (
             <button

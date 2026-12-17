@@ -461,6 +461,45 @@ export const WelcomePopupSlideSchema = z.object({
   openInNewTab: z.boolean().default(false),
 });
 
+export const PhotoSlidePopupRuleSchema = z.object({
+  id: z.string().min(1).max(80),
+  enabled: z.boolean().default(true),
+  titleTh: z.string().min(1, 'กรุณาระบุชื่อหัวข้อป๊อปอัปสไลด์ภาพ').max(200),
+  subtitleTh: z.string().max(300).default(''),
+  badgeText: z.string().max(80).default('PHOTO SLIDE · ประชาสัมพันธ์'),
+  targetRoute: z.string().min(1).max(200).default('/'),
+  matchMode: z.enum(['EXACT', 'PREFIX']).default('EXACT'),
+  showAfterWelcome: z.boolean().default(true),
+  dismissMode: z.enum(['ONCE_PER_DAY', 'ALWAYS']).default('ONCE_PER_DAY'),
+  autoSlide: z.boolean().default(true),
+  slideIntervalSec: z.number().min(2).max(60).default(5),
+  slides: z.array(WelcomePopupSlideSchema).max(20).default([]),
+});
+
+export type PhotoSlidePopupRule = z.infer<typeof PhotoSlidePopupRuleSchema>;
+
+export const PHOTO_SLIDE_TARGET_ROUTES: Array<{ route: string; labelTh: string; group: string }> = [
+  { route: '/', labelTh: 'หน้าแรก / หน้าเข้าสู่ระบบ (แสดงเป็นหน้าต่างที่ 2 ต่อจากป๊อปอัปข้อความ)', group: 'สาธารณะ' },
+  { route: '/showcase', labelTh: 'คลังนวัตกรรมสาธารณะ & แอป iOS (/showcase · ไม่ต้องล็อกอิน)', group: 'สาธารณะ' },
+  { route: '/smart-farm', labelTh: 'Smart Farm IoT ม.3 หน้าบ้าน (/smart-farm)', group: 'สาธารณะ' },
+  { route: '/talent-kiosk', labelTh: 'ระบบวัดแวว 8 ด้าน สพฐ. (/talent-kiosk)', group: 'สาธารณะ' },
+  { route: '/dashboard', labelTh: 'หน้าหลักแดชบอร์ดครู (/dashboard)', group: 'ระบบงานครู' },
+  { route: '/innovation', labelTh: 'งานนวัตกรรม & น้องลิ้นจี่ (/innovation)', group: 'งานนวัตกรรม' },
+  { route: '/innovation/iot-farm', labelTh: 'ระบบรดน้ำผัก IoT KidBright หลังบ้าน (/innovation/iot-farm)', group: 'งานนวัตกรรม' },
+  { route: '/innovation/talent-screening', labelTh: 'ระบบวัดแววความสามารถพิเศษ (/innovation/talent-screening)', group: 'งานนวัตกรรม' },
+  { route: '/innovation/soar-analysis', labelTh: 'วิเคราะห์ SOAR / SAR (/innovation/soar-analysis)', group: 'งานนวัตกรรม' },
+  { route: '/classroom', labelTh: 'งานธุรการชั้นเรียนทั้งหมด (/classroom · ใช้ร่วมกับโหมดรวมหน้าย่อย)', group: 'งานธุรการชั้นเรียน' },
+  { route: '/classroom/pp5-hub', labelTh: 'ศูนย์เอกสาร ปพ.5 / ปพ.6 (/classroom/pp5-hub)', group: 'งานธุรการชั้นเรียน' },
+  { route: '/classroom/savings', labelTh: 'บันทึกการออมเงินนักเรียน (/classroom/savings)', group: 'งานธุรการชั้นเรียน' },
+  { route: '/classroom/health-milk', labelTh: 'บันทึกการดื่มนม & แปรงฟัน (/classroom/health-milk)', group: 'งานธุรการชั้นเรียน' },
+  { route: '/classroom/home-visits-gis', labelTh: 'เยี่ยมบ้าน GIS & ประเมิน SDQ (/classroom/home-visits-gis)', group: 'งานธุรการชั้นเรียน' },
+  { route: '/classroom/project-reports', labelTh: 'รายงานผลการดำเนินงานโครงการ (/classroom/project-reports)', group: 'งานธุรการชั้นเรียน' },
+  { route: '/classroom/academic-calendar', labelTh: 'ปฏิทินปีการศึกษา & วPA (/classroom/academic-calendar)', group: 'งานธุรการชั้นเรียน' },
+  { route: '/classroom/student-id-cards', labelTh: 'ทำบัตรประจำตัวนักเรียน (/classroom/student-id-cards)', group: 'งานธุรการชั้นเรียน' },
+  { route: '/procurement', labelTh: 'งานพัสดุ & e-GP (/procurement)', group: 'งานพัสดุ & บริหาร' },
+  { route: '/general', labelTh: 'งานบริหารทั่วไป & Sony TFP (/general)', group: 'งานพัสดุ & บริหาร' },
+];
+
 export const DEFAULT_WELCOME_POPUP_QUICK_LINKS: Array<z.infer<typeof WelcomePopupQuickLinkSchema>> = [
   {
     id: 'wp-link-talent',
@@ -533,6 +572,7 @@ export const SiteWelcomePopupConfigSchema = z.object({
   slides: z.array(WelcomePopupSlideSchema).max(20).default([]),
   autoSlide: z.boolean().default(true),
   slideIntervalSec: z.number().min(2).max(60).default(5),
+  photoSlidePopups: z.array(PhotoSlidePopupRuleSchema).max(20).default([]),
 });
 
 export const UpdateSiteSettingsSchema = z.object({

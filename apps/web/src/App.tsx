@@ -42,12 +42,14 @@ import {
   NongLycheeAssistantCard,
   NongLycheeFloatingLauncher,
 } from './components/NongLycheePopupWindow';
+import { RoutePhotoSlideManager } from './components/PhotoSlidePopupModal';
 
 function MainRouter() {
   const { user, effectiveRole, previewRole } = useAuth();
   const [route, setRoute] = useState<string>(() => {
     const p = window.location.pathname;
-    return p && p !== '/' ? p : '/dashboard';
+    const qs = window.location.search || '';
+    return p && p !== '/' ? `${p}${qs}` : `/dashboard${qs}`;
   });
   const [publicShowcaseOpen, setPublicShowcaseOpen] = useState(
     () => window.location.pathname === '/showcase'
@@ -131,11 +133,23 @@ function MainRouter() {
       (routePathOnly === '/' || routePathOnly === '/dashboard' || routePathOnly === '/login'))
   ) {
     return (
-      <PublicSmartFarmPage
-        onReturnHome={() => {
-          navigate(user && user.role !== 'VIEWER_STUDENT' ? '/dashboard' : '/');
-        }}
-      />
+      <>
+        <PublicSmartFarmPage
+          onReturnHome={() => {
+            navigate(user && user.role !== 'VIEWER_STUDENT' ? '/dashboard' : '/');
+          }}
+        />
+        <RoutePhotoSlideManager
+          currentRoute="/smart-farm"
+          onNavigate={(url, newTab) => {
+            if (newTab || /^https?:\/\//i.test(url)) {
+              window.open(url, '_blank', 'noopener,noreferrer');
+            } else {
+              navigate(url);
+            }
+          }}
+        />
+      </>
     );
   }
 
@@ -193,6 +207,17 @@ function MainRouter() {
           }}
         />
         <NongLycheeFloatingLauncher />
+        <RoutePhotoSlideManager
+          currentRoute="/showcase"
+          onNavigate={(url, newTab) => {
+            if (newTab || /^https?:\/\//i.test(url)) {
+              window.open(url, '_blank', 'noopener,noreferrer');
+            } else {
+              setPublicShowcaseOpen(url === '/showcase' || url.startsWith('/showcase#'));
+              navigate(url);
+            }
+          }}
+        />
       </div>
     );
   }
@@ -416,6 +441,16 @@ function MainRouter() {
         {renderPage()}
       </AppShell>
       <NongLycheeFloatingLauncher />
+      <RoutePhotoSlideManager
+        currentRoute={basePath}
+        onNavigate={(url, newTab) => {
+          if (newTab || /^https?:\/\//i.test(url)) {
+            window.open(url, '_blank', 'noopener,noreferrer');
+          } else {
+            navigate(url);
+          }
+        }}
+      />
     </>
   );
 }
