@@ -1004,6 +1004,8 @@ export interface PlatformDatabase {
   masterStudents2569T2Synced?: boolean;
   obecComputing2560Synced?: boolean;
   smartFarmQuickLinkSeeded?: boolean;
+  christmasRandomizerQuickLinkSeeded?: boolean;
+  christmasRandomizerHeaderMenuSeeded?: boolean;
   demoDataPurgedAt?: string;
   teacherTimetableSlots?: TeacherTimetableSlotEntity[];
   timetableTermSnapshots?: TimetableTermSnapshotEntity[];

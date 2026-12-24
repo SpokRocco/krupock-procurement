@@ -335,6 +335,46 @@ export function ensureCmsDefaults(db: PlatformDatabase): void {
     db.smartFarmQuickLinkSeeded = true;
   }
 
+  // One-time safe migration: add Ban Hadket Christmas Day Randomizer to existing welcome_popup quickLinks
+  if (!db.christmasRandomizerQuickLinkSeeded && db.siteSettings?.welcome_popup) {
+    const links = Array.isArray(db.siteSettings.welcome_popup.quickLinks)
+      ? db.siteSettings.welcome_popup.quickLinks
+      : [];
+    const hasXmas = links.some(
+      (l) => l.id === 'wp-link-christmas-randomizer' || l.url === '/randomizer'
+    );
+    if (!hasXmas) {
+      const xmasDef = DEFAULT_WELCOME_POPUP_QUICK_LINKS.find(
+        (l) => l.id === 'wp-link-christmas-randomizer'
+      );
+      if (xmasDef) {
+        const insertAt = links.length > 0 ? 1 : 0;
+        links.splice(insertAt, 0, { ...xmasDef });
+        db.siteSettings.welcome_popup.quickLinks = links;
+      }
+    }
+    db.christmasRandomizerQuickLinkSeeded = true;
+  }
+
+  // One-time safe migration: add Ban Hadket Christmas Day Randomizer to existing header_config.headerMenus
+  if (!db.christmasRandomizerHeaderMenuSeeded && db.siteSettings?.header_config) {
+    const menus = Array.isArray(db.siteSettings.header_config.headerMenus)
+      ? db.siteSettings.header_config.headerMenus
+      : [];
+    const hasXmasHdr = menus.some(
+      (m) => m.id === 'hdr-christmas-randomizer' || m.url === '/randomizer'
+    );
+    if (!hasXmasHdr) {
+      const hdrDef = DEFAULT_HEADER_NAV_MENUS.find((m) => m.id === 'hdr-christmas-randomizer');
+      if (hdrDef) {
+        const insertAt = Math.min(menus.length, 3);
+        menus.splice(insertAt, 0, { ...hdrDef });
+        db.siteSettings.header_config.headerMenus = menus;
+      }
+    }
+    db.christmasRandomizerHeaderMenuSeeded = true;
+  }
+
   if (!Array.isArray(db.cmsPublicContents)) {
     db.cmsPublicContents = createDefaultCmsContents();
   }

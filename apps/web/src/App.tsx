@@ -32,6 +32,7 @@ import { TalentScreeningInnovationPage } from './pages/TalentScreeningInnovation
 import { StudentInteractiveTalentKiosk } from './components/talent/StudentInteractiveTalentKiosk';
 import { PublicIotMobileAppPage } from './pages/PublicIotMobileAppPage';
 import { PublicSmartFarmPage } from './pages/PublicSmartFarmPage';
+import { PublicRandomizerPage } from './pages/PublicRandomizerPage';
 import { PublicAssetQrPage } from './pages/PublicAssetQrPage';
 import { LycheeStudioPage } from './pages/LycheeStudioPage';
 import { ProcurementAssetPage } from './pages/ProcurementAssetPage';
@@ -123,6 +124,44 @@ function MainRouter() {
   if (routePathOnly.startsWith('/iot-remote/')) {
     const shareCode = routePathOnly.replace('/iot-remote/', '').replace(/\/$/, '');
     return <PublicIotMobileAppPage shareCode={shareCode} />;
+  }
+
+  // Public Ban Hadket Christmas Day & Multi-Mode Student Randomizer (/randomizer, /christmas-randomizer)
+  if (
+    routePathOnly === '/randomizer' ||
+    routePathOnly === '/christmas-randomizer' ||
+    routePathOnly.startsWith('/randomizer/')
+  ) {
+    return (
+      <>
+        <PublicRandomizerPage
+          onNavigate={(nextUrl) => {
+            if (/^https?:\/\//i.test(nextUrl)) {
+              window.open(nextUrl, '_blank', 'noopener,noreferrer');
+              return;
+            }
+            const normalized = nextUrl.startsWith('/') ? nextUrl : `/${nextUrl}`;
+            setPublicShowcaseOpen(normalized === '/showcase' || normalized.startsWith('/showcase#'));
+            navigate(normalized);
+          }}
+          onReturnHome={() => {
+            setPublicShowcaseOpen(false);
+            navigate(user && user.role !== 'VIEWER_STUDENT' ? '/dashboard' : '/');
+          }}
+        />
+        <RoutePhotoSlideManager
+          currentRoute="/randomizer"
+          onNavigate={(url, newTab) => {
+            if (newTab || /^https?:\/\//i.test(url)) {
+              window.open(url, '_blank', 'noopener,noreferrer');
+            } else {
+              setPublicShowcaseOpen(url === '/showcase' || url.startsWith('/showcase#'));
+              navigate(url);
+            }
+          }}
+        />
+      </>
+    );
   }
 
   // Public Smart Farm Live Showcase & Student/Admin Login-Gated Control (/smart-farm)

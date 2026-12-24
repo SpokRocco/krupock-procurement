@@ -1118,6 +1118,23 @@ export const CmsSettingsPage: React.FC<{
                   </button>
                   <button
                     type="button"
+                    data-testid="cms-add-christmas-randomizer-quicklink-btn"
+                    onClick={() =>
+                      handleAddQuickLink({
+                        labelTh: 'สุ่มคริสต์มาส & กิจกรรมบ้านหาดเค็ด',
+                        descriptionTh: '14 ฉากคริสต์มาส-ปีใหม่ + วงล้อ/กาชาปอง ดึงชื่อนักเรียน & กลุ่มตัวอย่าง ไม่ต้องล็อกอิน',
+                        url: '/randomizer',
+                        iconName: 'Gift',
+                        colorTheme: 'rose',
+                        openInNewTab: false,
+                      })
+                    }
+                    className="whitespace-nowrap px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> สุ่มคริสต์มาสบ้านหาดเค็ด
+                  </button>
+                  <button
+                    type="button"
                     onClick={() =>
                       handleAddQuickLink({
                         labelTh: 'น้องลิ้นจี่ AI โรงเรียน',
@@ -2306,6 +2323,22 @@ export const CmsSettingsPage: React.FC<{
                       className="whitespace-nowrap px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" /> Smart Farm IoT ม.3
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addHeaderMenuPreset({
+                          labelTh: 'สุ่มคริสต์มาส & กิจกรรม',
+                          url: '/randomizer',
+                          iconName: 'Gift',
+                          badgeText: 'XMAS',
+                          colorTheme: 'rose',
+                          openInNewTab: false,
+                        })
+                      }
+                      className="whitespace-nowrap px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> สุ่มคริสต์มาสบ้านหาดเค็ด
                     </button>
                     <button
                       type="button"

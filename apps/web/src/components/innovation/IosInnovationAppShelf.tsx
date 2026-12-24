@@ -95,6 +95,11 @@ export const IOS_GRADIENT_OPTIONS: Array<{
 ];
 
 export const IOS_APP_ICON_CHOICES = [
+  'Gift',
+  'Dices',
+  'Snowflake',
+  'PartyPopper',
+  'Trophy',
   'Keyboard',
   'Sparkles',
   'Sprout',
@@ -142,6 +147,14 @@ export function inferSmartVisualForItem(item: {
     } else if (txt.includes('แวว') || txt.includes('talent')) {
       iconName = 'Sparkles';
       if (!gradId) gradId = 'ios-purple';
+    } else if (
+      txt.includes('คริสต์มาส') ||
+      txt.includes('xmas') ||
+      txt.includes('random') ||
+      txt.includes('สุ่ม')
+    ) {
+      iconName = 'Gift';
+      if (!gradId) gradId = 'ios-pink';
     } else if (txt.includes('เกม') || txt.includes('game') || txt.includes('quiz')) {
       iconName = 'Gamepad2';
       if (!gradId) gradId = 'ios-orange';
@@ -218,6 +231,21 @@ const BUILTIN_SCHOOL_PUBLIC_APPS: UnifiedIosAppItem[] = [
     icon_name: 'Sprout',
     icon_gradient: 'ios-emerald',
     badge_text: 'LIVE',
+    category_tag: 'แอปโรงเรียน',
+    open_in_new_tab: false,
+    isExternal: false,
+    isBuiltIn: true,
+  },
+  {
+    id: 'builtin-christmas-randomizer',
+    title_th: 'สุ่มคริสต์มาส & กิจกรรม',
+    summary_th:
+      '14 ฉากคริสต์มาส-ปีใหม่ + วงล้อ กาชาปอง แบ่งกลุ่ม ดึงชื่อนักเรียนบ้านหาดเค็ด & ติ๊กกลุ่มตัวอย่าง ไม่ต้องล็อกอิน',
+    action_url: '/randomizer',
+    cover_image_url: '',
+    icon_name: 'Gift',
+    icon_gradient: 'ios-pink',
+    badge_text: 'XMAS',
     category_tag: 'แอปโรงเรียน',
     open_in_new_tab: false,
     isExternal: false,
