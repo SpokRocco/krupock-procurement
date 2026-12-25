@@ -5,22 +5,37 @@ import {
   CheckSquare,
   Database,
   Dices,
+  Edit3,
   FolderPlus,
+  Loader2,
   Plus,
   Search,
   Sparkles,
   Square,
+  Tag,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import type {
-  CustomClassGroup,
-  PublicRandomizerStudentsResponse,
-  RandomizerParticipant,
-  SampleGroupPreset,
+import {
+  ACTIVITY_TAG_PRESETS,
+  type CustomClassGroup,
+  type PublicRandomizerStudentsResponse,
+  type RandomizerParticipant,
+  type SampleGroupPreset,
 } from './randomizerTypes';
+
+export interface SaveSampleGroupInput {
+  id?: string;
+  name: string;
+  activityTag: string;
+  description?: string;
+  sourceKind: 'DB_SUBSET' | 'CUSTOM' | 'MIXED';
+  studentIds: string[];
+  customItems: Array<{ id: string; name: string; gradeLevel?: string }>;
+  appendGrade: boolean;
+}
 
 interface StudentPoolSamplerPanelProps {
   open: boolean;
@@ -28,13 +43,17 @@ interface StudentPoolSamplerPanelProps {
   rosterData?: PublicRandomizerStudentsResponse;
   isLoadingRoster: boolean;
   sampleGroups: SampleGroupPreset[];
-  onSaveSampleGroup: (group: SampleGroupPreset) => void;
-  onDeleteSampleGroup: (id: string) => void;
+  editingGroup?: SampleGroupPreset | null;
+  isSavingGroup?: boolean;
+  onSaveSampleGroup: (input: SaveSampleGroupInput) => Promise<SampleGroupPreset | null>;
+  onDeleteSampleGroup: (id: string) => Promise<void> | void;
+  onLoadSampleGroup: (group: SampleGroupPreset) => void;
   customClasses: CustomClassGroup[];
   onChangeCustomClasses: (next: CustomClassGroup[]) => void;
   onApplyParticipants: (
     nextParticipants: RandomizerParticipant[],
-    activeGroupLabel?: string
+    activeGroupLabel?: string,
+    activeGroupId?: string | null
   ) => void;
 }
 
@@ -44,13 +63,23 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
   rosterData,
   isLoadingRoster,
   sampleGroups,
+  editingGroup,
+  isSavingGroup = false,
   onSaveSampleGroup,
   onDeleteSampleGroup,
+  onLoadSampleGroup,
   customClasses,
   onChangeCustomClasses,
   onApplyParticipants,
 }) => {
   const [sourceTab, setSourceTab] = useState<'DB' | 'CUSTOM_INDIVIDUAL' | 'CUSTOM_CLASS'>('DB');
+
+  // --- Sample Group Metadata (for Creating or Editing an Activity Sample Group) ---
+  const [editingId, setEditingId] = useState<string | undefined>(undefined);
+  const [groupName, setGroupName] = useState('');
+  const [activityTag, setActivityTag] = useState<string>(ACTIVITY_TAG_PRESETS[0]);
+  const [groupDescription, setGroupDescription] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
 
   // --- DB Roster Checkbox Sampling State ---
   const [selectedGradeFilter, setSelectedGradeFilter] = useState<string>('ALL');
@@ -60,7 +89,6 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
   const [checkedDbIds, setCheckedDbIds] = useState<Set<string>>(() => new Set());
   const dbInitDoneRef = useRef(false);
   const [randomSampleCount, setRandomSampleCount] = useState(10);
-  const [newSampleGroupName, setNewSampleGroupName] = useState('');
 
   // --- Custom Individual Entry State ---
   const [singleName, setSingleName] = useState('');
@@ -77,15 +105,47 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
   );
   const [classMemberInput, setClassMemberInput] = useState('');
 
-  // Ensure initial DB ids populate once roster finishes loading if none checked yet
   const students = rosterData?.students || [];
 
+  // Initialize checked DB students on first roster load
   useEffect(() => {
-    if (!dbInitDoneRef.current && students.length > 0) {
+    if (!dbInitDoneRef.current && students.length > 0 && !editingGroup) {
       setCheckedDbIds(new Set(students.map((s) => s.id)));
       dbInitDoneRef.current = true;
     }
-  }, [students]);
+  }, [students, editingGroup]);
+
+  // Sync editing group state whenever modal opens or editingGroup changes
+  useEffect(() => {
+    if (!open) return;
+    setSaveNotice('');
+    if (editingGroup) {
+      setEditingId(editingGroup.id);
+      setGroupName(editingGroup.name);
+      setActivityTag(editingGroup.activityTag || ACTIVITY_TAG_PRESETS[0]);
+      setGroupDescription(editingGroup.description || '');
+      setAppendGrade(editingGroup.appendGrade ?? true);
+      setCheckedDbIds(new Set(editingGroup.studentIds || []));
+      if (editingGroup.customItems && editingGroup.customItems.length > 0) {
+        setCustomIndividuals(
+          editingGroup.customItems.map((c) => ({
+            id: c.id,
+            name: c.name,
+            gradeLevel: c.gradeLevel || '',
+            checked: true,
+          }))
+        );
+      } else {
+        setCustomIndividuals([]);
+      }
+      setSourceTab(editingGroup.sourceKind === 'CUSTOM' ? 'CUSTOM_INDIVIDUAL' : 'DB');
+    } else {
+      setEditingId(undefined);
+      setGroupName('');
+      setActivityTag(ACTIVITY_TAG_PRESETS[0]);
+      setGroupDescription('');
+    }
+  }, [open, editingGroup]);
 
   const visibleDbStudents = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -147,26 +207,73 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
     setCheckedDbIds(new Set(copy.slice(0, count).map((s) => s.id)));
   };
 
-  const handleSaveCurrentDbSampleGroup = () => {
-    const cleanName = newSampleGroupName.trim();
-    if (!cleanName || checkedDbIds.size === 0) return;
-    onSaveSampleGroup({
-      id: `sg-${Date.now().toString(36)}`,
-      name: cleanName,
-      sourceKind: 'DB_SUBSET',
-      studentIds: Array.from(checkedDbIds),
-      appendGrade,
-      createdAt: new Date().toISOString(),
-    });
-    setNewSampleGroupName('');
-  };
+  // Collect selected items for the current active tab (or combined when saving)
+  const buildCurrentSelection = (): {
+    participants: RandomizerParticipant[];
+    studentIds: string[];
+    customItems: Array<{ id: string; name: string; gradeLevel?: string }>;
+    sourceKind: 'DB_SUBSET' | 'CUSTOM' | 'MIXED';
+    defaultLabel: string;
+  } => {
+    if (sourceTab === 'CUSTOM_INDIVIDUAL') {
+      const chosen = customIndividuals.filter((c) => c.checked);
+      return {
+        participants: chosen.map((c, idx) => ({
+          id: c.id,
+          name: c.name,
+          displayLabel: c.gradeLevel ? `${c.name} (${c.gradeLevel})` : c.name,
+          gradeLevel: c.gradeLevel || undefined,
+          studentNumber: idx + 1,
+          source: 'CUSTOM',
+        })),
+        studentIds: [],
+        customItems: chosen.map((c) => ({
+          id: c.id,
+          name: c.name,
+          ...(c.gradeLevel ? { gradeLevel: c.gradeLevel } : {}),
+        })),
+        sourceKind: 'CUSTOM',
+        defaultLabel: `รายชื่อกำหนดเอง (${chosen.length} คน)`,
+      };
+    }
 
-  const handleApplyDbSelection = (customLabel?: string) => {
-    const chosen = students.filter((s) => checkedDbIds.has(s.id));
-    if (chosen.length === 0) return;
-    const distinctGrades = new Set(chosen.map((s) => s.grade_level));
+    if (sourceTab === 'CUSTOM_CLASS') {
+      const selected: RandomizerParticipant[] = [];
+      const customItems: Array<{ id: string; name: string; gradeLevel?: string }> = [];
+      customClasses.forEach((cls) => {
+        cls.members
+          .filter((m) => m.checked)
+          .forEach((m) => {
+            selected.push({
+              id: m.id,
+              name: m.name,
+              displayLabel:
+                customClasses.length > 1 ? `${m.name} (${cls.className})` : m.name,
+              gradeLevel: cls.className,
+              studentNumber: m.studentNumber,
+              source: 'CUSTOM',
+            });
+            customItems.push({
+              id: m.id,
+              name: m.name,
+              gradeLevel: cls.className,
+            });
+          });
+      });
+      return {
+        participants: selected,
+        studentIds: [],
+        customItems,
+        sourceKind: 'CUSTOM',
+        defaultLabel: `รายชั้นกำหนดเอง (${selected.length} คน)`,
+      };
+    }
+
+    // DB Tab (optionally also includes any checked customIndividuals when editing a mixed group)
+    const chosenDb = students.filter((s) => checkedDbIds.has(s.id));
+    const distinctGrades = new Set(chosenDb.map((s) => s.grade_level));
     const useGradeSuffix = appendGrade && distinctGrades.size > 1;
-    const mapped: RandomizerParticipant[] = chosen.map((s) => ({
+    const dbParticipants: RandomizerParticipant[] = chosenDb.map((s) => ({
       id: s.id,
       name: s.full_name,
       displayLabel: useGradeSuffix ? `${s.full_name} (${s.grade_level})` : s.full_name,
@@ -176,42 +283,94 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
       photoUrl: s.photo_url || '',
       source: 'DB',
     }));
+
+    const checkedExtras = customIndividuals.filter((c) => c.checked);
+    const extraParticipants: RandomizerParticipant[] = checkedExtras.map((c) => ({
+      id: c.id,
+      name: c.name,
+      displayLabel: c.gradeLevel ? `${c.name} (${c.gradeLevel})` : c.name,
+      gradeLevel: c.gradeLevel || undefined,
+      source: 'CUSTOM',
+    }));
+
+    const merged = [...dbParticipants, ...extraParticipants];
     const label =
-      customLabel ||
-      (chosen.length === students.length
-        ? `ทั้งโรงเรียน (${chosen.length} คน)`
-        : distinctGrades.size === 1
-        ? `ชั้น ${Array.from(distinctGrades)[0]} (${chosen.length} คน)`
-        : `กลุ่มตัวอย่างที่ติ๊กเลือก (${chosen.length} คน)`);
-    onApplyParticipants(mapped, label);
-    onClose();
+      chosenDb.length === students.length && extraParticipants.length === 0
+        ? `ทั้งโรงเรียน (${chosenDb.length} คน)`
+        : distinctGrades.size === 1 && extraParticipants.length === 0
+        ? `ชั้น ${Array.from(distinctGrades)[0]} (${chosenDb.length} คน)`
+        : `กลุ่มตัวอย่างที่ติ๊กเลือก (${merged.length} คน)`;
+
+    return {
+      participants: merged,
+      studentIds: chosenDb.map((s) => s.id),
+      customItems: checkedExtras.map((c) => ({
+        id: c.id,
+        name: c.name,
+        ...(c.gradeLevel ? { gradeLevel: c.gradeLevel } : {}),
+      })),
+      sourceKind:
+        chosenDb.length > 0 && checkedExtras.length > 0
+          ? 'MIXED'
+          : checkedExtras.length > 0
+          ? 'CUSTOM'
+          : 'DB_SUBSET',
+      defaultLabel: label,
+    };
   };
 
-  const handleLoadSamplePreset = (preset: SampleGroupPreset) => {
-    if (preset.sourceKind === 'DB_SUBSET') {
-      const idSet = new Set(preset.studentIds);
-      setCheckedDbIds(idSet);
-      if (typeof preset.appendGrade === 'boolean') setAppendGrade(preset.appendGrade);
-      const chosen = students.filter((s) => idSet.has(s.id));
-      if (chosen.length > 0) {
-        const distinctGrades = new Set(chosen.map((s) => s.grade_level));
-        const useSuffix = Boolean(preset.appendGrade) && distinctGrades.size > 1;
+  const currentSelection = buildCurrentSelection();
+  const currentSelectedCount = currentSelection.participants.length;
+
+  const handleSaveGroup = async (andApply: boolean) => {
+    const cleanName = groupName.trim();
+    if (!cleanName || currentSelectedCount === 0) return;
+
+    const saved = await onSaveSampleGroup({
+      id: editingId,
+      name: cleanName,
+      activityTag: activityTag.trim() || ACTIVITY_TAG_PRESETS[0],
+      description: groupDescription.trim(),
+      sourceKind: currentSelection.sourceKind,
+      studentIds: currentSelection.studentIds,
+      customItems: currentSelection.customItems,
+      appendGrade,
+    });
+
+    if (saved) {
+      setSaveNotice(`บันทึกกลุ่มตัวอย่าง "${saved.name}" เรียบร้อยแล้ว!`);
+      if (andApply) {
         onApplyParticipants(
-          chosen.map((s) => ({
-            id: s.id,
-            name: s.full_name,
-            displayLabel: useSuffix ? `${s.full_name} (${s.grade_level})` : s.full_name,
-            gradeLevel: s.grade_level,
-            studentNumber: s.student_number,
-            gender: s.gender,
-            photoUrl: s.photo_url || '',
-            source: 'DB',
-          })),
-          preset.name
+          currentSelection.participants,
+          `${saved.name} (${saved.activityTag})`,
+          saved.id
         );
         onClose();
+      } else {
+        setEditingId(undefined);
+        setGroupName('');
+        setGroupDescription('');
       }
     }
+  };
+
+  const handleStartEditExisting = (sg: SampleGroupPreset) => {
+    setEditingId(sg.id);
+    setGroupName(sg.name);
+    setActivityTag(sg.activityTag || ACTIVITY_TAG_PRESETS[0]);
+    setGroupDescription(sg.description || '');
+    setAppendGrade(sg.appendGrade ?? true);
+    setCheckedDbIds(new Set(sg.studentIds || []));
+    setCustomIndividuals(
+      (sg.customItems || []).map((c) => ({
+        id: c.id,
+        name: c.name,
+        gradeLevel: c.gradeLevel || '',
+        checked: true,
+      }))
+    );
+    setSourceTab(sg.sourceKind === 'CUSTOM' ? 'CUSTOM_INDIVIDUAL' : 'DB');
+    setSaveNotice(`กำลังแก้ไขกลุ่มตัวอย่าง "${sg.name}"`);
   };
 
   // --- Custom Individual Actions ---
@@ -244,23 +403,6 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
     }));
     setCustomIndividuals((prev) => [...prev, ...added]);
     setBulkPasteText('');
-  };
-
-  const applyCustomIndividuals = () => {
-    const chosen = customIndividuals.filter((c) => c.checked);
-    if (chosen.length === 0) return;
-    onApplyParticipants(
-      chosen.map((c, idx) => ({
-        id: c.id,
-        name: c.name,
-        displayLabel: c.gradeLevel ? `${c.name} (${c.gradeLevel})` : c.name,
-        gradeLevel: c.gradeLevel || undefined,
-        studentNumber: idx + 1,
-        source: 'CUSTOM',
-      })),
-      `รายชื่อกำหนดเอง (${chosen.length} คน)`
-    );
-    onClose();
   };
 
   // --- Custom Class Actions ---
@@ -309,48 +451,25 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
   const activeCustomClass =
     customClasses.find((c) => c.id === activeCustomClassId) || customClasses[0] || null;
 
-  const totalCheckedCustomClassMembers = customClasses.reduce(
-    (sum, c) => sum + c.members.filter((m) => m.checked).length,
-    0
-  );
-
-  const applyCustomClassesSelection = () => {
-    const selected: RandomizerParticipant[] = [];
-    customClasses.forEach((cls) => {
-      cls.members
-        .filter((m) => m.checked)
-        .forEach((m) => {
-          selected.push({
-            id: m.id,
-            name: m.name,
-            displayLabel:
-              customClasses.length > 1 ? `${m.name} (${cls.className})` : m.name,
-            gradeLevel: cls.className,
-            studentNumber: m.studentNumber,
-            source: 'CUSTOM',
-          });
-        });
-    });
-    if (selected.length === 0) return;
-    onApplyParticipants(selected, `รายชั้นกำหนดเอง (${selected.length} คน)`);
-    onClose();
-  };
-
   return (
     <div
       data-testid="student-pool-sampler-modal"
-      className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-[170] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 text-slate-900 dark:text-slate-100"
     >
-      <div className="w-full max-w-4xl max-h-[90vh] rounded-[28px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-5xl max-h-[92vh] rounded-[28px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-gradient-to-r from-red-700 via-rose-700 to-indigo-800 text-white flex items-center justify-between gap-3">
           <div>
             <h2 className="text-base sm:text-lg font-black flex items-center gap-2">
               <Users className="w-5 h-5 text-amber-300" />
-              <span>จัดการรายชื่อ & ติ๊กเลือกสร้างกลุ่มตัวอย่างก่อนสุ่ม</span>
+              <span>
+                {editingId
+                  ? `แก้ไขกลุ่มตัวอย่าง: ${groupName}`
+                  : 'สร้าง & จัดการกลุ่มตัวอย่างนักเรียนเฉพาะกิจกรรม'}
+              </span>
             </h2>
             <p className="text-[11px] text-rose-100 mt-0.5">
-              ดึงรายชื่อจากฐานข้อมูล{rosterData?.school_name || 'โรงเรียนบ้านหาดเค็ด'} หรือกำหนดรายชื่อเองได้ทั้งรายคนและรายชั้น
+              เลือกติ๊กรายชื่อนักเรียนจากฐานข้อมูล{rosterData?.school_name || 'โรงเรียนบ้านหาดเค็ด'} หรือกำหนดรายชื่อเอง แล้วบันทึกลงฐานข้อมูลเพื่อใช้ซ้ำได้ทุกกิจกรรม
             </p>
           </div>
           <button
@@ -405,44 +524,74 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
           </button>
         </div>
 
-        {/* Tab Body */}
+        {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
-          {sourceTab === 'DB' && (
-            <>
-              {/* Saved Sample Groups Bar */}
-              {sampleGroups.length > 0 && (
-                <div className="rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 space-y-2">
-                  <div className="font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>กลุ่มตัวอย่างที่บันทึกไว้ (คลิกโหลดเข้าสุ่มทันที)</span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {sampleGroups.map((sg) => (
-                      <div
-                        key={sg.id}
-                        className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 pl-3 pr-1.5 py-1 shadow-xs"
+          {/* SAVED ACTIVITY SAMPLE GROUPS SHELF (ALWAYS VISIBLE AT TOP) */}
+          {sampleGroups.length > 0 && (
+            <div className="rounded-2xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/75 dark:bg-amber-950/30 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-600" />
+                  <span>
+                    กลุ่มตัวอย่างกิจกรรมที่บันทึกไว้ในระบบ ({sampleGroups.length} กลุ่ม · ใช้ซ้ำได้ทุกกิจกรรม)
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {sampleGroups.map((sg) => {
+                  const totalMembers =
+                    (sg.studentIds?.length || 0) + (sg.customItems?.length || 0);
+                  return (
+                    <div
+                      key={sg.id}
+                      className="rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 p-2.5 flex items-center justify-between gap-2 shadow-2xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onLoadSampleGroup(sg);
+                          onClose();
+                        }}
+                        className="text-left min-w-0 flex-1 cursor-pointer group"
                       >
+                        <div className="text-[10px] font-black text-rose-600 dark:text-rose-300 truncate">
+                          {sg.activityTag || '✨ กิจกรรมโรงเรียน'}
+                        </div>
+                        <div className="font-black text-slate-900 dark:text-white group-hover:text-indigo-600 truncate">
+                          ⭐ {sg.name}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 font-semibold">
+                          สมาชิก {totalMembers} คน
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() => handleLoadSamplePreset(sg)}
-                          className="font-black text-slate-800 dark:text-amber-100 hover:text-indigo-600 cursor-pointer"
+                          onClick={() => handleStartEditExisting(sg)}
+                          className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer"
+                          title="แก้ไขกลุ่มตัวอย่างนี้"
                         >
-                          ⭐ {sg.name} ({sg.studentIds.length} คน)
+                          <Edit3 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => onDeleteSampleGroup(sg.id)}
-                          className="p-0.5 rounded-full text-rose-500 hover:bg-rose-50 cursor-pointer"
+                          onClick={() => void onDeleteSampleGroup(sg.id)}
+                          className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950 text-rose-600 hover:bg-rose-100 cursor-pointer"
                           title="ลบกลุ่มตัวอย่างนี้"
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
+          {/* TAB CONTENT: DB / CUSTOM INDIVIDUAL / CUSTOM CLASS */}
+          {sourceTab === 'DB' && (
+            <>
               {/* Level Group + Individual Grade Filter Pills */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -578,7 +727,6 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
                     เฉพาะหญิง
                   </button>
 
-                  {/* Random Sample Subset Picker */}
                   <div className="inline-flex items-center gap-1 ml-auto bg-white dark:bg-slate-900 border border-violet-200 dark:border-violet-800 rounded-lg px-2 py-1">
                     <Dices className="w-3.5 h-3.5 text-violet-600" />
                     <span className="font-bold text-violet-800 dark:text-violet-300">สุ่มติ๊ก</span>
@@ -603,15 +751,15 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
 
               {/* Checkbox Roster Grid */}
               {isLoadingRoster ? (
-                <div className="py-12 text-center text-slate-500 font-bold">
+                <div className="py-10 text-center text-slate-500 font-bold">
                   กำลังดึงรายชื่อนักเรียนจากฐานข้อมูลโรงเรียนบ้านหาดเค็ด...
                 </div>
               ) : visibleDbStudents.length === 0 ? (
-                <div className="py-10 text-center text-slate-400">
+                <div className="py-8 text-center text-slate-400">
                   ไม่พบรายชื่อนักเรียนที่ตรงกับเงื่อนไขการค้นหา
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[290px] overflow-y-auto pr-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[250px] overflow-y-auto pr-1">
                   {visibleDbStudents.map((stu) => {
                     const checked = checkedDbIds.has(stu.id);
                     return (
@@ -654,33 +802,11 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
                   })}
                 </div>
               )}
-
-              {/* Save Checked Subset as Named Sample Group */}
-              <div className="rounded-2xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 p-3 flex flex-wrap items-center gap-2">
-                <BookmarkPlus className="w-4 h-4 text-indigo-600 shrink-0" />
-                <input
-                  data-testid="sampler-group-name-input"
-                  value={newSampleGroupName}
-                  onChange={(e) => setNewSampleGroupName(e.target.value)}
-                  placeholder="ตั้งชื่อกลุ่มตัวอย่างเพื่อบันทึกไว้ใช้ซ้ำ (เช่น กลุ่มตัวแทนคริสต์มาส ป.4–ป.6)"
-                  className="flex-1 min-w-[220px] rounded-xl border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 px-3 py-1.5"
-                />
-                <button
-                  type="button"
-                  data-testid="sampler-save-group-btn"
-                  disabled={!newSampleGroupName.trim() || checkedDbIds.size === 0}
-                  onClick={handleSaveCurrentDbSampleGroup}
-                  className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black disabled:opacity-40 cursor-pointer"
-                >
-                  บันทึกกลุ่มตัวอย่าง ({checkedDbIds.size} คน)
-                </button>
-              </div>
             </>
           )}
 
           {sourceTab === 'CUSTOM_INDIVIDUAL' && (
             <div className="space-y-4">
-              {/* Add Single Person */}
               <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50/40 dark:bg-rose-950/20 p-3.5 space-y-2.5">
                 <div className="font-black text-rose-900 dark:text-rose-200">
                   1) เพิ่มรายชื่อทีละคน (รายบุคคล)
@@ -716,7 +842,6 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
                 </div>
               </div>
 
-              {/* Bulk Paste */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 space-y-2">
                 <div className="font-black text-slate-800 dark:text-slate-200">
                   2) หรือวางหลายรายชื่อพร้อมกัน (บรรทัดละ 1 ชื่อ)
@@ -738,7 +863,6 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
                 </button>
               </div>
 
-              {/* Checkbox List of Custom Individuals */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-black text-slate-700 dark:text-slate-200">
@@ -760,7 +884,7 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
                     ยังไม่มีรายชื่อกำหนดเอง — พิมพ์เพิ่มด้านบนได้เลย
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto">
                     {customIndividuals.map((item) => (
                       <div
                         key={item.id}
@@ -805,7 +929,6 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
 
           {sourceTab === 'CUSTOM_CLASS' && (
             <div className="space-y-4">
-              {/* Create New Custom Class */}
               <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 p-3.5 flex flex-wrap items-center gap-2">
                 <input
                   data-testid="custom-class-name-input"
@@ -824,7 +947,6 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
                 </button>
               </div>
 
-              {/* Class Tabs */}
               {customClasses.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 py-8 text-center text-slate-400">
                   ยังไม่มีชั้นเรียนกำหนดเอง — กดสร้างชั้น/กลุ่มด้านบน แล้วเพิ่มรายชื่อแยกตามชั้นได้เลย
@@ -931,7 +1053,7 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto">
                         {activeCustomClass.members.map((m) => (
                           <div
                             key={m.id}
@@ -988,16 +1110,123 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
               )}
             </div>
           )}
+
+          {/* SAVE AS REUSABLE ACTIVITY SAMPLE GROUP BOX (WORKS FOR ALL 3 TABS + SAVES TO SUPABASE!) */}
+          <div className="rounded-2xl border-2 border-indigo-300 dark:border-indigo-700 bg-gradient-to-br from-indigo-50/90 via-white to-rose-50/70 dark:from-indigo-950/40 dark:to-slate-900 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-black text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5 text-sm">
+                <BookmarkPlus className="w-4 h-4 text-indigo-600" />
+                <span>
+                  {editingId
+                    ? 'อัปเดตกลุ่มตัวอย่างกิจกรรมนี้ลงฐานข้อมูล'
+                    : 'บันทึกเป็น “กลุ่มตัวอย่างนักเรียนเฉพาะกิจกรรม” เพื่อใช้ซ้ำในครั้งต่อไป'}
+                </span>
+              </div>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingId(undefined);
+                    setGroupName('');
+                    setGroupDescription('');
+                  }}
+                  className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                >
+                  ยกเลิกการแก้ไข (สร้างกลุ่มใหม่แทน)
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <label className="sm:col-span-6 space-y-1">
+                <span className="font-bold text-slate-700 dark:text-slate-300">
+                  ชื่อกลุ่มตัวอย่าง * (เช่น ตัวแทนตอบปัญหา ป.4–ป.6 / จับรางวัลคริสต์มาส)
+                </span>
+                <input
+                  data-testid="sampler-group-name-input"
+                  value={groupName}
+                  onChange={(e) => setGroupName(e.target.value)}
+                  placeholder="ระบุชื่อกลุ่มตัวอย่าง..."
+                  className="w-full rounded-xl border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
+                />
+              </label>
+
+              <label className="sm:col-span-6 space-y-1">
+                <span className="font-bold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1">
+                  <Tag className="w-3 h-3 text-rose-500" /> กิจกรรมที่จะใช้สุ่ม (Activity Tag)
+                </span>
+                <input
+                  data-testid="sampler-activity-tag-input"
+                  value={activityTag}
+                  onChange={(e) => setActivityTag(e.target.value)}
+                  placeholder="เช่น 🎄 กิจกรรมวันคริสต์มาส"
+                  className="w-full rounded-xl border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-950 px-3 py-2 font-bold"
+                />
+              </label>
+            </div>
+
+            {/* Activity Tag Quick Preset Pills */}
+            <div className="flex flex-wrap gap-1.5">
+              {ACTIVITY_TAG_PRESETS.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setActivityTag(tag)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer border transition ${
+                    activityTag === tag
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-rose-400'
+                  }`}
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
+
+            {saveNotice && (
+              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 px-3 py-1.5 text-emerald-800 dark:text-emerald-200 font-black">
+                ✅ {saveNotice}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="sampler-save-and-apply-group-btn"
+                disabled={!groupName.trim() || currentSelectedCount === 0 || isSavingGroup}
+                onClick={() => void handleSaveGroup(true)}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-rose-600 hover:brightness-110 text-white font-black text-xs inline-flex items-center gap-1.5 shadow disabled:opacity-40 cursor-pointer"
+              >
+                {isSavingGroup ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {editingId
+                    ? `บันทึกการแก้ไข & ใช้สุ่มทันที (${currentSelectedCount} คน)`
+                    : `บันทึกกลุ่มตัวอย่าง & ใช้สุ่มทันที (${currentSelectedCount} คน)`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="sampler-save-group-btn"
+                disabled={!groupName.trim() || currentSelectedCount === 0 || isSavingGroup}
+                onClick={() => void handleSaveGroup(false)}
+                className="px-3.5 py-2 rounded-xl bg-indigo-100 hover:bg-indigo-200 dark:bg-indigo-950 dark:hover:bg-indigo-900 text-indigo-800 dark:text-indigo-200 font-black text-xs disabled:opacity-40 cursor-pointer"
+              >
+                บันทึกเก็บไว้ก่อน
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Sticky Footer CTA */}
         <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
-            {sourceTab === 'DB'
-              ? `เลือกนักเรียนจากฐานข้อมูลแล้ว ${checkedDbIds.size} / ${students.length} คน`
-              : sourceTab === 'CUSTOM_INDIVIDUAL'
-              ? `ติ๊กเลือกรายชื่อกำหนดเองแล้ว ${customIndividuals.filter((x) => x.checked).length} คน`
-              : `ติ๊กเลือกสมาชิกรวมทุกชั้นกำหนดเอง ${totalCheckedCustomClassMembers} คน`}
+            เลือกรายชื่อพร้อมสุ่มในแท็บนี้ทั้งหมด{' '}
+            <strong className="text-indigo-600 dark:text-amber-300">{currentSelectedCount} คน</strong>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -1005,27 +1234,24 @@ export const StudentPoolSamplerPanel: React.FC<StudentPoolSamplerPanelProps> = (
               onClick={onClose}
               className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer"
             >
-              ยกเลิก
+              ปิด
             </button>
             <button
               type="button"
               data-testid="sampler-apply-selection-btn"
-              disabled={
-                sourceTab === 'DB'
-                  ? checkedDbIds.size === 0
-                  : sourceTab === 'CUSTOM_INDIVIDUAL'
-                  ? customIndividuals.filter((x) => x.checked).length === 0
-                  : totalCheckedCustomClassMembers === 0
-              }
+              disabled={currentSelectedCount === 0}
               onClick={() => {
-                if (sourceTab === 'DB') handleApplyDbSelection();
-                else if (sourceTab === 'CUSTOM_INDIVIDUAL') applyCustomIndividuals();
-                else applyCustomClassesSelection();
+                onApplyParticipants(
+                  currentSelection.participants,
+                  currentSelection.defaultLabel,
+                  null
+                );
+                onClose();
               }}
-              className="px-5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-rose-600 hover:brightness-110 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md disabled:opacity-40 cursor-pointer"
+              className="px-5 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 hover:brightness-110 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md disabled:opacity-40 cursor-pointer"
             >
               <Check className="w-4 h-4" />
-              <span>นำรายชื่อที่ติ๊กเข้าสู่ระบบสุ่มทันที</span>
+              <span>นำรายชื่อที่ติ๊กไปสุ่มทันที (ไม่บันทึกกลุ่ม)</span>
             </button>
           </div>
         </div>

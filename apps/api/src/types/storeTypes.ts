@@ -943,6 +943,19 @@ export interface AssetIntegrationConfigEntity {
   logoUrl: string;
 }
 
+export interface RandomizerSampleGroupEntity {
+  id: string;
+  name: string;
+  activity_tag: string;
+  description: string;
+  source_kind: 'DB_SUBSET' | 'CUSTOM' | 'MIXED';
+  student_ids: string[];
+  custom_items: Array<{ id: string; name: string; grade_level?: string }>;
+  append_grade: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface PlatformDatabase {
   settings: {
     brandName: string;
@@ -1006,6 +1019,7 @@ export interface PlatformDatabase {
   smartFarmQuickLinkSeeded?: boolean;
   christmasRandomizerQuickLinkSeeded?: boolean;
   christmasRandomizerHeaderMenuSeeded?: boolean;
+  randomizerSampleGroups?: RandomizerSampleGroupEntity[];
   demoDataPurgedAt?: string;
   teacherTimetableSlots?: TeacherTimetableSlotEntity[];
   timetableTermSnapshots?: TimetableTermSnapshotEntity[];

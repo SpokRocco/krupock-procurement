@@ -228,6 +228,31 @@ class XmasAudioEngine {
     }
   }
 
+  public playSuspenseBeat(progress01 = 0.5): void {
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const baseFreq = 110 + progress01 * 120;
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(58, now + 0.13);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.22, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } catch {
+      // noop
+    }
+  }
+
   public playWinnerFanfare(): void {
     const ctx = this.ensureContext();
     if (!ctx || ctx.state !== 'running') return;

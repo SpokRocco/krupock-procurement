@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  BookmarkPlus,
   Check,
   CheckSquare,
   Copy,
   Database,
+  Edit3,
   Gift,
   Home,
   LayoutGrid,
+  Maximize2,
   Music,
   Palette,
   Play,
@@ -16,7 +19,9 @@ import {
   RotateCcw,
   Scissors,
   Shuffle,
+  Snowflake,
   Sparkles,
+  Timer,
   Trash2,
   Users,
   Volume2,
@@ -29,9 +34,11 @@ import {
   CLASSROOM_VISUAL_SCENES,
   DEFAULT_BAN_HADKET_GIFTS,
   HOLIDAY_SCENES,
+  type ChristmasEffectPreset,
   type CustomClassGroup,
   type CustomRandomizerTheme,
   type DrawHistoryEntry,
+  type PublicRandomizerSampleGroupDto,
   type PublicRandomizerStudentsResponse,
   type RandomizerParticipant,
   type SampleGroupPreset,
@@ -39,16 +46,21 @@ import {
 } from '../components/randomizer/randomizerTypes';
 import { xmasAudio } from '../components/randomizer/xmasAudioEngine';
 import { XmasStageCanvas } from '../components/randomizer/XmasStageCanvas';
-import { StudentPoolSamplerPanel } from '../components/randomizer/StudentPoolSamplerPanel';
+import { ChristmasScreenEffects } from '../components/randomizer/ChristmasScreenEffects';
+import {
+  StudentPoolSamplerPanel,
+  type SaveSampleGroupInput,
+} from '../components/randomizer/StudentPoolSamplerPanel';
 import {
   ChristmasGiftExchangePanel,
   ClassroomGroupSplitterPanel,
   CustomRandomizerBuilderModal,
 } from '../components/randomizer/ClassroomExtraTools';
 
-const LS_SAMPLE_GROUPS_KEY = 'hadket_randomizer_sample_groups_v1';
+const LS_SAMPLE_GROUPS_KEY = 'hadket_randomizer_sample_groups_v2';
 const LS_CUSTOM_CLASSES_KEY = 'hadket_randomizer_custom_classes_v1';
 const LS_CUSTOM_THEMES_KEY = 'hadket_randomizer_custom_themes_v1';
+const LS_PREFS_KEY = 'hadket_randomizer_prefs_v2';
 
 function readLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -68,6 +80,42 @@ function writeLocalJson(key: string, value: unknown): void {
   }
 }
 
+function mapDtoToSampleGroup(dto: PublicRandomizerSampleGroupDto): SampleGroupPreset {
+  return {
+    id: dto.id,
+    name: dto.name,
+    activityTag: dto.activity_tag || '🎄 กิจกรรมวันคริสต์มาส',
+    description: dto.description || '',
+    sourceKind: dto.source_kind || 'DB_SUBSET',
+    studentIds: Array.isArray(dto.student_ids) ? dto.student_ids : [],
+    customItems: Array.isArray(dto.custom_items)
+      ? dto.custom_items.map((c) => ({
+          id: c.id,
+          name: c.name,
+          ...(c.grade_level ? { gradeLevel: c.grade_level } : {}),
+        }))
+      : [],
+    appendGrade: dto.append_grade ?? true,
+    createdAt: dto.created_at,
+    updatedAt: dto.updated_at,
+    syncedToServer: true,
+  };
+}
+
+interface RandomizerSavedPrefs {
+  spinDurationSec: number;
+  revealDelaySec: number;
+  christmasEffectsEnabled: boolean;
+  christmasEffectPreset: ChristmasEffectPreset;
+}
+
+const DEFAULT_PREFS: RandomizerSavedPrefs = {
+  spinDurationSec: 4,
+  revealDelaySec: 1.5,
+  christmasEffectsEnabled: true,
+  christmasEffectPreset: 'FULL',
+};
+
 interface PublicRandomizerPageProps {
   onNavigate?: (route: string) => void;
   onReturnHome?: () => void;
@@ -77,9 +125,9 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
   onNavigate,
   onReturnHome,
 }) => {
+  const qc = useQueryClient();
   const { siteSettings } = useSiteSettings();
 
-  // Fetch Ban Hadket School students from PDPA-safe public endpoint (no login needed!)
   const rosterQuery = useQuery({
     queryKey: ['public-randomizer-students'],
     queryFn: () => apiRequest<PublicRandomizerStudentsResponse>('/public/randomizer/students'),
@@ -95,6 +143,66 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
     rosterData?.affiliation || 'สำนักงานเขตพื้นที่การศึกษาประถมศึกษาน่าน เขต 1';
   const academicYear = rosterData?.academic_year || siteSettings.active_academic_year || '2569';
 
+  // --- Saved Preferences (Spin Duration, Reveal Delay, Christmas Effects) ---
+  const initialPrefs = useMemo(
+    () => ({ ...DEFAULT_PREFS, ...readLocalJson<Partial<RandomizerSavedPrefs>>(LS_PREFS_KEY, {}) }),
+    []
+  );
+  const [spinDurationSec, setSpinDurationSec] = useState<number>(initialPrefs.spinDurationSec);
+  const [revealDelaySec, setRevealDelaySec] = useState<number>(initialPrefs.revealDelaySec);
+  const [christmasEffectsEnabled, setChristmasEffectsEnabled] = useState<boolean>(
+    initialPrefs.christmasEffectsEnabled
+  );
+  const [christmasEffectPreset, setChristmasEffectPreset] = useState<ChristmasEffectPreset>(
+    initialPrefs.christmasEffectPreset
+  );
+  const [superFullscreen, setSuperFullscreen] = useState<boolean>(false);
+
+  useEffect(() => {
+    writeLocalJson(LS_PREFS_KEY, {
+      spinDurationSec,
+      revealDelaySec,
+      christmasEffectsEnabled,
+      christmasEffectPreset,
+    });
+  }, [spinDurationSec, revealDelaySec, christmasEffectsEnabled, christmasEffectPreset]);
+
+  // Keep native browser fullscreen in sync with Super Full Screen toggle
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        // Keep superFullscreen synced if user pressed browser ESC out of native fullscreen
+        setSuperFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const handleToggleSuperFullscreen = useCallback(() => {
+    setSuperFullscreen((prev) => {
+      const next = !prev;
+      if (next) {
+        try {
+          if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+            void document.documentElement.requestFullscreen().catch(() => {});
+          }
+        } catch {
+          // CSS fixed viewport super full screen still activates cleanly!
+        }
+      } else {
+        try {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            void document.exitFullscreen().catch(() => {});
+          }
+        } catch {
+          // noop
+        }
+      }
+      return next;
+    });
+  }, []);
+
   // --- Workspace Mode & Active Scene ---
   const [workspaceSection, setWorkspaceSection] = useState<'HOLIDAY_14' | 'CLASSROOM_EXTRA'>(
     'HOLIDAY_14'
@@ -109,14 +217,17 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
   const [activeCustomThemeId, setActiveCustomThemeId] = useState<string | null>(null);
   const [builderModalOpen, setBuilderModalOpen] = useState(false);
 
-  // --- Participants, Sample Groups & Custom Lists ---
+  // --- Participants, Persistent Sample Groups & Custom Lists ---
   const [participants, setParticipants] = useState<RandomizerParticipant[]>([]);
   const [removedParticipants, setRemovedParticipants] = useState<RandomizerParticipant[]>([]);
   const [activePoolLabel, setActivePoolLabel] = useState<string>('');
+  const [activeSampleGroupId, setActiveSampleGroupId] = useState<string | null>(null);
   const [selectedQuickGrade, setSelectedQuickGrade] = useState<string>('ALL');
   const [dbRosterLoadedOnce, setDbRosterLoadedOnce] = useState(false);
 
   const [samplerModalOpen, setSamplerModalOpen] = useState(false);
+  const [editingSampleGroup, setEditingSampleGroup] = useState<SampleGroupPreset | null>(null);
+  const [isSavingSampleGroup, setIsSavingSampleGroup] = useState(false);
   const [sampleGroups, setSampleGroups] = useState<SampleGroupPreset[]>(() =>
     readLocalJson<SampleGroupPreset[]>(LS_SAMPLE_GROUPS_KEY, [])
   );
@@ -124,7 +235,20 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
     readLocalJson<CustomClassGroup[]>(LS_CUSTOM_CLASSES_KEY, [])
   );
 
-  // --- Draw Options (Matching #xmasrnd + extras) ---
+  // Merge server-saved sample groups from Supabase when rosterQuery resolves
+  useEffect(() => {
+    if (!rosterData?.sample_groups) return;
+    const serverGroups = rosterData.sample_groups.map(mapDtoToSampleGroup);
+    setSampleGroups((prev) => {
+      const serverIds = new Set(serverGroups.map((g) => g.id));
+      const localOnly = prev.filter((g) => !g.syncedToServer && !serverIds.has(g.id));
+      const merged = [...serverGroups, ...localOnly];
+      writeLocalJson(LS_SAMPLE_GROUPS_KEY, merged);
+      return merged;
+    });
+  }, [rosterData?.sample_groups]);
+
+  // --- Draw Options ---
   const [removeAfterDraw, setRemoveAfterDraw] = useState<boolean>(false);
   const [drawCountPerRound, setDrawCountPerRound] = useState<number>(1);
   const [prizeLabel, setPrizeLabel] = useState<string>('');
@@ -147,19 +271,16 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
 
   const studentByLabelRef = useRef<Map<string, RandomizerParticipant>>(new Map());
 
-  // Stop music cleanly when leaving page
   useEffect(() => {
     return () => {
       xmasAudio.stopMusic();
     };
   }, []);
 
-  // Sync volume slider to Web Audio engine
   useEffect(() => {
     xmasAudio.setVolume(musicVolume);
   }, [musicVolume]);
 
-  // Populate default Ban Hadket students on initial DB fetch
   const buildParticipantsFromDb = useCallback(
     (gradeFilter: string, appendGradeOnMulti = true): RandomizerParticipant[] => {
       const list = rosterData?.students || [];
@@ -194,7 +315,6 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
         setActivePoolLabel(`ทั้งโรงเรียน (${mapped.length} คน)`);
         setSelectedQuickGrade('ALL');
       } else {
-        // Fallback festive list if DB has 0 students
         const fallback = DEFAULT_BAN_HADKET_GIFTS.map<RandomizerParticipant>((g, i) => ({
           id: `gift-init-${i}`,
           name: g,
@@ -218,7 +338,6 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
     return all.find((s) => s.id === activeSceneId) || HOLIDAY_SCENES[0];
   }, [activeSceneId]);
 
-  // Switch music track automatically if playing and toggling between Christmas / New Year
   useEffect(() => {
     if (!musicPlaying) return;
     if (activeScene.isNewYear && !activeCustomTheme) {
@@ -241,12 +360,10 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
     }
   }, [musicPlaying, musicVolume, activeScene.isNewYear, activeCustomTheme]);
 
-  // Start draw from a specific participant pool (allows chaining remove-and-spin cleanly)
   const triggerDrawWithPool = useCallback(
     (pool: RandomizerParticipant[]) => {
       if (isDrawing || pool.length === 0) return;
 
-      // Auto-start Jingle Bells on first draw in Christmas scenes unless user explicitly muted
       if (!musicPlaying && !musicUserMuted && activeScene.category === 'christmas' && !activeCustomTheme) {
         xmasAudio.setVolume(musicVolume);
         xmasAudio.startMusic('jingle_bells');
@@ -281,7 +398,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
     triggerDrawWithPool(participants);
   }, [triggerDrawWithPool, participants]);
 
-  // Spacebar shortcut to trigger draw when not focused inside form controls
+  // Spacebar shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || samplerModalOpen || builderModalOpen) return;
@@ -332,7 +449,6 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
         ...prev,
       ]);
 
-      // Apply automatic removal if "คัดชื่อออก" toggle is active
       if (removeAfterDraw && winners.length > 0) {
         const winIds = new Set(winners.map((w) => w.id));
         setParticipants((prev) => prev.filter((p) => !winIds.has(p.id)));
@@ -349,7 +465,6 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
     if (!revealedWinners || revealedWinners.length === 0) return;
     const winIds = new Set(revealedWinners.map((w) => w.id));
     let nextPool = participants;
-    // If removeAfterDraw was false, remove them now; if already removed, keep current pool
     if (!removeAfterDraw) {
       nextPool = participants.filter((p) => !winIds.has(p.id));
       setParticipants(nextPool);
@@ -367,7 +482,6 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
   const handleKeepAndDrawAgain = () => {
     if (!revealedWinners || revealedWinners.length === 0) return;
     let nextPool = participants;
-    // If removeAfterDraw had auto-removed them, restore them into the pool
     if (removeAfterDraw) {
       const winIds = new Set(revealedWinners.map((w) => w.id));
       const existingPoolIds = new Set(participants.map((p) => p.id));
@@ -381,6 +495,140 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
       window.setTimeout(() => triggerDrawWithPool(nextPool), 80);
     }
   };
+
+  // --- Sample Group Persistence (Supabase + LocalStorage Fallback) ---
+  const handleSaveSampleGroup = async (
+    input: SaveSampleGroupInput
+  ): Promise<SampleGroupPreset | null> => {
+    setIsSavingSampleGroup(true);
+    try {
+      const payload = {
+        name: input.name,
+        activity_tag: input.activityTag,
+        description: input.description || '',
+        student_ids: input.studentIds,
+        custom_items: input.customItems.map((c) => ({
+          id: c.id,
+          name: c.name,
+          ...(c.gradeLevel ? { grade_level: c.gradeLevel } : {}),
+        })),
+        append_grade: input.appendGrade,
+      };
+
+      const isUpdate = Boolean(input.id && sampleGroups.some((g) => g.id === input.id && g.syncedToServer));
+      const res = await apiRequest<{
+        ok: boolean;
+        sample_group: PublicRandomizerSampleGroupDto;
+        sample_groups: PublicRandomizerSampleGroupDto[];
+      }>(
+        isUpdate
+          ? `/public/randomizer/sample-groups/${encodeURIComponent(input.id!)}`
+          : '/public/randomizer/sample-groups',
+        {
+          method: isUpdate ? 'PATCH' : 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+
+      const savedMapped = mapDtoToSampleGroup(res.sample_group);
+      const allMapped = (res.sample_groups || []).map(mapDtoToSampleGroup);
+      setSampleGroups(allMapped);
+      writeLocalJson(LS_SAMPLE_GROUPS_KEY, allMapped);
+      void qc.invalidateQueries({ queryKey: ['public-randomizer-students'] });
+      return savedMapped;
+    } catch {
+      // Offline / local fallback
+      const now = new Date().toISOString();
+      const localGroup: SampleGroupPreset = {
+        id: input.id || `sg-local-${Date.now().toString(36)}`,
+        name: input.name,
+        activityTag: input.activityTag,
+        description: input.description,
+        sourceKind: input.sourceKind,
+        studentIds: input.studentIds,
+        customItems: input.customItems,
+        appendGrade: input.appendGrade,
+        createdAt: now,
+        updatedAt: now,
+        syncedToServer: false,
+      };
+      setSampleGroups((prev) => {
+        const exists = prev.some((g) => g.id === localGroup.id);
+        const next = exists
+          ? prev.map((g) => (g.id === localGroup.id ? localGroup : g))
+          : [localGroup, ...prev];
+        writeLocalJson(LS_SAMPLE_GROUPS_KEY, next);
+        return next;
+      });
+      return localGroup;
+    } finally {
+      setIsSavingSampleGroup(false);
+    }
+  };
+
+  const handleDeleteSampleGroup = async (id: string) => {
+    const target = sampleGroups.find((g) => g.id === id);
+    const nextLocal = sampleGroups.filter((g) => g.id !== id);
+    setSampleGroups(nextLocal);
+    writeLocalJson(LS_SAMPLE_GROUPS_KEY, nextLocal);
+    if (activeSampleGroupId === id) setActiveSampleGroupId(null);
+
+    if (target?.syncedToServer) {
+      try {
+        await apiRequest(`/public/randomizer/sample-groups/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        });
+        void qc.invalidateQueries({ queryKey: ['public-randomizer-students'] });
+      } catch {
+        // already removed locally
+      }
+    }
+  };
+
+  const handleLoadSampleGroup = useCallback(
+    (sg: SampleGroupPreset) => {
+      const dbStudents = rosterData?.students || [];
+      const idSet = new Set(sg.studentIds || []);
+      const matchedDb = dbStudents.filter((s) => idSet.has(s.id));
+      const distinctGrades = new Set(matchedDb.map((s) => s.grade_level));
+      const useSuffix = Boolean(sg.appendGrade ?? true) && distinctGrades.size > 1;
+
+      const dbParticipants: RandomizerParticipant[] = matchedDb.map((s) => ({
+        id: s.id,
+        name: s.full_name,
+        displayLabel: useSuffix ? `${s.full_name} (${s.grade_level})` : s.full_name,
+        gradeLevel: s.grade_level,
+        studentNumber: s.student_number,
+        gender: s.gender,
+        photoUrl: s.photo_url || '',
+        source: 'DB',
+      }));
+
+      const customParticipants: RandomizerParticipant[] = (sg.customItems || []).map((c, idx) => ({
+        id: c.id,
+        name: c.name,
+        displayLabel: c.gradeLevel ? `${c.name} (${c.gradeLevel})` : c.name,
+        gradeLevel: c.gradeLevel,
+        studentNumber: idx + 1,
+        source: 'CUSTOM',
+      }));
+
+      const combined = [...dbParticipants, ...customParticipants];
+      if (combined.length === 0) return;
+
+      combined.forEach((p) => {
+        studentByLabelRef.current.set(p.displayLabel.trim(), p);
+        studentByLabelRef.current.set(p.name.trim(), p);
+      });
+
+      setParticipants(combined);
+      setRemovedParticipants([]);
+      setSelectedQuickGrade('');
+      setActiveSampleGroupId(sg.id);
+      setActivePoolLabel(`${sg.name} · ${sg.activityTag || 'กลุ่มตัวอย่าง'}`);
+    },
+    [rosterData]
+  );
 
   // Textarea live editing synced with participant metadata
   const textareaValue = useMemo(
@@ -407,6 +655,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
       }
     });
     setParticipants(next);
+    setActiveSampleGroupId(null);
     setActivePoolLabel('แก้ไขรายชื่อเอง');
   };
 
@@ -415,6 +664,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
     setParticipants(mapped);
     setRemovedParticipants([]);
     setSelectedQuickGrade(grade);
+    setActiveSampleGroupId(null);
     setActivePoolLabel(
       grade === 'ALL' ? `ทั้งโรงเรียน (${mapped.length} คน)` : `ชั้น ${grade} (${mapped.length} คน)`
     );
@@ -434,6 +684,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
     );
     setRemovedParticipants([]);
     setSelectedQuickGrade('');
+    setActiveSampleGroupId(null);
     setActivePoolLabel('ตัวอย่างของขวัญคริสต์มาสบ้านหาดเค็ด');
   };
 
@@ -449,6 +700,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
     setParticipants(nums);
     setRemovedParticipants([]);
     setSelectedQuickGrade('');
+    setActiveSampleGroupId(null);
     setActivePoolLabel(`ตัวเลข 1–${maxN}`);
     setShowNumberRangeBox(false);
   };
@@ -476,18 +728,6 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
       return [...prev, ...removedParticipants.filter((x) => !ids.has(x.id))];
     });
     setRemovedParticipants([]);
-  };
-
-  const handleSaveSampleGroup = (group: SampleGroupPreset) => {
-    const next = [group, ...sampleGroups];
-    setSampleGroups(next);
-    writeLocalJson(LS_SAMPLE_GROUPS_KEY, next);
-  };
-
-  const handleDeleteSampleGroup = (id: string) => {
-    const next = sampleGroups.filter((g) => g.id !== id);
-    setSampleGroups(next);
-    writeLocalJson(LS_SAMPLE_GROUPS_KEY, next);
   };
 
   const handleChangeCustomClasses = (next: CustomClassGroup[]) => {
@@ -551,12 +791,19 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
   return (
     <div
       data-testid="public-randomizer-page"
-      className="min-h-screen bg-[#0c1120] text-white flex flex-col"
+      className="min-h-screen bg-[#0c1120] text-white flex flex-col relative"
     >
+      {/* Toggleable Full-Screen Christmas Snowfall, Fairy String Lights & Gliding Santa */}
+      <ChristmasScreenEffects
+        enabled={christmasEffectsEnabled}
+        preset={christmasEffectPreset}
+        elevated={superFullscreen}
+      />
+
       {/* ================= TOP BAN HADKET FESTIVE HEADER ================= */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/85 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               data-testid="randomizer-back-showcase-btn"
@@ -582,7 +829,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
               <Home className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <span className="text-lg">🎄</span>
                 <h1 className="text-sm sm:text-base font-black truncate bg-gradient-to-r from-amber-200 via-white to-rose-200 bg-clip-text text-transparent">
                   Christmas Day & ศูนย์สุ่มรายชื่อ · {schoolName}
@@ -595,15 +842,52 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Toggle Christmas Screen Effects */}
+            <button
+              type="button"
+              data-testid="header-xmas-effects-toggle"
+              onClick={() => setChristmasEffectsEnabled((prev) => !prev)}
+              className={`px-3 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 border transition cursor-pointer ${
+                christmasEffectsEnabled
+                  ? 'bg-sky-600/90 hover:bg-sky-500 border-sky-300/60 text-white shadow'
+                  : 'bg-white/10 hover:bg-white/20 border-white/15 text-slate-300'
+              }`}
+              title="เปิดหรือปิดเอฟเฟกต์หิมะตกและไฟประดับคริสต์มาสบนหน้าจอ"
+            >
+              <Snowflake className={`w-3.5 h-3.5 ${christmasEffectsEnabled ? 'animate-spin' : ''}`} />
+              <span>เอฟเฟกต์หิมะ: {christmasEffectsEnabled ? 'เปิด' : 'ปิด'}</span>
+            </button>
+
+            {/* Super Full Screen Trigger */}
+            <button
+              type="button"
+              data-testid="header-super-fullscreen-btn"
+              onClick={() => {
+                if (workspaceSection === 'CLASSROOM_EXTRA' && classroomUtilityView !== 'STAGE') {
+                  setClassroomUtilityView('STAGE');
+                }
+                handleToggleSuperFullscreen();
+              }}
+              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-xs inline-flex items-center gap-1.5 shadow-lg cursor-pointer"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>Super Full Screen</span>
+            </button>
+
+            {/* Create / Manage Sample Groups */}
             <button
               type="button"
               data-testid="open-student-sampler-btn"
-              onClick={() => setSamplerModalOpen(true)}
+              onClick={() => {
+                setEditingSampleGroup(null);
+                setSamplerModalOpen(true);
+              }}
               className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:brightness-110 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-lg cursor-pointer"
             >
               <CheckSquare className="w-4 h-4 text-amber-300" />
-              <span>เลือกนักเรียน / ติ๊กกลุ่มตัวอย่าง ({participants.length} คน)</span>
+              <span>กลุ่มตัวอย่าง ({participants.length} คน)</span>
             </button>
+
             <button
               type="button"
               data-testid="open-custom-theme-builder-btn"
@@ -611,7 +895,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
               className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-amber-200 font-black text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Palette className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">+ สร้างตัวสุ่มธีมเอง</span>
+              <span className="hidden md:inline">+ สร้างตัวสุ่มเอง</span>
             </button>
           </div>
         </div>
@@ -619,7 +903,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
 
       {/* ================= MAIN WORKSPACE ================= */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4">
-        {/* Top Mode Tabs: Christmas & New Year 14 Scenes vs Classroom Extra Tools & Custom Modes */}
+        {/* Top Mode Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex rounded-2xl bg-slate-900 border border-white/10 p-1 gap-1">
             <button
@@ -727,11 +1011,9 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
         ) : (
           <section className="rounded-[24px] p-3.5 sm:p-4 border border-white/15 bg-gradient-to-r from-indigo-950 via-violet-950 to-fuchsia-950 shadow-xl space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="text-sm sm:text-base font-black text-amber-200">
-                  ตัวสุ่มห้องเรียน & กิจกรรมโรงเรียน (6 โหมดมาตรฐาน + สร้างธีมเองได้ไม่จำกัด)
-                </span>
-              </div>
+              <span className="text-sm sm:text-base font-black text-amber-200">
+                ตัวสุ่มห้องเรียน & กิจกรรมโรงเรียน (6 โหมดมาตรฐาน + สร้างธีมเองได้ไม่จำกัด)
+              </span>
               <button
                 type="button"
                 data-testid="create-custom-mode-inline-btn"
@@ -798,7 +1080,6 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
               </button>
             </div>
 
-            {/* User-Created Custom Themes Row */}
             {customThemes.length > 0 && (
               <div className="pt-2 border-t border-white/10 space-y-1.5">
                 <div className="text-[11px] font-bold text-amber-200">
@@ -853,7 +1134,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
 
         {/* ================= 2-COLUMN MAIN STAGE + RIGHT CONTROL SIDEBAR ================= */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* LEFT (~70% -> 8 cols): INTERACTIVE STAGE + QUICK SCHOOL ROSTER BAR */}
+          {/* LEFT (8 cols): STAGE + ACTIVITY SAMPLE GROUPS + QUICK SCHOOL GRADES */}
           <div className="lg:col-span-8 space-y-3">
             {workspaceSection === 'CLASSROOM_EXTRA' && classroomUtilityView === 'GROUP_SPLITTER' ? (
               <ClassroomGroupSplitterPanel participants={participants} schoolName={schoolName} />
@@ -879,6 +1160,17 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
                 pendingWinners={pendingWinners}
                 revealedWinners={revealedWinners}
                 prizeLabel={prizeLabel}
+                spinDurationSec={spinDurationSec}
+                revealDelaySec={revealDelaySec}
+                superFullscreen={superFullscreen}
+                onToggleSuperFullscreen={handleToggleSuperFullscreen}
+                christmasEffectsEnabled={christmasEffectsEnabled}
+                onToggleChristmasEffects={() => setChristmasEffectsEnabled((prev) => !prev)}
+                onQuickSwitchScene={(nextId) => {
+                  setActiveCustomThemeId(null);
+                  setActiveSceneId(nextId);
+                  setRevealedWinners(null);
+                }}
                 sfxEnabled={sfxEnabled}
                 musicPlaying={musicPlaying}
                 onToggleMusic={handleToggleMusic}
@@ -890,20 +1182,106 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
               />
             )}
 
-            {/* Quick 1-Click Ban Hadket Grade & Saved Sample Groups Strip */}
-            <div className="rounded-2xl border border-white/10 bg-slate-900/80 p-3.5 space-y-2.5 text-xs">
+            {/* DEDICATED ACTIVITY SAMPLE GROUPS PANEL (PERSISTENT IN SUPABASE) */}
+            <div
+              data-testid="activity-sample-groups-panel"
+              className="rounded-2xl border border-amber-400/30 bg-gradient-to-br from-slate-900/95 via-indigo-950/60 to-slate-900/95 p-4 space-y-3 text-xs shadow-lg"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-black text-amber-200 flex items-center gap-1.5">
-                  <Users className="w-4 h-4" />
-                  ดึงรายชื่อด่วนจากฐานข้อมูล{schoolName} (เลือกได้ทั้งโรงเรียน / รายชั้น / กลุ่มตัวอย่าง)
-                </span>
+                <div>
+                  <h3 className="font-black text-amber-200 flex items-center gap-1.5 text-sm">
+                    <BookmarkPlus className="w-4 h-4 text-amber-300" />
+                    <span>กลุ่มตัวอย่างนักเรียนเฉพาะกิจกรรม (บันทึกเก็บไว้ใช้ซ้ำได้ทุกครั้ง)</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    สร้างกลุ่มตัวอย่างแยกตามแต่ละกิจกรรม (เช่น จับรางวัลคริสต์มาส, ตอบปัญหา ป.4–ป.6) บันทึกลงฐานข้อมูลโรงเรียนและกดเรียกใช้ได้ทุกเครื่อง
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setSamplerModalOpen(true)}
-                  className="px-3 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                  data-testid="create-new-sample-group-btn"
+                  onClick={() => {
+                    setEditingSampleGroup(null);
+                    setSamplerModalOpen(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-xs inline-flex items-center gap-1.5 shadow cursor-pointer"
                 >
-                  <CheckSquare className="w-3.5 h-3.5" /> ติ๊กเลือกรายคน / สร้างกลุ่มตัวอย่าง
+                  <Plus className="w-4 h-4" />
+                  <span>สร้างกลุ่มตัวอย่างใหม่</span>
                 </button>
+              </div>
+
+              {sampleGroups.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/15 bg-slate-950/40 px-4 py-3 text-center text-slate-400">
+                  ยังไม่มีกลุ่มตัวอย่างกิจกรรมที่บันทึกไว้ — กดปุ่ม{' '}
+                  <strong className="text-amber-200">“+ สร้างกลุ่มตัวอย่างใหม่”</strong> เพื่อติ๊กเลือกนักเรียนและบันทึกไว้ใช้ซ้ำได้เลย
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {sampleGroups.map((sg) => {
+                    const count =
+                      (sg.studentIds?.length || 0) + (sg.customItems?.length || 0);
+                    const isActive = activeSampleGroupId === sg.id;
+                    return (
+                      <div
+                        key={sg.id}
+                        data-testid={`saved-sample-group-card-${sg.id}`}
+                        className={`rounded-2xl p-3 border transition flex items-start justify-between gap-2 ${
+                          isActive
+                            ? 'bg-amber-400/20 border-amber-300 ring-2 ring-amber-300/70'
+                            : 'bg-slate-950/70 border-white/12 hover:border-amber-300/50'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleLoadSampleGroup(sg)}
+                          className="text-left min-w-0 flex-1 cursor-pointer space-y-0.5"
+                        >
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/40 text-rose-200 text-[10px] font-black">
+                            {sg.activityTag || '✨ กิจกรรมโรงเรียน'}
+                          </span>
+                          <div className="font-black text-white text-xs truncate pt-0.5">
+                            ⭐ {sg.name}
+                          </div>
+                          <div className="text-[10.5px] text-slate-300 font-bold">
+                            {count} คน {isActive ? '· ✅ กำลังใช้งาน' : '· คลิกเพื่อใช้สุ่ม'}
+                          </div>
+                        </button>
+                        <div className="flex flex-col gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSampleGroup(sg);
+                              setSamplerModalOpen(true);
+                            }}
+                            className="p-1.5 rounded-lg bg-white/10 hover:bg-indigo-600 text-slate-200 cursor-pointer"
+                            title="แก้ไขกลุ่มตัวอย่าง"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSampleGroup(sg.id)}
+                            className="p-1.5 rounded-lg bg-white/10 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
+                            title="ลบกลุ่มตัวอย่าง"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Quick 1-Click Ban Hadket School Grade Chips */}
+            <div className="rounded-2xl border border-white/10 bg-slate-900/80 p-3.5 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black text-slate-200 flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-indigo-400" />
+                  เลือกด่วนจากฐานข้อมูล{schoolName} (ทั้งโรงเรียน หรือ แยกรายชั้น)
+                </span>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -935,51 +1313,10 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
                   </button>
                 ))}
               </div>
-
-              {sampleGroups.length > 0 && (
-                <div className="pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-amber-300 mr-1">
-                    ⭐ กลุ่มตัวอย่างที่บันทึกไว้:
-                  </span>
-                  {sampleGroups.map((sg) => (
-                    <button
-                      key={sg.id}
-                      type="button"
-                      onClick={() => {
-                        const idSet = new Set(sg.studentIds);
-                        const chosen = (rosterData?.students || []).filter((s) => idSet.has(s.id));
-                        if (chosen.length === 0) return;
-                        const distinct = new Set(chosen.map((s) => s.grade_level));
-                        const useSuffix = Boolean(sg.appendGrade) && distinct.size > 1;
-                        setParticipants(
-                          chosen.map((s) => ({
-                            id: s.id,
-                            name: s.full_name,
-                            displayLabel: useSuffix
-                              ? `${s.full_name} (${s.grade_level})`
-                              : s.full_name,
-                            gradeLevel: s.grade_level,
-                            studentNumber: s.student_number,
-                            gender: s.gender,
-                            photoUrl: s.photo_url || '',
-                            source: 'DB',
-                          }))
-                        );
-                        setRemovedParticipants([]);
-                        setSelectedQuickGrade('');
-                        setActivePoolLabel(sg.name);
-                      }}
-                      className="px-2.5 py-1 rounded-full bg-amber-400/20 hover:bg-amber-400/35 border border-amber-300/40 text-amber-100 font-bold text-[11px] cursor-pointer"
-                    >
-                      {sg.name} ({sg.studentIds.length})
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           </div>
 
-          {/* RIGHT (~30% -> 4 cols): CONTROL & LIST SIDEBAR (EXACT #xmasrnd ERGONOMICS + EXTRAS) */}
+          {/* RIGHT (4 cols): CONTROL SIDEBAR */}
           <aside className="lg:col-span-4 rounded-[24px] border border-white/12 bg-slate-900/90 p-4 space-y-4 shadow-xl text-xs">
             {/* Primary Draw Trigger */}
             <button
@@ -996,6 +1333,147 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
               <Play className="w-5 h-5 fill-current" />
               <span>{isDrawing ? 'กำลังสุ่มผู้โชคดี...' : 'เริ่มสุ่ม'}</span>
             </button>
+
+            {/* SPIN DURATION & REVEAL SUSPENSE DELAY CONTROLS */}
+            <div
+              data-testid="timing-suspense-controls"
+              className="rounded-2xl bg-gradient-to-br from-indigo-950/90 to-slate-950 border border-indigo-500/35 p-3.5 space-y-3"
+            >
+              <div className="font-black text-amber-200 flex items-center gap-1.5">
+                <Timer className="w-4 h-4 text-amber-300" />
+                <span>ตั้งเวลาการหมุน & ดีเลย์ลุ้นผล</span>
+              </div>
+
+              {/* Spin Duration */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span className="text-slate-200">ระยะเวลาหมุน / สุ่ม</span>
+                  <span data-testid="spin-duration-value" className="text-amber-300 font-black">
+                    {spinDurationSec.toFixed(1)} วินาที
+                  </span>
+                </div>
+                <input
+                  data-testid="spin-duration-slider"
+                  type="range"
+                  min={1.5}
+                  max={15}
+                  step={0.5}
+                  value={spinDurationSec}
+                  onChange={(e) => setSpinDurationSec(Number(e.target.value))}
+                  className="w-full accent-amber-400 cursor-pointer"
+                />
+                <div className="grid grid-cols-4 gap-1">
+                  {[
+                    { v: 2, label: '⚡ 2วิ' },
+                    { v: 4, label: '🎯 4วิ' },
+                    { v: 7, label: '🔥 7วิ' },
+                    { v: 12, label: '🥁 12วิ' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      data-testid={`spin-preset-${opt.v}`}
+                      onClick={() => setSpinDurationSec(opt.v)}
+                      className={`py-1 rounded-lg text-[10.5px] font-black cursor-pointer border ${
+                        spinDurationSec === opt.v
+                          ? 'bg-amber-400 text-slate-950 border-amber-300'
+                          : 'bg-slate-900 border-white/10 text-slate-300 hover:border-amber-400/50'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Suspense Reveal Delay */}
+              <div className="space-y-1.5 pt-2 border-t border-white/10">
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span className="text-slate-200">ดีเลย์ลุ้นก่อนแสดงชื่อผู้โชคดี</span>
+                  <span data-testid="reveal-delay-value" className="text-rose-300 font-black">
+                    {revealDelaySec === 0 ? 'ทันที (0 วิ)' : `${revealDelaySec.toFixed(1)} วินาที`}
+                  </span>
+                </div>
+                <input
+                  data-testid="reveal-delay-slider"
+                  type="range"
+                  min={0}
+                  max={10}
+                  step={0.5}
+                  value={revealDelaySec}
+                  onChange={(e) => setRevealDelaySec(Number(e.target.value))}
+                  className="w-full accent-rose-500 cursor-pointer"
+                />
+                <div className="grid grid-cols-4 gap-1">
+                  {[
+                    { v: 0, label: 'ทันที' },
+                    { v: 1.5, label: '1.5วิ' },
+                    { v: 3, label: '🥁 3วิ' },
+                    { v: 5, label: '🔥 5วิ' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      data-testid={`delay-preset-${opt.v}`}
+                      onClick={() => setRevealDelaySec(opt.v)}
+                      className={`py-1 rounded-lg text-[10.5px] font-black cursor-pointer border ${
+                        revealDelaySec === opt.v
+                          ? 'bg-rose-500 text-white border-rose-300'
+                          : 'bg-slate-900 border-white/10 text-slate-300 hover:border-rose-400/50'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* CHRISTMAS SCREEN EFFECTS TOGGLE & STYLE */}
+            <div className="rounded-2xl bg-slate-950/80 border border-sky-500/30 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-sky-200 flex items-center gap-1.5">
+                  <Snowflake className="w-4 h-4 text-sky-300" />
+                  <span>เอฟเฟกต์คริสต์มาสบนหน้าจอ</span>
+                </span>
+                <button
+                  type="button"
+                  data-testid="sidebar-xmas-effects-toggle"
+                  onClick={() => setChristmasEffectsEnabled((prev) => !prev)}
+                  className={`px-3 py-1 rounded-full font-black text-[11px] cursor-pointer transition ${
+                    christmasEffectsEnabled
+                      ? 'bg-sky-500 text-white shadow'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {christmasEffectsEnabled ? 'เปิดอยู่' : 'ปิดอยู่'}
+                </button>
+              </div>
+              {christmasEffectsEnabled && (
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'FULL', label: '❄️ ครบชุด' },
+                      { id: 'SNOW_ONLY', label: '🌨️ หิมะตก' },
+                      { id: 'LIGHTS_STARS', label: '✨ ไฟ+ดาว' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setChristmasEffectPreset(p.id)}
+                      className={`py-1.5 rounded-lg text-[10.5px] font-black cursor-pointer border ${
+                        christmasEffectPreset === p.id
+                          ? 'bg-sky-600 text-white border-sky-300'
+                          : 'bg-slate-900 text-slate-300 border-white/10'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Multi-Winner Count & Prize Label */}
             <div className="grid grid-cols-12 gap-2">
@@ -1076,7 +1554,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
                   onChange={(e) => setSfxEnabled(e.target.checked)}
                   className="w-4 h-4 accent-emerald-500"
                 />
-                <span>เสียงประกอบตอนสุ่ม</span>
+                <span>เสียงประกอบตอนสุ่ม & เสียงกลองลุ้นผล</span>
               </label>
             </div>
 
@@ -1128,14 +1606,13 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
 
               <textarea
                 data-testid="randomizer-items-textarea"
-                rows={6}
+                rows={5}
                 value={textareaValue}
                 onChange={(e) => handleTextareaChange(e.target.value)}
                 placeholder="บรรทัดละ 1 รายการ (พิมพ์เพิ่มเองได้ทันที)"
                 className="w-full rounded-2xl bg-slate-950 border border-white/15 p-3 text-xs text-white placeholder:text-slate-500 leading-relaxed focus:outline-none focus:border-amber-400"
               />
 
-              {/* Quick Presets matching #xmasrnd */}
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
@@ -1163,10 +1640,13 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSamplerModalOpen(true)}
+                  onClick={() => {
+                    setEditingSampleGroup(null);
+                    setSamplerModalOpen(true);
+                  }}
                   className="px-2.5 py-1.5 rounded-xl bg-emerald-600/80 hover:bg-emerald-600 text-white font-bold text-[11px] cursor-pointer"
                 >
-                  + กำหนดเอง/ติ๊กกลุ่ม
+                  + กลุ่มตัวอย่าง
                 </button>
               </div>
 
@@ -1192,7 +1672,7 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
               )}
             </div>
 
-            {/* Removed Pool (Restore Chips) */}
+            {/* Removed Pool */}
             {removedParticipants.length > 0 && (
               <div
                 data-testid="randomizer-removed-section"
@@ -1292,18 +1772,25 @@ export const PublicRandomizerPage: React.FC<PublicRandomizerPageProps> = ({
       {/* Modals */}
       <StudentPoolSamplerPanel
         open={samplerModalOpen}
-        onClose={() => setSamplerModalOpen(false)}
+        onClose={() => {
+          setSamplerModalOpen(false);
+          setEditingSampleGroup(null);
+        }}
         rosterData={rosterData}
         isLoadingRoster={rosterQuery.isLoading}
         sampleGroups={sampleGroups}
+        editingGroup={editingSampleGroup}
+        isSavingGroup={isSavingSampleGroup}
         onSaveSampleGroup={handleSaveSampleGroup}
         onDeleteSampleGroup={handleDeleteSampleGroup}
+        onLoadSampleGroup={handleLoadSampleGroup}
         customClasses={customClasses}
         onChangeCustomClasses={handleChangeCustomClasses}
-        onApplyParticipants={(nextList, label) => {
+        onApplyParticipants={(nextList, label, groupId) => {
           setParticipants(nextList);
           setRemovedParticipants([]);
           setSelectedQuickGrade('');
+          setActiveSampleGroupId(groupId ?? null);
           setActivePoolLabel(label || `${nextList.length} รายชื่อ`);
           nextList.forEach((p) => {
             studentByLabelRef.current.set(p.displayLabel.trim(), p);

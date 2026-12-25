@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { resolveObecAcademicInfoFromDate } from '@obec/shared';
-import { getDb } from '../store/dataStore.js';
+import { getDb, saveDb } from '../store/dataStore.js';
 import { SCHOOL_GRADE_LEVELS } from '../store/timetableRosterDefaults.js';
+import type { RandomizerSampleGroupEntity } from '../types/storeTypes.js';
 
 export const publicRandomizerRouter = Router();
 
@@ -138,5 +139,192 @@ publicRandomizerRouter.get('/students', (_req, res) => {
     grades,
     students,
     gift_presets: CHRISTMAS_GIFT_PRESETS_TH,
+    sample_groups: (db.randomizerSampleGroups || []).sort((a, b) =>
+      (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at)
+    ),
   });
+});
+
+function sanitizeCustomItems(
+  raw: unknown
+): Array<{ id: string; name: string; grade_level?: string }> {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 300)
+    .map((item, idx) => {
+      if (!item || typeof item !== 'object') return null;
+      const obj = item as Record<string, unknown>;
+      const name = String(obj.name || '').trim().slice(0, 120);
+      if (!name) return null;
+      const gradeLevel = String(obj.grade_level || obj.gradeLevel || '').trim().slice(0, 40);
+      return {
+        id: String(obj.id || `ci-${idx}`).slice(0, 80),
+        name,
+        ...(gradeLevel ? { grade_level: gradeLevel } : {}),
+      };
+    })
+    .filter((x): x is { id: string; name: string; grade_level?: string } => Boolean(x));
+}
+
+function sanitizeStudentIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of raw.slice(0, 400)) {
+    const id = String(v || '').trim().slice(0, 80);
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+publicRandomizerRouter.get('/sample-groups', (_req, res) => {
+  const db = getDb();
+  const list = [...(db.randomizerSampleGroups || [])].sort((a, b) =>
+    (b.updated_at || b.created_at).localeCompare(a.updated_at || a.created_at)
+  );
+  res.json({ ok: true, sample_groups: list });
+});
+
+publicRandomizerRouter.post('/sample-groups', (req, res) => {
+  const db = getDb();
+  const body = (req.body || {}) as Record<string, unknown>;
+  const name = String(body.name || '').trim().slice(0, 120);
+  if (!name) {
+    res.status(400).json({ ok: false, error: 'กรุณาระบุชื่อกลุ่มตัวอย่าง' });
+    return;
+  }
+
+  const studentIds = sanitizeStudentIds(body.student_ids ?? body.studentIds);
+  const customItems = sanitizeCustomItems(body.custom_items ?? body.customItems);
+  if (studentIds.length === 0 && customItems.length === 0) {
+    res.status(400).json({ ok: false, error: 'กรุณาเลือกรายชื่อนักเรียนอย่างน้อย 1 คน' });
+    return;
+  }
+
+  const activityTag = String(body.activity_tag ?? body.activityTag ?? '🎄 วันคริสต์มาส')
+    .trim()
+    .slice(0, 80);
+  const description = String(body.description || '').trim().slice(0, 240);
+  const appendGrade = body.append_grade !== undefined ? Boolean(body.append_grade) : Boolean(body.appendGrade ?? true);
+  const sourceKind: RandomizerSampleGroupEntity['source_kind'] =
+    studentIds.length > 0 && customItems.length > 0
+      ? 'MIXED'
+      : customItems.length > 0
+      ? 'CUSTOM'
+      : 'DB_SUBSET';
+
+  const now = new Date().toISOString();
+  const entity: RandomizerSampleGroupEntity = {
+    id: `sg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    activity_tag: activityTag || '✨ กิจกรรมโรงเรียน',
+    description,
+    source_kind: sourceKind,
+    student_ids: studentIds,
+    custom_items: customItems,
+    append_grade: appendGrade,
+    created_at: now,
+    updated_at: now,
+  };
+
+  if (!Array.isArray(db.randomizerSampleGroups)) {
+    db.randomizerSampleGroups = [];
+  }
+  db.randomizerSampleGroups = [entity, ...db.randomizerSampleGroups].slice(0, 60);
+  saveDb(db);
+
+  res.status(201).json({
+    ok: true,
+    sample_group: entity,
+    sample_groups: db.randomizerSampleGroups,
+  });
+});
+
+publicRandomizerRouter.patch('/sample-groups/:id', (req, res) => {
+  const db = getDb();
+  const id = String(req.params.id || '').trim();
+  const list = db.randomizerSampleGroups || [];
+  const idx = list.findIndex((g) => g.id === id);
+  if (idx < 0) {
+    res.status(404).json({ ok: false, error: 'ไม่พบกลุ่มตัวอย่างที่ต้องการแก้ไข' });
+    return;
+  }
+
+  const existing = list[idx];
+  const body = (req.body || {}) as Record<string, unknown>;
+  const name =
+    body.name !== undefined ? String(body.name || '').trim().slice(0, 120) : existing.name;
+  if (!name) {
+    res.status(400).json({ ok: false, error: 'ชื่อกลุ่มตัวอย่างต้องไม่ว่างเปล่า' });
+    return;
+  }
+
+  const studentIds =
+    body.student_ids !== undefined || body.studentIds !== undefined
+      ? sanitizeStudentIds(body.student_ids ?? body.studentIds)
+      : existing.student_ids;
+  const customItems =
+    body.custom_items !== undefined || body.customItems !== undefined
+      ? sanitizeCustomItems(body.custom_items ?? body.customItems)
+      : existing.custom_items;
+
+  if (studentIds.length === 0 && customItems.length === 0) {
+    res.status(400).json({ ok: false, error: 'ต้องมีรายชื่ออย่างน้อย 1 คนในกลุ่มตัวอย่าง' });
+    return;
+  }
+
+  const activityTag =
+    body.activity_tag !== undefined || body.activityTag !== undefined
+      ? String(body.activity_tag ?? body.activityTag ?? '').trim().slice(0, 80) || existing.activity_tag
+      : existing.activity_tag;
+  const description =
+    body.description !== undefined
+      ? String(body.description || '').trim().slice(0, 240)
+      : existing.description;
+  const appendGrade =
+    body.append_grade !== undefined || body.appendGrade !== undefined
+      ? Boolean(body.append_grade ?? body.appendGrade)
+      : existing.append_grade;
+
+  const sourceKind: RandomizerSampleGroupEntity['source_kind'] =
+    studentIds.length > 0 && customItems.length > 0
+      ? 'MIXED'
+      : customItems.length > 0
+      ? 'CUSTOM'
+      : 'DB_SUBSET';
+
+  const updated: RandomizerSampleGroupEntity = {
+    ...existing,
+    name,
+    activity_tag: activityTag,
+    description,
+    source_kind: sourceKind,
+    student_ids: studentIds,
+    custom_items: customItems,
+    append_grade: appendGrade,
+    updated_at: new Date().toISOString(),
+  };
+
+  list[idx] = updated;
+  db.randomizerSampleGroups = list;
+  saveDb(db);
+
+  res.json({
+    ok: true,
+    sample_group: updated,
+    sample_groups: db.randomizerSampleGroups,
+  });
+});
+
+publicRandomizerRouter.delete('/sample-groups/:id', (req, res) => {
+  const db = getDb();
+  const id = String(req.params.id || '').trim();
+  const list = db.randomizerSampleGroups || [];
+  const next = list.filter((g) => g.id !== id);
+  db.randomizerSampleGroups = next;
+  saveDb(db);
+  res.json({ ok: true, deleted_id: id, sample_groups: next });
 });

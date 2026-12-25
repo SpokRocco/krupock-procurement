@@ -29,6 +29,19 @@ export interface PublicRosterLevelGroup {
   grades: string[];
 }
 
+export interface PublicRandomizerSampleGroupDto {
+  id: string;
+  name: string;
+  activity_tag: string;
+  description: string;
+  source_kind: 'DB_SUBSET' | 'CUSTOM' | 'MIXED';
+  student_ids: string[];
+  custom_items: Array<{ id: string; name: string; grade_level?: string }>;
+  append_grade: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface PublicRandomizerStudentsResponse {
   ok: boolean;
   school_name: string;
@@ -41,6 +54,7 @@ export interface PublicRandomizerStudentsResponse {
   grades: PublicRosterGradeSummary[];
   students: PublicRosterStudent[];
   gift_presets: string[];
+  sample_groups?: PublicRandomizerSampleGroupDto[];
 }
 
 export interface RandomizerParticipant {
@@ -57,13 +71,28 @@ export interface RandomizerParticipant {
 export interface SampleGroupPreset {
   id: string;
   name: string;
+  activityTag: string;
   description?: string;
-  sourceKind: 'DB_SUBSET' | 'CUSTOM';
+  sourceKind: 'DB_SUBSET' | 'CUSTOM' | 'MIXED';
   studentIds: string[];
   customItems?: Array<{ id: string; name: string; gradeLevel?: string }>;
   appendGrade?: boolean;
   createdAt: string;
+  updatedAt?: string;
+  syncedToServer?: boolean;
 }
+
+export type ChristmasEffectPreset = 'FULL' | 'SNOW_ONLY' | 'LIGHTS_STARS';
+
+export const ACTIVITY_TAG_PRESETS: ReadonlyArray<string> = [
+  '🎄 กิจกรรมวันคริสต์มาส',
+  '🎆 ฉลองปีใหม่ 2570',
+  '🎁 จับสลากของขวัญ',
+  '📚 ตอบคำถามในชั้นเรียน',
+  '🎈 วันเด็กแห่งชาติ',
+  '🏆 กีฬาสีโรงเรียน',
+  '✨ กิจกรรมพิเศษอื่นๆ',
+];
 
 export interface CustomClassGroup {
   id: string;
