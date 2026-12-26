@@ -417,6 +417,18 @@ export const AppShell: React.FC<AppShellProps> = ({
                   <Plus className="w-5 h-5" />
                 </button>
               )}
+
+              {user?.role === 'SUPER_ADMIN' && effectiveRole === 'SUPER_ADMIN' && (
+                <a
+                  href="https://imsook-dorm-billing-njak.vercel.app"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="ระบบจัดการหอพักอิ่มสุข (เฉพาะ Super Admin)"
+                  className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm hover:brightness-110 flex items-center justify-center cursor-pointer transition hover:scale-105"
+                >
+                  <Home className="w-5 h-5" />
+                </a>
+              )}
             </div>
           ) : (
             PILLAR_ORDER.map((pillarCode) => {
@@ -576,6 +588,19 @@ export const AppShell: React.FC<AppShellProps> = ({
               >
                 <Plus className="w-3.5 h-3.5" /> เพิ่มเมนู / LMS / CMS
               </button>
+            )}
+            {user?.role === 'SUPER_ADMIN' && effectiveRole === 'SUPER_ADMIN' && (
+              <a
+                href="https://imsook-dorm-billing-njak.vercel.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileDrawerOpen(false)}
+                className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-105 text-white text-[11px] font-black flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <Home className="w-3.5 h-3.5" />
+                <span>ระบบจัดการหอพักอิ่มสุข</span>
+                <ExternalLink className="w-3 h-3 opacity-85" />
+              </a>
             )}
             <div className="rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-2.5 text-[11px]">
               <div className="font-extrabold text-slate-900 dark:text-white">
